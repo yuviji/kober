@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Stop everything the Kober localnet scripts started (neurons first, then the node).
+#   scripts/localnet/stop.sh           stop all
+#   scripts/localnet/stop.sh neurons   stop validator and miners, leave the chain up
+set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
+
+stop_one() {
+  local name="$1" f="$KOBER_LOCALNET_PIDS/$1.pid" pid
+  [ -f "$f" ] || return 0
+  pid="$(cat "$f")"
+  if kill -0 "$pid" 2>/dev/null; then
+    kill -TERM "$pid"
+    for _ in $(seq 1 30); do
+      kill -0 "$pid" 2>/dev/null || break
+      sleep 1
+    done
+    kill -0 "$pid" 2>/dev/null && kill -KILL "$pid"
+    echo "stopped $name (pid $pid)"
+  fi
+  rm -f "$f"
+}
+
+for f in "$KOBER_LOCALNET_PIDS"/*.pid; do
+  [ -e "$f" ] || continue
+  name="$(basename "$f" .pid)"
+  [ "$name" = node ] || stop_one "$name"
+done
+[ "${1:-}" = neurons ] || stop_one node

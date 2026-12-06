@@ -1,7 +1,7 @@
 import type { Verdict } from "@/lib/types";
 import styles from "./judge.module.css";
 
-/** The verdict tuple from proposal section 4.2, field by field. */
+/** The verdict tuple from proposal section 4.2. */
 export function VerdictRecord({ verdict }: { verdict: Verdict }) {
   const fields: [string, string][] = [
     ["task_id", verdict.task_id],

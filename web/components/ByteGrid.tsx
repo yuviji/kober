@@ -7,7 +7,6 @@ type Props = {
   label: string;
 };
 
-/** A hex dump of a function's bytes, 8 per row, with offsets. */
 export function ByteGrid({ hex, label }: Props) {
   const bytes = hex.match(/../g) ?? [];
   const rows: string[][] = [];

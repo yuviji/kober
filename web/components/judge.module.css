@@ -7,7 +7,6 @@
   white-space: nowrap;
 }
 
-/* Source files */
 
 .codeBlock {
   margin: 0;
@@ -32,7 +31,6 @@
   line-height: 1.6;
 }
 
-/* Hex dump */
 
 .byteGrid {
   margin: 0;
@@ -51,7 +49,6 @@
   color: var(--ink-2);
 }
 
-/* Instruction diff */
 
 .diff {
   width: 100%;
@@ -200,7 +197,6 @@
   }
 }
 
-/* Verdict record */
 
 .verdict {
   display: grid;
@@ -224,7 +220,6 @@
   overflow-wrap: anywhere;
 }
 
-/* Testnet slot */
 
 .empty {
   padding: 20px 22px;

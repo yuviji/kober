@@ -14,12 +14,11 @@ function Asm({ text }: { text: string | null }) {
   return (
     <>
       <span className={styles.mnemonic}>{text.slice(0, space)}</span>
-      <span className={styles.operands}>{text.slice(space + 1)}</span>
+      <span>{text.slice(space + 1)}</span>
     </>
   );
 }
 
-/** Target vs candidate disassembly, one row per target instruction. */
 export function InstructionDiff({ instructions, targetLabel, candidateLabel }: Props) {
   return (
     <table className={styles.diff}>

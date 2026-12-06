@@ -2,7 +2,6 @@ import type { TestnetState } from "@/lib/types";
 import { VerdictRecord } from "./VerdictRecord";
 import styles from "./judge.module.css";
 
-/** The live testnet match, or a plain statement that there is none yet. */
 export function TestnetSlot({ state }: { state: TestnetState }) {
   const { match } = state;
   if (!match) {

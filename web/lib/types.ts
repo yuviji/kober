@@ -40,7 +40,6 @@ export type Pair = {
   /** Contiguous hex of the symbol's .text section. */
   target_hex: string;
   candidate_hex: string;
-  /** sha256 of the target bytes. */
   target_sha256: string;
   instructions: Instruction[];
   verdict: Verdict;

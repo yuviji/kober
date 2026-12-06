@@ -18,9 +18,6 @@ const { values: args } = parseArgs({
   },
   strict: true,
 });
-for (const [key, value] of Object.entries(args)) {
-  if (!value) throw new Error(`missing --${key}`);
-}
 
 const read = (dir, name) => readFileSync(join(dir, name));
 

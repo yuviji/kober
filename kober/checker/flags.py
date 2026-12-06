@@ -35,6 +35,10 @@ FIXED_FLAGS = [
     # Keep each function in one contiguous body; no `fn.cold` split into
     # .text.unlikely that would sit outside the compared bytes.
     "-fno-reorder-blocks-and-partition",
+    # String literals and FP constants go to mergeable sections at every tier
+    # (GCC only does this from -O1 by default), so each one is a separately
+    # addressable object the checker can compare by content even at -O0.
+    "-fmerge-constants",
     # Hardening that some distros switch on by default; off and explicit.
     "-fno-stack-protector",
     "-fno-stack-clash-protection",

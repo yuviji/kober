@@ -1,0 +1,62 @@
+"""Season 1 compiler flags. Changing anything here changes the manifest hash."""
+
+from __future__ import annotations
+
+# Paths as seen inside the sandbox.
+SANDBOX_INCLUDE = "/kober/include"
+SANDBOX_WORK = "/work"
+SOURCE_NAME = "src.c"
+CONTEXT_HEADER_NAME = "context.h"
+
+OPT_TIERS = {
+    "O0": ["-O0"],
+    "O1": ["-O1"],
+    "O2": ["-O2"],
+    "Os": ["-Os"],
+}
+
+# Every flag is explicit, so nothing depends on distro spec-file defaults
+# (Debian's GCC defaults to PIE, for example).
+FIXED_FLAGS = [
+    "-std=c11",
+    "-nostdinc",
+    "-isystem",
+    SANDBOX_INCLUDE,
+    "-march=x86-64",
+    "-mtune=generic",
+    # Non-PIC code: absolute R_X86_64_32/32S data references and plain PLT32
+    # calls, the shape of a classic linked executable.
+    "-fno-pic",
+    "-fno-pie",
+    # One section per function and per data object: a symbol's bytes are its
+    # whole section, and each referenced rodata object is its own section.
+    "-ffunction-sections",
+    "-fdata-sections",
+    # Keep each function in one contiguous body; no `fn.cold` split into
+    # .text.unlikely that would sit outside the compared bytes.
+    "-fno-reorder-blocks-and-partition",
+    # Hardening that some distros switch on by default; off and explicit.
+    "-fno-stack-protector",
+    "-fno-stack-clash-protection",
+    "-fcf-protection=none",
+    # No .eh_frame, no debug info, no .comment: nothing path- or
+    # version-dependent in the object.
+    "-fno-asynchronous-unwind-tables",
+    "-fno-unwind-tables",
+    "-g0",
+    "-fno-ident",
+]
+
+
+def compile_flags(tier: str) -> list[str]:
+    if tier not in OPT_TIERS:
+        raise ValueError(f"unknown flags tier {tier!r}; Season 1 tiers: {', '.join(OPT_TIERS)}")
+    return ["-c", *OPT_TIERS[tier], *FIXED_FLAGS]
+
+
+def normalize_tier(tier: str) -> str:
+    """Accept 'O2', '-O2' or 'o2' style spellings."""
+    t = tier.lstrip("-")
+    if t[:1] in "oO":
+        t = "O" + t[1:]
+    return t

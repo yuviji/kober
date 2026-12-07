@@ -10,7 +10,6 @@ symbol name, not by bytes.
 from __future__ import annotations
 
 import re
-import resource
 import subprocess
 import tempfile
 from dataclasses import dataclass
@@ -27,6 +26,11 @@ BASE_FLAGS = (
 TIER_FLAGS = {"O0": "-O0", "O1": "-O1", "O2": "-O2", "Os": "-Os"}
 CONTEXT_HEADER = "kober_ctx.h"
 COMPILE_TIMEOUT_S = 10
+# rlimits set by prlimit(1) in the child's own exec chain. Never preexec_fn:
+# the validator compiles from a thread pool, and a child forked from a threaded
+# process that runs Python before exec can block forever on a lock another
+# thread held at fork time (it hung a live round once).
+LIMITS = ("/usr/bin/prlimit", f"--cpu={COMPILE_TIMEOUT_S}", f"--as={1 << 30}", f"--fsize={16 << 20}", "--")
 
 # Bytes patched by the linker for each relocation type we expect in .text.
 RELOC_WIDTH = {
@@ -58,12 +62,6 @@ def gcc_version() -> str:
     return out.stdout.splitlines()[0]
 
 
-def _limits() -> None:
-    resource.setrlimit(resource.RLIMIT_CPU, (COMPILE_TIMEOUT_S, COMPILE_TIMEOUT_S))
-    resource.setrlimit(resource.RLIMIT_AS, (1 << 30, 1 << 30))
-    resource.setrlimit(resource.RLIMIT_FSIZE, (16 << 20, 16 << 20))
-
-
 def compile_c(source: str, tier: str, context_header: str = "") -> bytes:
     """Compile one translation unit with the tier's flags; return the .o bytes."""
     with tempfile.TemporaryDirectory(prefix="kober-cc-") as tmp:
@@ -71,13 +69,12 @@ def compile_c(source: str, tier: str, context_header: str = "") -> bytes:
         (d / CONTEXT_HEADER).write_text(context_header)
         (d / "unit.c").write_text(source)
         proc = subprocess.run(
-            [GCC, *flags_for(tier), "-iquote", ".", "unit.c", "-o", "unit.o"],
+            [*LIMITS, GCC, *flags_for(tier), "-iquote", ".", "unit.c", "-o", "unit.o"],
             cwd=d,
             capture_output=True,
             text=True,
             timeout=COMPILE_TIMEOUT_S,
             env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"},
-            preexec_fn=_limits,
         )
         if proc.returncode != 0:
             raise CompileError(proc.stderr.strip()[-2000:])

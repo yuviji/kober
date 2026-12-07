@@ -2,11 +2,13 @@
 
 import hashlib
 import shutil
+import subprocess
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from kober_subnet.config import SEASON_1, SeasonConfig
 from kober_subnet.dev.checker import GccExactChecker, screen
-from kober_subnet.dev.gcc import compile_c, extract_function
+from kober_subnet.dev.gcc import COMPILE_TIMEOUT_S, LIMITS, compile_c, extract_function
 from kober_subnet.dev.tasks import DEV_CONTEXT, DevTaskSource
 from kober_subnet.miners import echo_oracle, llm_stub, null
 from kober_subnet.protocol import AnswerSet, TaskBatch, TaskRequest
@@ -184,3 +186,36 @@ def test_config_hash_is_stable_and_sensitive():
     assert '"checker_version"' in SEASON_1.canonical_json()
     payload = SEASON_1.commitment_payload()
     assert payload.startswith("kober:cfg:") and len(payload) == 74
+
+
+def test_200_checks_across_8_threads_never_hang(batch_a, checker):
+    """The validator compiles from a thread pool. Each of 200 checks must finish within its compile
+    limit plus slack; a child forked from a threaded process that ran Python before exec hung a live round."""
+    sources = [(t, t.source if i % 2 == 0 else t.source.replace("return", "return 1 +", 1)) for i, t in
+               enumerate(batch_a * 25)]
+    limit = 3 * COMPILE_TIMEOUT_S
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        futures = [pool.submit(checker.check, t, src) for t, src in sources]
+        verdicts = [f.result(timeout=limit) for f in futures]
+    assert len(verdicts) == 200
+    assert sum(v.exact for v in verdicts) >= 100
+
+
+def test_compiles_set_their_limits_in_argv_not_in_a_preexec_hook(monkeypatch):
+    seen = []
+    real = subprocess.Popen
+
+    def spy(args, *a, **kw):
+        seen.append((list(args), kw.get("preexec_fn")))
+        return real(args, *a, **kw)
+
+    monkeypatch.setattr(subprocess, "Popen", spy)
+    compile_c("int f(void) { return 1; }\n", "O2")
+    argv, preexec = seen[0]
+    assert preexec is None
+    assert argv[0].endswith("prlimit") and "--cpu=10" in argv and argv[argv.index("--") + 1] == "/usr/bin/gcc-13"
+
+
+def test_the_cpu_limit_reaches_the_compiler():
+    out = subprocess.run([*LIMITS, "sh", "-c", "ulimit -t; ulimit -f"], capture_output=True, text=True, check=True)
+    assert out.stdout.split() == [str(COMPILE_TIMEOUT_S), str((16 << 20) // 512)]

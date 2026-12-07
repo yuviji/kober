@@ -169,6 +169,19 @@ class Validator:
             self.append(self.verdict_log, record)
         return batch_score(scored)
 
+    async def set_weights(self, client: bt.Client, uids: list[int], weights: list[float]):
+        """SetWeights, waiting out the chain's weights rate limit (SDK preflight raises on it)."""
+        intent = bt.SetWeights(netuid=self.args.netuid, uids=uids, weights=weights)
+        deadline = time.monotonic() + self.args.max_wait
+        while True:
+            try:
+                return await client.execute(intent, self.wallet)
+            except bt.ChainError as e:
+                if "rate limit" not in str(e) or time.monotonic() > deadline:
+                    raise
+                log.info("waiting out the weights rate limit: %s", e)
+                await asyncio.sleep(5)
+
     async def run_round(self, client: bt.Client, session: aiohttp.ClientSession, round_: int) -> WeightVector:
         mg = await client.subnets.metagraph(self.args.netuid, commitments=False)
         burn = mg.by_hotkey(mg.owner_hotkey)
@@ -194,10 +207,7 @@ class Validator:
 
         wv = compute_weights(running, burn.uid, self.cfg)
         uids = sorted(wv.weights)
-        result = await client.execute(
-            bt.SetWeights(netuid=self.args.netuid, uids=uids, weights=[wv.weights[u] for u in uids]),
-            self.wallet,
-        )
+        result = await self.set_weights(client, uids, [wv.weights[u] for u in uids])
         self.append(
             self.weight_log,
             {
@@ -228,12 +238,17 @@ class Validator:
             await self.commit_config(client)
             done = 0
             last_round = self.scores.last_round
+            tempo = self.args.tempo or self.cfg.tempo_blocks
             while self.args.rounds == 0 or done < self.args.rounds:
-                mg_tempo = self.args.tempo or self.cfg.tempo_blocks
-                round_ = await client.block() // mg_tempo
+                round_ = await client.block() // tempo
                 if round_ != last_round:
                     started = time.monotonic()
-                    await self.run_round(client, session, round_)
+                    try:
+                        await self.run_round(client, session, round_)
+                    except Exception:
+                        # One bad round (chain hiccup, refused extrinsic) must not stop
+                        # the validator; the round still counts as scored.
+                        log.exception("round %d failed", round_)
                     log.info("round %d took %.1fs", round_, time.monotonic() - started)
                     last_round = round_
                     done += 1

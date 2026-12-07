@@ -56,9 +56,9 @@ import bittensor as bt
 from bittensor.intents.commitments import commitment_info
 
 from .config import SEASON_1, SeasonConfig
-from .dev import NotLocalnet, require_dev_chain
+from .dev import NotLocalnet, is_local_endpoint, require_dev_chain
 from .interfaces import NOT_JUDGED, Checker, Task, TaskSource, Verdict
-from .link import MinerLink, SignedAnswers, new_session
+from .link import MinerLink, SignedAnswers, new_session, public_axon
 from .miner import CallerPolicy, max_validators, trusted_validators
 from .protocol import MAX_SOURCE_BYTES
 from .scoring import ScoredTask, WeightVector, batch_score, compute_weights, task_score, task_weight, update_running
@@ -544,6 +544,13 @@ class Validator:
         unsettled = any(outcomes[t.task_id].verdict.settled == "out_of_time" for t in tasks)
         return MinerResult(batch_score(scored) if scored and not unsettled else None, records)
 
+    def axon_allowed(self, n) -> bool:
+        """Refuse miners whose published address is not a public IP, unless localnet mode allows it."""
+        if getattr(self.args, "allow_private_axons", False) or public_axon(n.axon):
+            return True
+        log.warning("uid %d publishes %r, not a public ip:port: skipped", n.uid, n.axon)
+        return False
+
     async def too_late(self, client, round_: int, epoch_start: int) -> bool:
         """True once issuing would cut the miners' window by more than max_issue_lag blocks
         (a mid-epoch start or a late retry); that round is not scored."""
@@ -627,7 +634,7 @@ class Validator:
                                            "not an active validator yet (miners would refuse its tasks)")
         if await self.too_late(client, round_, epoch_start):
             return await self.hold_weights(client, round_, epoch_start, deadline, burn.uid, miners, "joined too late")
-        serving = [n for n in miners if n.axon]
+        serving = [n for n in miners if n.axon and self.axon_allowed(n)]
         batches = await self.batches(round_, serving)
         tasks = {
             n.uid: [replace(t, request=replace(t.request, deadline_block=deadline)) for t in batch]
@@ -868,7 +875,12 @@ def main() -> None:
     p.add_argument("--watchdog-seconds", type=float, default=10.0, help="how often the watchdog reads the epoch")
     p.add_argument("--loop-stall-seconds", type=float, default=300.0,
                    help="exit if the event loop has not run for this long")
+    p.add_argument("--allow-private-axons", action="store_true",
+                   default=os.environ.get("KOBER_ALLOW_PRIVATE_AXONS") == "1",
+                   help="localnet only: also send to private and loopback miner addresses (env KOBER_ALLOW_PRIVATE_AXONS=1)")
     args = p.parse_args()
+    if args.allow_private_axons and not is_local_endpoint(args.network):
+        raise SystemExit("refusing to start: --allow-private-axons is for a local chain only")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     task_source, checker = load_components(args.task_source, args.checker, args.network, SEASON_1)
     validator = Validator(args, task_source, checker)

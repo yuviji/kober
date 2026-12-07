@@ -49,6 +49,6 @@ else
   kober_supervise validator "$PY" -m kober_subnet.validator \
     --wallet kober-local-validator --netuid "$netuid" --network "$KOBER_LOCALNET_ENDPOINT" \
     --task-source dev --checker dev --state-dir "$KOBER_LOCALNET_HOME/validator" \
-    --max-issue-lag "$KOBER_MAX_ISSUE_LAG"
+    --max-issue-lag "$KOBER_MAX_ISSUE_LAG" --allow-private-axons
   echo "validator pid $(cat "$KOBER_LOCALNET_PIDS/validator.pid")"
 fi

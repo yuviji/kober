@@ -22,7 +22,7 @@ from bittensor.keyfiles import Keypair
 from kober_subnet.config import SEASON_1
 from kober_subnet.dev import NotLocalnet, is_local_endpoint
 from kober_subnet.interfaces import Task, Verdict
-from kober_subnet.link import MinerLink, audit_response, new_session
+from kober_subnet.link import MinerLink, audit_response, new_session, public_axon
 from kober_subnet.miner import CallerPolicy, Miner, trusted_validators
 from kober_subnet.protocol import ANSWERS_PATH, MAX_SOURCE_BYTES, RESPONSE_METHOD, TASKS_PATH, AnswerSet, TaskRequest
 from kober_subnet.validator import Validator, chain_key, load_components
@@ -440,7 +440,7 @@ def make_validator(tmp_path, checker, cfg=SEASON_1, task_source=None, chain=TEST
     args = argparse.Namespace(
         state_dir=str(tmp_path), workers=2, poll_blocks=2, netuid=2, late_grace_blocks=0,
         max_issue_lag=50, keep_source_rounds=24, network="ws://127.0.0.1:9944", watchdog_seconds=0.01,
-        min_validator_stake=10.0, settle_margin_blocks=20,
+        min_validator_stake=10.0, settle_margin_blocks=20, allow_private_axons=True,
     )
     for k, v in overrides.items():
         setattr(args, k, v)
@@ -616,3 +616,45 @@ def test_dev_task_source_and_checker_refuse_real_networks(network):
 def test_dev_components_build_for_localnet():
     _, checker = load_components("dev", "dev", "ws://127.0.0.1:9944", SEASON_1)
     assert checker.version.startswith("dev-gcc-exact/")
+
+
+@pytest.mark.parametrize("axon", [
+    "8.8.8.8:8101", "[2606:4700:4700::1111]:8101", "[::ffff:8.8.8.8]:8101",
+])
+def test_public_axons_are_allowed(axon):
+    assert public_axon(axon)
+
+
+@pytest.mark.parametrize("axon", [
+    "127.0.0.1:8101", "10.0.0.3:8101", "172.16.0.1:8101", "192.168.1.5:8101", "169.254.169.254:80",
+    "100.64.0.1:8101", "224.0.0.1:8101", "240.0.0.1:8101", "0.0.0.0:8101", "255.255.255.255:8101",
+    "[::1]:8101", "[fe80::1]:8101", "[fc00::1]:8101", "[ff02::1]:8101", "[::]:8101", "[::ffff:127.0.0.1]:8101",
+    "localhost:8101", "example.com:8101", "8.8.8.8", "8.8.8.8:0", "8.8.8.8:x", "",
+])
+def test_non_public_axons_are_refused(axon):
+    assert not public_axon(axon)
+
+
+@pytest.mark.parametrize("allow", [True, False])
+def test_validator_skips_private_axons_unless_localnet_allows_them(tmp_path, allow):
+    v = make_validator(tmp_path, STUB_CHECKER, allow_private_axons=allow)
+    private = SimpleNamespace(uid=1, axon="10.0.0.2:8101")
+    public = SimpleNamespace(uid=2, axon="8.8.8.8:8101")
+    assert v.axon_allowed(private) is allow
+    assert v.axon_allowed(public) is True
+
+
+def test_a_replayed_signed_request_is_rejected():
+    async def go():
+        _, server, axon = await start_miner()
+        async with aiohttp.ClientSession() as session:
+            body = b'{"task_ids": []}'
+            headers = bt.http_auth.sign(VALIDATOR, method="POST", path=ANSWERS_PATH, body=body, receiver_ss58=MINER.ss58_address)
+            statuses = []
+            for _ in range(2):
+                async with session.post(f"http://{axon}{ANSWERS_PATH}", data=body, headers=headers) as resp:
+                    statuses.append(resp.status)
+        await server.close()
+        return statuses
+
+    assert asyncio.run(go()) == [200, 401]

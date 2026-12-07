@@ -6,6 +6,31 @@ and miners' logs (`~/.kober-localnet/logs/`), its `verdicts.jsonl` and
 `weights.jsonl`, or `btcli`. Nothing here decompiles anything: the miner
 earning weight is the dev oracle (see localnet.md).
 
+## After the upkeep fixes: public-axon filter, miner replay guard (Dec 7)
+
+The `localnet` workflow, run 47791206631
+(https://github.com/yuviji/kober/actions/runs/47791206631) on a native x86-64
+runner at head 092b756: fresh genesis, bootstrap, the validator started with
+`--allow-private-axons` (the runner's miners sit on a private address) and four
+dev miners, 19 rounds. Green. From its artifact (`summary.json`, `replay.txt`).
+
+```
+round 2 scored weights {0: 0.987671, 2: 0.00699, 5: 0.00534}
+round 19 scored weights {0: 0.8029, 2: 0.1119, 5: 0.0852} U=0.1971 -> success=True Success (59.4s)
+```
+
+- Round 1: not an active validator yet, all weight to the burn UID. Rounds 2
+  to 19 scored, 32 verdict lines each, 576 in all, 0 duplicate
+  (round, hotkey, task_id), 0 lines naming another chain, 0 watchdog exits,
+  0 supervisor restarts.
+- Per round: 23 `judged`, 8 `judged:compile_error`, 1 `judged:late`. Replay
+  of the stored sources: 558 re-checked identical, 18 late (source kept), 576
+  signatures verified.
+- Batch score, round 19: uid 2 (dev oracle) 1.0, uid 3 (near-miss stub)
+  0.04567, uid 4 (null) 0.0, uid 5 (slow oracle) 0.896551. Running scores
+  moved the validator's burn weight from 0.987671 to 0.802895 and uid 2 from
+  0.00699 to 0.111887, uid 5 from 0.00534 to 0.085218.
+
 ## The owner hotkey as a validator
 
 Dec 6, 11:18 to 11:40 PM PT, on a scratch chain: a second node from the same

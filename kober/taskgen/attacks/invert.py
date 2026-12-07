@@ -97,11 +97,16 @@ def _attack(job: tuple) -> dict:
     sym, tier = pub["symbol"], pub["tier"]
     h = sym[3:]
     target = tc.image((Path(td) / "target.o").read_bytes(), sym)
-    host = CORPUS.by_id[sec["host"]]
-    donors = [CORPUS.by_id[d] for d in sec["donors"]]
     visible = sigs = frag = None
+    if mode == "e2e":  # nothing from secret.json: the header attack's ranking supplies host and donors
+        ranked = [CORPUS.by_id[u] for u in guesses]
+        host = ranked[0]
+        configs = [[ranked[1]], [ranked[1], ranked[2]], [ranked[2]], [ranked[3]]]
+    else:
+        host = CORPUS.by_id[sec["host"]]
+        configs = [[CORPUS.by_id[d] for d in sec["donors"]]]
     if mode in ("oracle", "fragments"):  # what context.h and the object's data show, taken from the task's own mutant
-        own = mutant_for(sec, host, donors)
+        own = mutant_for(sec, host, configs[0])
         visible, sigs = own.visible, signatures(own.unit)
         if mode == "fragments":
             frag = fragment_seed(sec)
@@ -109,6 +114,7 @@ def _attack(job: tuple) -> dict:
 
     def draw(i: int):
         rng = Rng(hashlib.sha256(f"attacker-{t['id']}-{i}".encode()).digest())
+        donors = configs[i % len(configs)]
         m = mutate(host.id, (host.ast, host.function), [(d.id, d.ast, d.function) for d in donors], rng,
                    visible=visible, sigs=sigs, fragment_seed=frag)
         if m is None:
@@ -132,8 +138,11 @@ def _attack(job: tuple) -> dict:
             break
         cand = copy.deepcopy(cur)
         ctx = {"typedefs": cfront.typedef_map(cand.unit), "unit": cand.unit, "symbol": cand.symbol}
-        edit_once(cand.unit, cand.symbol, Rng(hashlib.sha256(f"climb-{t['id']}-{step}".encode()).digest()), ctx,
-                  cand.ops)
+        srng = Rng(hashlib.sha256(f"climb-{t['id']}-{step}".encode()).digest())
+        if mode == "e2e" and step % 2:  # a fresh fragment proposed from the published grammar
+            synth_fragment(find_funcdef(cand.unit, cand.symbol), srng, ctx)
+        else:
+            edit_once(cand.unit, cand.symbol, srng, ctx, cand.ops)
         if sigs is not None:
             adopt_signatures(cand.unit, sigs)
         sync_prototypes(cand.unit)
@@ -235,7 +244,7 @@ def main() -> None:
     ap.add_argument("--tasks", type=Path, required=True)
     ap.add_argument("--draws", type=int, default=64)
     ap.add_argument("--climb", type=int, default=300)
-    ap.add_argument("--mode", choices=("oracle", "blind", "fragments"), default="oracle")
+    ap.add_argument("--mode", choices=("oracle", "blind", "fragments", "e2e"), default="oracle")
     ap.add_argument("--solver-min-m", type=float, default=0.0,
                     help="run the constant solver only from this climb m up (default 0: always)")
     ap.add_argument("--solver-seconds", type=float, default=0,
@@ -248,7 +257,14 @@ def main() -> None:
     args = ap.parse_args()
     CORPUS = Corpus()
     dirs = sorted(str(p) for p in args.tasks.iterdir() if (p / "task.json").exists())
-    jobs = [(d, args.draws, args.climb, args.mode, args.solver_min_m, args.solver_seconds, args.harvest_seconds) for d in dirs]
+    guesses: dict[str, tuple] = {}
+    if args.mode == "e2e":
+        units = unit_items(CORPUS)
+        idf = idf_of(units)
+        for d in dirs:
+            guesses[d] = tuple(ranking(units, idf, items_of((Path(d) / "context.h").read_text()))[:4])
+    jobs = [(d, args.draws, args.climb, args.mode, args.solver_min_m, args.solver_seconds, args.harvest_seconds,
+             guesses.get(d, ())) for d in dirs]
     rows = []
     with ProcessPoolExecutor(args.workers, mp_context=multiprocessing.get_context("fork")) as pool:
         for row in pool.map(attack, jobs):

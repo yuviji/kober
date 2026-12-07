@@ -49,8 +49,10 @@ FIXED_FLAGS = [
     "-fno-unwind-tables",
     "-g0",
     "-fno-ident",
-    # __DATE__, __TIME__ and __TIMESTAMP__ (however spelled or pasted) are
+    # __DATE__, __TIME__ and __TIMESTAMP__, also built by token pasting, are
     # compile errors, so a verdict can never depend on the validator's clock.
+    # GCC skips the check inside system headers; the raw scan bans the
+    # linemarkers that could declare one.
     "-Werror=date-time",
 ]
 

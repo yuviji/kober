@@ -24,14 +24,34 @@ from kober.checker.toolchain import GCC_DRIVER, ToolchainError, headers_dir, roo
 
 @dataclass(frozen=True)
 class Limits:
+    """Per-process limits. CPU, memory, output and open files are rlimits, so
+    the point where they stop a process depends only on the input and the
+    pinned binaries. The wall clock only catches a starved host: it is set
+    well above the CPU limits of the processes a stage runs, so hitting it is
+    reported as a ``HostFault``, never as a verdict."""
+
     cpu_seconds: int = 10
-    wall_seconds: float = 20.0
+    wall_seconds: float = 60.0
     memory_bytes: int = 1 << 30
     output_bytes: int = 16 << 20
     open_files: int = 64
+    stack_bytes: int = 8 << 20
 
 
+# The compile stage runs the driver, cc1 and as, each with its own 10 s CPU limit;
+# 60 s of wall clock is twice their sum.
 DEFAULT_LIMITS = Limits()
+
+
+class HostFault(RuntimeError):
+    """The validator host, not the candidate, stopped a check: a wall-clock
+    timeout, a process killed from outside (the kernel OOM killer), a failed
+    fork, a full tmpfs. ``reason`` is a stable code. ``check()`` turns it into
+    a ``not_judged`` result, which is never scored and may be retried."""
+
+    def __init__(self, reason: str, detail: str = ""):
+        super().__init__(f"{reason}: {detail}" if detail else reason)
+        self.reason = reason
 
 
 @dataclass
@@ -56,6 +76,8 @@ def _apply_limits(limits: Limits):
         resource.setrlimit(resource.RLIMIT_FSIZE, (limits.output_bytes, limits.output_bytes))
         resource.setrlimit(resource.RLIMIT_NOFILE, (limits.open_files, limits.open_files))
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+        # Pinned so a deep-recursion crash in cc1 does not depend on the host's ulimit.
+        resource.setrlimit(resource.RLIMIT_STACK, (limits.stack_bytes, limits.stack_bytes))
 
     return preexec
 
@@ -94,8 +116,26 @@ def run_gcc(
     outputs: list[str],
     limits: Limits = DEFAULT_LIMITS,
 ) -> RunResult:
-    """Run the pinned GCC driver with ``args`` in a fresh work dir holding ``files``."""
+    """Run the pinned GCC driver with ``args`` in a fresh work dir holding ``files``.
+
+    Raises ``HostFault`` when the host fails the run (no fork, no tmpfs space,
+    the wall clock, an outside SIGKILL); everything else is in the ``RunResult``.
+    """
     root = root_dir()
+    try:
+        result = _run(root, args, files, outputs, limits)
+    except OSError as exc:
+        raise HostFault("host_os_error", f"{type(exc).__name__}: {exc}") from exc
+    except subprocess.SubprocessError as exc:  # preexec_fn failed, e.g. an rlimit above the host's hard limit
+        raise HostFault("host_os_error", f"{type(exc).__name__}: {exc}") from exc
+    if result.timed_out:
+        raise HostFault("host_wallclock", f"no result within {limits.wall_seconds} s")
+    if result.returncode == -signal.SIGKILL or "Killed signal terminated program" in result.stderr:
+        raise HostFault("host_killed", result.stderr[-300:])
+    return result
+
+
+def _run(root: Path, args: list[str], files: dict[str, str], outputs: list[str], limits: Limits) -> RunResult:
     with tempfile.TemporaryDirectory(prefix="kober-", dir=_work_parent()) as tmp:
         work = Path(tmp)
         for name, text in files.items():

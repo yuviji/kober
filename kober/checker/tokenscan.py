@@ -18,6 +18,7 @@ in for ``#`` in the rules below.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import resource
@@ -103,6 +104,18 @@ ALLOWED_BUILTINS = frozenset(
     }
 )
 
+# Candidate text echoed in a reject reason is cut to this many characters.
+MAX_ECHO = 64
+
+
+def clip(text: str) -> str:
+    """``text`` if short, else its first 40 characters, ``~`` and 12 hex digits of its sha256."""
+    if len(text) <= MAX_ECHO:
+        return text
+    digest = hashlib.sha256(text.encode("utf-8", errors="surrogatepass")).hexdigest()[:12]
+    return f"{text[:40]}~{digest}"
+
+
 # Translation phase 2, as GCC and clang read it: whitespace may sit between
 # the backslash and the newline, and a newline is LF, CRLF or a lone CR.
 SPLICE = re.compile(r"\\[ \t\f\v]*(?:\r\n|\r|\n)")
@@ -130,7 +143,7 @@ def _identifier_rule(spelling: str) -> str | None:
     if spelling in BANNED_IDENTIFIERS:
         return f"banned_token:{spelling}"
     if spelling.startswith("__builtin_") and spelling not in ALLOWED_BUILTINS:
-        return f"banned_builtin:{spelling}"
+        return f"banned_builtin:{clip(spelling)}"
     return None
 
 
@@ -180,15 +193,25 @@ def raw_rules(files: Sequence[tuple[str, Sequence[str]]]) -> str | None:
         for i, tok in enumerate(tokens[:-1]):
             if tok.spelling != _DIRECTIVE_MARK:
                 continue
-            word = tokens[i + 1].spelling
+            nxt = tokens[i + 1]
+            word = nxt.spelling
             if word in BANNED_DIRECTIVES:
                 return f"banned_directive:{word}"
+            if i == 0 or tokens[i - 1].location.line != tok.location.line:
+                # A GCC linemarker (`# 1 "f.h" 3`) can mark the rest of the file
+                # as a system header, which silences -Werror=date-time and every
+                # other diagnostic; `#line` renames the file. Neither has a use
+                # in a single-function submission.
+                if nxt.kind == cindex.TokenKind.LITERAL and word[:1].isdigit():
+                    return "banned_directive:linemarker"
+                if word == "line":
+                    return "banned_directive:line"
             if word == "include":
                 target = _include_target(tokens, i + 1)
                 if target is None:
                     return "banned_include:computed"
                 if target not in allowed_includes:
-                    return f"banned_include:{target}"
+                    return f"banned_include:{clip(target)}"
     return None
 
 
@@ -231,7 +254,7 @@ def preprocessed_rules(text: str) -> str | None:
         for name in names:
             bare = name[2:-2] if name.startswith("__") and name.endswith("__") else name
             if bare not in ALLOWED_ATTRIBUTES:
-                return f"banned_attribute:{bare}"
+                return f"banned_attribute:{clip(bare)}"
     return None
 
 
@@ -243,6 +266,7 @@ def _main() -> None:
     resource.setrlimit(resource.RLIMIT_FSIZE, (limits["output_bytes"], limits["output_bytes"]))
     resource.setrlimit(resource.RLIMIT_NOFILE, (limits["open_files"], limits["open_files"]))
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    resource.setrlimit(resource.RLIMIT_STACK, (limits["stack_bytes"], limits["stack_bytes"]))
     rules = {"raw": raw_rules, "preprocessed": preprocessed_rules}[request["op"]]
     json.dump({"reason": rules(*request["args"])}, sys.stdout)
 

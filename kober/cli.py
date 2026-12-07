@@ -35,6 +35,12 @@ def _verify(args: argparse.Namespace) -> int:
         print(f"kober: target object is not usable: {exc}", file=sys.stderr)
         return 2
     print(verdict.to_json())
+    if not verdict.judged:
+        print(
+            f"NOT JUDGED  {args.symbol}  {verdict.reject_reason} (a problem on this machine; run it again)",
+            file=sys.stderr,
+        )
+        return 3
     if verdict.exact:
         line = f"MATCH     {args.symbol}  -{args.opt.lstrip('-')}  identical bytes, relocations and rodata"
     elif verdict.reject_reason:
@@ -102,7 +108,7 @@ def main(argv: list[str] | None = None) -> int:
     v.add_argument("candidate", help="candidate C source")
     v.add_argument("--symbol", required=True)
     v.add_argument("--opt", required=True, help="flags tier: O0, O1, O2 or Os")
-    v.add_argument("--header", help="context header the candidate may #include \"context.h\"")
+    v.add_argument("--header", help='context header the candidate may #include "context.h"')
     v.add_argument("--task-id", default="")
     v.add_argument("--hotkey", default="")
     v.set_defaults(func=_verify)
@@ -124,7 +130,16 @@ def main(argv: list[str] | None = None) -> int:
     t.set_defaults(func=_toolchain)
 
     args = parser.parse_args(argv)
-    return args.func(args)
+    from kober.checker import HostFault, ToolchainError
+
+    try:
+        return args.func(args)
+    except ToolchainError as exc:
+        print(f"kober: toolchain problem: {exc}", file=sys.stderr)
+        return 2
+    except HostFault as exc:
+        print(f"kober: this machine stopped the compile: {exc}", file=sys.stderr)
+        return 3
 
 
 if __name__ == "__main__":

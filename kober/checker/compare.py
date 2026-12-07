@@ -5,6 +5,9 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import threading
+from bisect import bisect_right
+from collections import OrderedDict
 from dataclasses import asdict, dataclass
 from functools import lru_cache
 from importlib import metadata
@@ -14,9 +17,9 @@ from rapidfuzz.distance import Levenshtein
 
 from kober import __version__
 from kober.checker.compile import compile_source
-from kober.checker.elf import ExtractError, FunctionImage, extract
+from kober.checker.elf import Budget, ExtractError, FunctionImage, extract
 from kober.checker.flags import compile_flags, normalize_tier
-from kober.checker.sandbox import DEFAULT_LIMITS, Limits
+from kober.checker.sandbox import DEFAULT_LIMITS, HostFault, Limits
 from kober.checker.toolchain import TOOLCHAIN_ID, ToolchainError, manifest_hash
 
 log = logging.getLogger(__name__)
@@ -60,12 +63,16 @@ def instruction_tokens(image: FunctionImage) -> list[str]:
     Branch targets stay as encoded displacements, so inserting an instruction
     only changes the branches that jump across it, as in objdiff's match percent.
     """
-    tokens = []
-    relocs = list(image.relocs)
-    for off, size in image.instructions:
-        inside = [r.token() for r in relocs if off <= r.offset < off + size]
-        tokens.append(image.code[off : off + size].hex() + ("|" + ";".join(inside) if inside else ""))
-    return tokens
+    starts = [off for off, _ in image.instructions]
+    inside: list[list[str]] = [[] for _ in starts]
+    for r in image.relocs:
+        i = bisect_right(starts, r.offset) - 1
+        if i >= 0 and r.offset < starts[i] + image.instructions[i][1]:
+            inside[i].append(r.token())
+    return [
+        image.code[off : off + size].hex() + ("|" + ";".join(toks) if toks else "")
+        for (off, size), toks in zip(image.instructions, inside, strict=True)
+    ]
 
 
 def similarity(a: FunctionImage, b: FunctionImage) -> float:
@@ -86,18 +93,43 @@ def similarity(a: FunctionImage, b: FunctionImage) -> float:
     return 1.0 - Levenshtein.distance(instruction_tokens(a), instruction_tokens(b)) / longest
 
 
+JUDGED = "judged"
+NOT_JUDGED = "not_judged"
+
+
 @dataclass(frozen=True)
 class Verdict:
+    """The verdict record, or a ``not_judged`` result.
+
+    ``status == "judged"``: a property of the candidate and the checker
+    version. Two honest validators produce the same record, and it is scored.
+    ``status == "not_judged"``: the validator host stopped the check
+    (``reject_reason`` says how). It is not a record: never score it, never
+    publish it as one, retry it.
+    """
+
     task_id: str
     hotkey: str
     exact: bool
     m: float
     reject_reason: str | None
     checker_version: str
+    status: str = JUDGED
+
+    @property
+    def judged(self) -> bool:
+        return self.status == JUDGED
 
     def to_json(self) -> str:
-        """Canonical form: sorted keys, no whitespace, m rounded to 6 places. Byte-identical across validators."""
-        return json.dumps(asdict(self), sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+        """Canonical form: sorted keys, no whitespace, m rounded to 6 places. Byte-identical across validators.
+
+        A judged verdict is the six-field record of proposal 4.2; ``status``
+        appears only on a ``not_judged`` result, so one can never pass for a record.
+        """
+        fields = asdict(self)
+        if self.judged:
+            del fields["status"]
+        return json.dumps(fields, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
 
     @classmethod
     def from_json(cls, text: str) -> Verdict:
@@ -109,6 +141,37 @@ def _verdict(task_id: str, hotkey: str, exact: bool, m: float, reason: str | Non
     if not exact and m >= 1.0:
         m = round(_BELOW_ONE, M_DECIMALS)  # 1.0 always means an exact match
     return Verdict(task_id, hotkey, exact, m, reason, checker_version())
+
+
+def _not_judged(task_id: str, hotkey: str, reason: str) -> Verdict:
+    return Verdict(task_id, hotkey, False, 0.0, reason, checker_version(), NOT_JUDGED)
+
+
+_TARGETS: OrderedDict[tuple[str, str], FunctionImage] = OrderedDict()
+_TARGETS_LOCK = threading.Lock()
+_TARGETS_MAX = 256
+
+
+def target_image(target_obj: bytes, symbol: str) -> FunctionImage:
+    """``extract(target_obj, symbol)``, cached per (sha256 of the object, symbol). Raises ``ExtractError``."""
+    key = (hashlib.sha256(target_obj).hexdigest(), symbol)
+    with _TARGETS_LOCK:
+        image = _TARGETS.get(key)
+        if image is not None:
+            _TARGETS.move_to_end(key)
+            return image
+    image = extract(target_obj, symbol)
+    with _TARGETS_LOCK:
+        _TARGETS[key] = image
+        while len(_TARGETS) > _TARGETS_MAX:
+            _TARGETS.popitem(last=False)
+    return image
+
+
+# Failures of the validator process itself. They depend on the host (free
+# memory, file descriptors, disk, the caller's recursion limit), so a check
+# that hits one is not judged.
+_HOST_EXCEPTIONS = (MemoryError, OSError, RecursionError)
 
 
 def check(
@@ -125,11 +188,18 @@ def check(
 
     Raises ``ExtractError`` if the *target* is unusable (that is the lot's
     fault, not the miner's) and ``ToolchainError`` if this validator cannot
-    compile at all. Every problem with the candidate is a verdict; an
-    unexpected exception on the candidate side becomes the reject
-    ``checker_error:<ExceptionName>`` and is logged with its traceback.
+    compile at all. Everything else comes back as a ``Verdict``:
+
+    * judged: an exact match, a near-miss score or a reject. Includes
+      ``checker_error:<Name>`` for any other exception raised while judging
+      the candidate: such an exception is a deterministic property of the
+      candidate and the checker code, so every validator reproduces it, and
+      scoring it as a reject keeps a miner from dodging a task by tripping it.
+    * not_judged: a ``HostFault`` (wall clock, outside SIGKILL, failed fork,
+      scan child MemoryError) or a ``MemoryError``, ``OSError`` or
+      ``RecursionError`` in this process. Logged, never scored, retryable.
     """
-    target = extract(target_obj, symbol)
+    target = target_image(target_obj, symbol)
     compile_flags(normalize_tier(flags_tier))  # an unknown tier is the caller's ValueError
     try:
         result = compile_source(source, flags_tier, context_header, limits)
@@ -138,6 +208,12 @@ def check(
         return _verdict(task_id, hotkey, *judge(target, result.obj, symbol))
     except ToolchainError:
         raise
+    except HostFault as exc:
+        log.warning("not judged (task %r, hotkey %r): %s", task_id, hotkey, exc)
+        return _not_judged(task_id, hotkey, exc.reason)
+    except _HOST_EXCEPTIONS as exc:
+        log.exception("not judged (task %r, hotkey %r)", task_id, hotkey)
+        return _not_judged(task_id, hotkey, f"checker_error:{type(exc).__name__}")
     except Exception as exc:
         log.exception("checker error on a candidate (task %r, hotkey %r)", task_id, hotkey)
         return _verdict(task_id, hotkey, False, 0.0, f"checker_error:{type(exc).__name__}")
@@ -147,11 +223,16 @@ def judge(target: FunctionImage, candidate_obj: bytes, symbol: str) -> tuple[boo
     """(exact, m, reject_reason) for a compiled candidate object against the target function."""
     target_insns = len(target.instructions)
     # Bytes alone already prove "more than 8x the instructions" past this size.
-    byte_cap = min(MAX_CANDIDATE_CODE_BYTES, _MAX_INSN_BYTES * MAX_INSTRUCTION_RATIO * target_insns)
+    # Never below the target's own size, so the target itself always fits.
+    byte_cap = max(
+        len(target.code),
+        min(MAX_CANDIDATE_CODE_BYTES, _MAX_INSN_BYTES * MAX_INSTRUCTION_RATIO * target_insns),
+    )
     try:
-        candidate = extract(candidate_obj, symbol, max_code_bytes=byte_cap)
+        candidate = extract(candidate_obj, symbol, max_code_bytes=byte_cap, budget=Budget.relative_to(target.walk))
     except ExtractError as exc:
-        return False, 0.0, "candidate_too_large" if exc.code == "function_too_large" else exc.code
+        too_large = exc.code in ("function_too_large", "walk_too_large")
+        return False, 0.0, "candidate_too_large" if too_large else exc.code
     if len(candidate.instructions) > MAX_INSTRUCTION_RATIO * target_insns:
         return False, 0.0, "candidate_too_large"
     if target.same_as(candidate):

@@ -121,4 +121,4 @@ Text echoed from the candidate (an include spelling, a builtin or attribute name
 
 ## Toolchain
 
-`kober toolchain fetch` downloads and verifies the pinned compiler on first use (also done automatically; set `KOBER_NO_FETCH=1` to forbid it). `KOBER_TOOLCHAIN=<dir>` relocates it. See `docs/checker.md`.
+`kober toolchain fetch` downloads and verifies the pinned compiler on first use (also done automatically; set `KOBER_NO_FETCH=1` to forbid it). `KOBER_TOOLCHAIN=<dir>` relocates it. It takes the package set for the host's architecture: amd64 is the Season toolchain (`SEASON_TOOLCHAIN_ID`), arm64 a development cross compiler with its own `TOOLCHAIN_ID` and so its own `checker_version`. See `docs/checker.md` and `docs/toolchain-parity.md`.

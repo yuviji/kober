@@ -95,7 +95,7 @@ if [ "$current_tempo" != "$TEMPO" ]; then
 fi
 
 # Commit-reveal needs fresh drand pulses on chain. This localnet's drand
-# offchain worker stalls (see docs/localnet.md), so timelocked commits expire
+# offchain worker stalls (see docs/localnet-evidence.md), so timelocked commits expire
 # unrevealed and no weights land. Off by default here; testnet keeps it on.
 want_cr="${KOBER_LOCALNET_COMMIT_REVEAL:-false}"
 have_cr="$("$BTCLI" query commit-reveal-enabled --netuid "$netuid" --json)"

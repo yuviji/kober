@@ -530,9 +530,10 @@ class Validator:
         return True
 
     async def accepted_as_caller(self, client, mg, status: dict) -> bool:
-        """Would miners on the default CallerPolicy take tasks from this validator right now?"""
+        """Would miners on the default CallerPolicy (with --min-validator-stake) take tasks from this validator now?"""
         cap = await max_validators(client, self.args.netuid)
-        return self.hotkey in trusted_validators(mg.neurons, status["block"], status["tempo"], CallerPolicy(), cap)
+        policy = CallerPolicy(min_stake=self.args.min_validator_stake)
+        return self.hotkey in trusted_validators(mg.neurons, status["block"], status["tempo"], policy, cap)
 
     async def batches(self, round_: int, serving: list) -> list[list[Task]]:
         """Each serving miner's batch for this round; a retry of the round reuses the same tasks
@@ -827,6 +828,8 @@ def main() -> None:
     p.add_argument("--keep-source-rounds", type=int, default=24,
                    help="rounds of stored sources and signed responses to keep (24 is a day on testnet)")
     p.add_argument("--workers", type=int, default=4, help="parallel compiles")
+    p.add_argument("--min-validator-stake", type=float, default=CallerPolicy().min_stake,
+                   help="the miners' absolute caller floor in alpha, for this validator's own eligibility check")
     p.add_argument("--watchdog-seconds", type=float, default=10.0, help="how often the watchdog reads the epoch")
     p.add_argument("--loop-stall-seconds", type=float, default=300.0,
                    help="exit if the event loop has not run for this long")

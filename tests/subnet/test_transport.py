@@ -387,6 +387,7 @@ def make_validator(tmp_path, checker, cfg=SEASON_1, task_source=None, chain=TEST
     args = argparse.Namespace(
         state_dir=str(tmp_path), workers=2, poll_blocks=2, netuid=2, late_grace_blocks=0,
         max_issue_lag=50, keep_source_rounds=24, network="ws://127.0.0.1:9944", watchdog_seconds=0.01,
+        min_validator_stake=10.0,
     )
     for k, v in overrides.items():
         setattr(args, k, v)

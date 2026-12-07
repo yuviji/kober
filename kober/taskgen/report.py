@@ -52,6 +52,7 @@ def attack_summary(rows: list[dict], hotkey_of: dict[str, str]) -> dict:
         "exact_matches": len(exact),
         "exact_matches_verified_by_checker": sum(bool(r.get("verified_exact")) for r in exact),
         "exact_tasks": [r["task"] for r in exact],
+        "attack_errors": sum("error" in r for r in rows),
         "task_score_s": summary(sorted(scores.values())),
         "tasks_with_s_above_0": sum(s > 0 for s in scores.values()),
         "batch_score_B_per_hotkey": summary(batch),

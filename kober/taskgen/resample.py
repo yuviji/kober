@@ -131,6 +131,15 @@ class ResampleGate:
 
 
 def evaluate_one(job: Job, corpus) -> Score | None:
+    try:
+        return _evaluate(job, corpus)
+    except CompileLimit:
+        return LIMIT
+    except Exception:  # a draw the grammar cannot build is no candidate, for the gate as for an attacker
+        return None
+
+
+def _evaluate(job: Job, corpus) -> Score | None:
     host_id, donor_ids, draw_seed, steps, visible, sigs, tier, task_hash, target = job
     host = corpus.by_id[host_id]
     donors = [corpus.by_id[d] for d in donor_ids]
@@ -146,10 +155,7 @@ def evaluate_one(job: Job, corpus) -> Score | None:
         sync_prototypes(m.unit)
     s = strip(m, task_hash)
     tc = Toolchain()
-    try:
-        obj = tc.compile(s.source, tier, s.header())
-    except CompileLimit:
-        return LIMIT
+    obj = tc.compile(s.source, tier, s.header())
     img = tc.image(obj, s.symbol) if obj else None
     if img is None:
         return None

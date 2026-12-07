@@ -64,6 +64,15 @@ def score(m, task_hash: str, tier: str, target, tc: Toolchain):
 
 
 def attack(job: tuple) -> dict:
+    try:
+        return _attack(job)
+    except Exception as exc:  # reported in the row, so one bad task cannot sink the run
+        t = load_task(Path(job[0]))
+        return {"task": t["id"], "tier": t["pub"]["tier"], "n_insns": t["pub"]["n_insns"], "error": repr(exc),
+                "exact": False, "best_m": 0.0, "best_mnemonic": 0.0, "seconds": 0.0}
+
+
+def _attack(job: tuple) -> dict:
     td, draws, climb, mode, solver_min_m = job
     t = load_task(Path(td))
     pub, sec = t["pub"], t["sec"]
@@ -189,6 +198,7 @@ def main() -> None:
         "climb": args.climb,
         "solver_min_m": args.solver_min_m,
         "solver_ran": sum(r.get("solver_ran", False) for r in rows),
+        "errors": sum("error" in r for r in rows),
         "exact": sum(r["exact"] for r in rows),
         "exact_tasks": [r["task"] for r in rows if r["exact"]],
         "best_m": sorted(r["best_m"] for r in rows),

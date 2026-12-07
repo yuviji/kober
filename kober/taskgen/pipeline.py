@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 import dataclasses
+import logging
 import time
 from collections import Counter
 from dataclasses import dataclass, field
 
+from kober.checker.sandbox import HostFault
 from kober.taskgen.corpus import Corpus, Unit
 from kober.taskgen.gate import CorpusData, GateContext, NearestNeighbours, Rejected, Task, issue
 from kober.taskgen.mutate import Mutant, Rng, derive_seed, mutate
 from kober.taskgen.resample import ProcessEvaluator, ResampleGate
 from kober.taskgen.toolchain import TIERS, CompileLimit, Toolchain
 
+log = logging.getLogger(__name__)
 TIER_WEIGHTS = (("O0", 1), ("O1", 2), ("O2", 3), ("Os", 2))
 HOST_INSNS_O2 = (12, 300)
 DONOR_INSNS_O2 = (6, 120)
@@ -85,20 +88,24 @@ class Generator:
             donors: list[Unit] = []
             for k in range(n_donors):
                 donors.append(self._pick(arng.child(f"donor{k}"), self.donors, {host.id, *(d.id for d in donors)}))
-            mutant = mutate(host.id, (host.ast, host.function),
-                            [(d.id, d.ast, d.function) for d in donors], arng.child("mutate"))
-            if mutant is None:
-                stats.rejections["fuse"] += 1
-                continue
             g = GateContext(self.toolchain, host_image, nn, self.data, self.resample)
             try:
+                mutant = mutate(host.id, (host.ast, host.function),
+                                [(d.id, d.ast, d.function) for d in donors], arng.child("mutate"))
+                if mutant is None:
+                    stats.rejections["fuse"] += 1
+                    continue
                 task = issue(mutant, tier, arng.child("name").seed.hex()[:10], g, arng.child("header"))
             except Rejected as rej:
                 stats.rejections[rej.reason] += 1
                 stats.evaluations += rej.evaluations
                 continue
-            except CompileLimit:  # the mutant's own compile kept hitting a sandbox limit
+            except (CompileLimit, HostFault):  # the mutant's own compile kept hitting a limit or a host fault
                 stats.rejections["compile_limit"] += 1
+                continue
+            except Exception as exc:  # a grammar bug on one input: counted and logged, never a crashed batch
+                log.exception("task attempt failed (host %s)", host.id)
+                stats.rejections[f"error:{type(exc).__name__}"] += 1
                 continue
             stats.evaluations += task.secret["resample"].get("evaluations", 0)
             task.secret["attempts"] = attempt + 1

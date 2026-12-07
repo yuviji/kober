@@ -1,0 +1,13 @@
+typedef int wchar_t;
+typedef unsigned long size_t;
+int wcwidth(wchar_t);
+int wcswidth(const wchar_t *wcs, size_t n)
+{
+  int l = 0;
+  int k = 0;
+  for (; ((n--) && (*wcs)) && ((k = wcwidth(*wcs)) >= 0); l += k, wcs++)
+    ;
+
+  return (k < 0) ? (k) : (l);
+}
+

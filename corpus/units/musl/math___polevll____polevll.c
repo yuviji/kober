@@ -1,0 +1,12 @@
+long double __polevll(long double x, const long double *P, int n)
+{
+  long double y;
+  y = *(P++);
+  do
+  {
+    y = (y * x) + (*(P++));
+  }
+  while (--n);
+  return y;
+}
+

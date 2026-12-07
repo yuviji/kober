@@ -1,0 +1,188 @@
+typedef unsigned long size_t;
+void *memcpy(void * restrict, const void * restrict, size_t);
+void *memset(void *, int, size_t);
+typedef unsigned int uint32_t;
+typedef unsigned long uint64_t;
+typedef void (*br_ghash)(void *y, const void *h, const void *data, size_t len);
+typedef struct br_block_ctr_class_ br_block_ctr_class;
+struct br_block_ctr_class_
+{
+  size_t context_size;
+  unsigned int block_size;
+  unsigned int log_block_size;
+  void (*init)(const br_block_ctr_class **ctx, const void *key, size_t key_len);
+  uint32_t (*run)(const br_block_ctr_class * const *ctx, const void *iv, uint32_t cc, void *data, size_t len);
+};
+typedef struct 
+{
+  const br_block_ctr_class *vtable;
+  uint32_t skey[60];
+  unsigned int num_rounds;
+} br_aes_big_ctr_keys;
+typedef struct 
+{
+  const br_block_ctr_class *vtable;
+  uint32_t skey[60];
+  unsigned int num_rounds;
+} br_aes_small_ctr_keys;
+typedef struct 
+{
+  const br_block_ctr_class *vtable;
+  uint32_t skey[60];
+  unsigned int num_rounds;
+} br_aes_ct_ctr_keys;
+typedef struct 
+{
+  const br_block_ctr_class *vtable;
+  uint64_t skey[30];
+  unsigned int num_rounds;
+} br_aes_ct64_ctr_keys;
+typedef struct 
+{
+  const br_block_ctr_class *vtable;
+  union 
+  {
+    unsigned char skni[16 * 15];
+  } skey;
+  unsigned int num_rounds;
+} br_aes_x86ni_ctr_keys;
+typedef struct 
+{
+  const br_block_ctr_class *vtable;
+  union 
+  {
+    unsigned char skni[16 * 15];
+  } skey;
+  unsigned int num_rounds;
+} br_aes_pwr8_ctr_keys;
+typedef union 
+{
+  const br_block_ctr_class *vtable;
+  br_aes_big_ctr_keys c_big;
+  br_aes_small_ctr_keys c_small;
+  br_aes_ct_ctr_keys c_ct;
+  br_aes_ct64_ctr_keys c_ct64;
+  br_aes_x86ni_ctr_keys c_x86ni;
+  br_aes_pwr8_ctr_keys c_pwr8;
+} br_aes_gen_ctr_keys;
+typedef struct br_sslrec_in_class_ br_sslrec_in_class;
+struct br_sslrec_in_class_
+{
+  size_t context_size;
+  int (*check_length)(const br_sslrec_in_class * const *ctx, size_t record_len);
+  unsigned char *(*decrypt)(const br_sslrec_in_class **ctx, int record_type, unsigned int version, void *payload, size_t *len);
+};
+typedef struct br_sslrec_out_class_ br_sslrec_out_class;
+struct br_sslrec_out_class_
+{
+  size_t context_size;
+  void (*max_plaintext)(const br_sslrec_out_class * const *ctx, size_t *start, size_t *end);
+  unsigned char *(*encrypt)(const br_sslrec_out_class **ctx, int record_type, unsigned int version, void *plaintext, size_t *len);
+};
+typedef struct br_sslrec_in_gcm_class_ br_sslrec_in_gcm_class;
+struct br_sslrec_in_gcm_class_
+{
+  br_sslrec_in_class inner;
+  void (*init)(const br_sslrec_in_gcm_class **ctx, const br_block_ctr_class *bc_impl, const void *key, size_t key_len, br_ghash gh_impl, const void *iv);
+};
+typedef struct br_sslrec_out_gcm_class_ br_sslrec_out_gcm_class;
+struct br_sslrec_out_gcm_class_
+{
+  br_sslrec_out_class inner;
+  void (*init)(const br_sslrec_out_gcm_class **ctx, const br_block_ctr_class *bc_impl, const void *key, size_t key_len, br_ghash gh_impl, const void *iv);
+};
+typedef struct 
+{
+  union 
+  {
+    const void *gen;
+    const br_sslrec_in_gcm_class *in;
+    const br_sslrec_out_gcm_class *out;
+  } vtable;
+  uint64_t seq;
+  union 
+  {
+    const br_block_ctr_class *vtable;
+    br_aes_gen_ctr_keys aes;
+  } bc;
+  br_ghash gh;
+  unsigned char iv[4];
+  unsigned char h[16];
+} br_sslrec_gcm_context;
+inline static void br_enc16be(void *dst, unsigned int x)
+{
+  unsigned char *buf;
+  buf = dst;
+  buf[0] = (unsigned char) (x >> 8);
+  buf[1] = (unsigned char) x;
+}
+
+inline static void br_enc32be(void *dst, uint32_t x)
+{
+  unsigned char *buf;
+  buf = dst;
+  buf[0] = (unsigned char) (x >> 24);
+  buf[1] = (unsigned char) (x >> 16);
+  buf[2] = (unsigned char) (x >> 8);
+  buf[3] = (unsigned char) x;
+}
+
+inline static void br_enc64be(void *dst, uint64_t x)
+{
+  unsigned char *buf;
+  buf = dst;
+  br_enc32be(buf, (uint32_t) (x >> 32));
+  br_enc32be(buf + 4, (uint32_t) x);
+}
+
+static void do_tag(br_sslrec_gcm_context *cc, int record_type, unsigned int version, void *data, size_t len, void *tag)
+{
+  unsigned char header[13];
+  unsigned char footer[16];
+  br_enc64be(header, cc->seq++);
+  header[8] = (unsigned char) record_type;
+  br_enc16be(header + 9, version);
+  br_enc16be(header + 11, len);
+  br_enc64be(footer, ((uint64_t) (sizeof(header))) << 3);
+  br_enc64be(footer + 8, ((uint64_t) len) << 3);
+  memset(tag, 0, 16);
+  cc->gh(tag, cc->h, header, sizeof(header));
+  cc->gh(tag, cc->h, data, len);
+  cc->gh(tag, cc->h, footer, sizeof(footer));
+}
+
+static void do_ctr(br_sslrec_gcm_context *cc, const void *nonce, void *data, size_t len, void *xortag)
+{
+  unsigned char iv[12];
+  memcpy(iv, cc->iv, 4);
+  memcpy(iv + 4, nonce, 8);
+  cc->bc.vtable->run(&cc->bc.vtable, iv, 2, data, len);
+  cc->bc.vtable->run(&cc->bc.vtable, iv, 1, xortag, 16);
+}
+
+unsigned char *gcm_encrypt(br_sslrec_gcm_context *cc, int record_type, unsigned int version, void *data, size_t *data_len)
+{
+  unsigned char *buf;
+  size_t u;
+  size_t len;
+  unsigned char tmp[16];
+  buf = (unsigned char *) data;
+  len = *data_len;
+  memset(tmp, 0, sizeof(tmp));
+  br_enc64be(buf - 8, cc->seq);
+  do_ctr(cc, buf - 8, buf, len, tmp);
+  do_tag(cc, record_type, version, buf, len, buf + len);
+  for (u = 0; u < 16; u++)
+  {
+    buf[len + u] ^= tmp[u];
+  }
+
+  len += 24;
+  buf -= 13;
+  buf[0] = (unsigned char) record_type;
+  br_enc16be(buf + 1, version);
+  br_enc16be(buf + 3, len);
+  *data_len = len + 5;
+  return buf;
+}
+

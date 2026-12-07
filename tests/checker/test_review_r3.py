@@ -154,7 +154,7 @@ def test_scan_child_stderr_saying_memoryerror_is_still_a_scan_error(monkeypatch)
 
 
 # Finding 2: a verdict does not depend on when the headers were written.
-CRITIC_HIJACK = (
+HIJACK_SOURCE = (
     "#undef __SIZE_TYPE__\n"
     "#define __SIZE_TYPE__ unsigned long; static const char kts[] = __TIMESTAMP__; typedef unsigned long\n"
     "#include <stddef.h>\n"
@@ -172,7 +172,7 @@ _STAMP = re.compile(rb"[A-Z][a-z]{2} [A-Z][a-z]{2} [ \d]\d \d\d:\d\d:\d\d \d{4}"
 
 
 def test_the_reviewed_timestamp_hijack_is_rejected():
-    assert compile_source(CRITIC_HIJACK, "O2").reject_reason == "banned_define:__SIZE_TYPE__"
+    assert compile_source(HIJACK_SOURCE, "O2").reject_reason == "banned_define:__SIZE_TYPE__"
 
 
 @pytest.mark.parametrize(

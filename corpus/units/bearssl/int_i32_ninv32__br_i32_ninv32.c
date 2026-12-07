@@ -1,0 +1,17 @@
+typedef unsigned int uint32_t;
+inline static uint32_t MUX(uint32_t ctl, uint32_t x, uint32_t y)
+{
+  return y ^ ((-ctl) & (x ^ y));
+}
+
+uint32_t br_i32_ninv32(uint32_t x)
+{
+  uint32_t y;
+  y = 2 - x;
+  y *= 2 - (y * x);
+  y *= 2 - (y * x);
+  y *= 2 - (y * x);
+  y *= 2 - (y * x);
+  return MUX(x & 1, -y, 0);
+}
+

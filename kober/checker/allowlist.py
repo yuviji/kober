@@ -12,12 +12,14 @@ Three passes, each returning a stable reject code or None:
   so it owns the attribute rules and repeats the identifier rules.
 
 The two libclang passes run in a child process (``tokenscan.py``) under
-``SCAN_LIMITS``. A child that crashes (libclang included, also when it
-aborts at the address-space rlimit), hits its CPU rlimit, raises a Python
-exception or replies with nonsense did so because of its input: the reject
-``scan_error``. A child that runs out of wall clock, is SIGKILLed from
-outside, cannot be started or raises ``MemoryError`` in Python failed because
-of the host: that raises ``HostFault`` and the check is not judged.
+``SCAN_LIMITS``. libclang only lexes there, so the work is linear in the
+input. A child that crashes (libclang included, also when it aborts at the
+address-space rlimit), hits its CPU rlimit, raises a Python exception or
+replies with nonsense did so because of its input: the reject ``scan_error``.
+A child that runs out of wall clock, is SIGKILLed from outside, cannot be
+started or exits with ``EXIT_HOST_MEMORY`` (its Python allocator failed far
+below its rlimit) failed because of the host: that raises ``HostFault`` and
+the check is not judged. The decision reads only the child's exit status.
 
 Reject codes look like ``banned_token:__asm__`` or ``banned_attribute:section``
 and never contain host paths, so two validators produce the same string.
@@ -38,7 +40,7 @@ from pathlib import Path
 from kober.checker import tokenscan
 from kober.checker.flags import CONTEXT_HEADER_NAME, SANDBOX_INCLUDE, SOURCE_NAME
 from kober.checker.sandbox import HostFault, Limits
-from kober.checker.toolchain import ToolchainError, headers_dir
+from kober.checker.toolchain import ToolchainError, pinned_headers
 
 log = logging.getLogger(__name__)
 
@@ -47,19 +49,19 @@ MAX_SOURCE_BYTES = 64 * 1024
 # 60 KB for the function and the context header, and bounds the libclang pass
 # and the compile however clever the macros are.
 MAX_PREPROCESSED_BYTES = 64 * 1024
-# A 60 KB parse takes about 0.25 s on the build box under load, 8x under the CPU
-# limit; honest sources (targets are at most 32 KiB) are far smaller.
-SCAN_LIMITS = Limits(cpu_seconds=2, wall_seconds=10.0, memory_bytes=1 << 30, output_bytes=1 << 20, open_files=64)
+# libclang only lexes, so a scan costs time linear in its at most 64 KiB input:
+# the densest such input takes well under 1 s of CPU even under emulation.
+# The CPU limit is a backstop with a wide margin for slow validators; the
+# wall clock sits well above it.
+SCAN_LIMITS = Limits(cpu_seconds=5, wall_seconds=30.0, memory_bytes=1 << 30, output_bytes=1 << 20, open_files=64)
 
 _TRIGRAPH = re.compile(r"\?\?[=/'()!<>\-]")
 _PRAGMA_OPERATOR = re.compile(r"\b_Pragma\b")
 _TOKENSCAN = Path(tokenscan.__file__).resolve()
 
 
-@lru_cache(maxsize=1)
 def pinned_header_names() -> frozenset[str]:
-    root = headers_dir()
-    return frozenset(p.relative_to(root).as_posix() for p in root.rglob("*.h"))
+    return frozenset(name for name, _ in pinned_headers() if name.endswith(".h"))
 
 
 def check_text(text: str, *, what: str = "source", limit: int = MAX_SOURCE_BYTES) -> str | None:
@@ -103,12 +105,10 @@ def _run_child(op: str, args: list, limits: Limits) -> tuple[str | None, str]:
         raise HostFault("host_os_error", f"scan child did not start: {exc}") from exc
     if proc.returncode == -signal.SIGKILL:
         raise HostFault("host_killed", "scan child was killed from outside")
+    if proc.returncode == tokenscan.EXIT_HOST_MEMORY:
+        raise HostFault("host_memory", "scan child's Python allocator failed")
     if proc.returncode != 0:
         err = proc.stderr[-2000:].decode(errors="replace")
-        if err.rstrip().rsplit("\n", 1)[-1].startswith("MemoryError"):
-            # The child's own allocator, not libclang under its rlimit: the
-            # parse is linear in a 64 KiB input, so this is the host.
-            raise HostFault("host_memory", "scan child raised MemoryError")
         return None, f"exit status {proc.returncode}: {err}"
     try:
         reason = json.loads(proc.stdout)["reason"]

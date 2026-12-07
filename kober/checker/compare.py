@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import sys
 import threading
 from bisect import bisect_right
 from collections import OrderedDict
@@ -46,15 +47,20 @@ def code_hash() -> str:
     return h.hexdigest()
 
 
+def python_tag() -> str:
+    """``py<major>.<minor>`` of the interpreter running the checker."""
+    return f"py{sys.version_info.major}.{sys.version_info.minor}"
+
+
 @lru_cache(maxsize=1)
 def checker_version() -> str:
-    """Version, toolchain, then prefixes of the manifest hash (packages, headers, flags) and the code hash.
+    """Version, Python, toolchain, then prefixes of the manifest hash (packages, headers, flags) and the code hash.
 
-    Two validators whose checker code, dependency versions or pins differ in
-    any way get different strings, so their verdicts cannot be mistaken for
-    each other's.
+    Two validators whose checker code, Python minor version, dependency
+    versions or pins differ in any way get different strings, so their
+    verdicts cannot be mistaken for each other's.
     """
-    return f"kober-checker/{__version__}+{TOOLCHAIN_ID}+{manifest_hash()[:12]}+{code_hash()[:12]}"
+    return f"kober-checker/{__version__}+{python_tag()}+{TOOLCHAIN_ID}+{manifest_hash()[:12]}+{code_hash()[:12]}"
 
 
 def instruction_tokens(image: FunctionImage) -> list[str]:
@@ -105,7 +111,7 @@ class Verdict:
     version. Two honest validators produce the same record, and it is scored.
     ``status == "not_judged"``: the validator host stopped the check
     (``reject_reason`` says how). It is not a record: never score it, never
-    publish it as one, retry it.
+    publish it as one; see docs/checker.md for what the validator does with it.
     """
 
     task_id: str
@@ -195,9 +201,11 @@ def check(
       the candidate: such an exception is a deterministic property of the
       candidate and the checker code, so every validator reproduces it, and
       scoring it as a reject keeps a miner from dodging a task by tripping it.
-    * not_judged: a ``HostFault`` (wall clock, outside SIGKILL, failed fork,
-      scan child MemoryError) or a ``MemoryError``, ``OSError`` or
-      ``RecursionError`` in this process. Logged, never scored, retryable.
+    * not_judged: a ``HostFault`` (wall clock, outside SIGKILL, failed fork
+      or sandbox setup, scan child allocator failure) or a ``MemoryError``,
+      ``OSError`` or ``RecursionError`` in this process. Logged and never
+      published as a record; the validator retries it, then checks the task's
+      reference source (docs/checker.md, "Judged and not judged").
     """
     target = target_image(target_obj, symbol)
     compile_flags(normalize_tier(flags_tier))  # an unknown tier is the caller's ValueError

@@ -7,7 +7,7 @@ Public API (other components code against exactly these names):
     compile_flags(flags_tier) -> list[str]
     extract(obj_bytes, symbol, max_code_bytes=None) -> FunctionImage
     check(target_obj, symbol, source, flags_tier, context_header=None, task_id="", hotkey="") -> Verdict
-    Verdict.judged  (False: the host stopped the check; never score it, retry it)
+    Verdict.judged  (False: the host stopped the check; never publish it as a record)
     similarity(a, b) -> float
 """
 

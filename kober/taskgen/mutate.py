@@ -114,8 +114,8 @@ def stmt_slots(root: c_ast.Node) -> Iterator[Slot]:
         elif isinstance(n, (c_ast.Case, c_ast.Default)) and n.stmts:
             for i in range(len(n.stmts)):
                 yield Slot(n.stmts, i)
-        for attr in ("iftrue", "iffalse", "stmt"):
-            if isinstance(n, (c_ast.If, c_ast.For, c_ast.While, c_ast.DoWhile, c_ast.Label, c_ast.Switch)):
+        if isinstance(n, (c_ast.If, c_ast.For, c_ast.While, c_ast.DoWhile, c_ast.Label, c_ast.Switch)):
+            for attr in ("iftrue", "iffalse", "stmt"):
                 if getattr(n, attr, None) is not None:
                     yield Slot(n, attr)
 
@@ -231,8 +231,7 @@ def params(fd: c_ast.FuncDef) -> list[c_ast.Decl]:
     args = fd.decl.type.args
     if args is None:
         return []
-    out = [p for p in args.params if isinstance(p, c_ast.Decl) and p.name]
-    return out
+    return [p for p in args.params if isinstance(p, c_ast.Decl) and p.name]
 
 
 def local_names(fd: c_ast.FuncDef) -> set[str]:
@@ -327,6 +326,8 @@ class Fusion:
             return False
         locals_map = {n: f"{n}_{tag}" for n in local_names(donor)}
         labels_map = {n: f"{n}_{tag}" for n in label_names(donor.body)}
+        # names introduced below must not collide with host names or the donor's renamed ones
+        taken = all_names(self.unit) | all_names(donor) | set(locals_map.values()) | set(labels_map.values())
         bindings: list[c_ast.Node] = []
         scratch: str | None = None
         for p in dparams:
@@ -338,7 +339,7 @@ class Fusion:
                     init: c_ast.Node = c_ast.Cast(typename(ptype), c_ast.ID(rng.choice(pool)))
                 else:  # no pointer to bind: point at a zeroed scratch buffer
                     if scratch is None:
-                        scratch = fresh_name(f"buf_{tag}", all_names(self.unit) | all_names(donor))
+                        scratch = fresh_name(f"buf_{tag}", taken)
                     init = c_ast.Cast(typename(ptype), c_ast.ID(scratch))
             elif kind in ("int", "float"):
                 pool = [n for n, k in hkind.items() if k in ("int", "float")]
@@ -355,7 +356,6 @@ class Fusion:
         for d in bindings:  # the initializers name host identifiers, so only the declarator is renamed
             d.name = locals_map[d.name]
             set_declname(d.type, d.name)
-        taken = all_names(self.unit) | all_names(donor)
         result = fresh_name(f"res_{tag}", taken)
         end = fresh_name(f"end_{tag}", taken)
         for slot in list(stmt_slots(donor.body)):
@@ -802,10 +802,8 @@ class Mutant:
 
 def apply_ops(fd: c_ast.FuncDef, table: dict[str, tuple[Rewrite, int]], count: int, rng: Rng,
               ctx: dict, log: list[str]) -> None:
-    names = list(table)
     for _ in range(count):
-        order = names[:]
-        # draw operators by weight until one applies
+        order = list(table)  # draw operators by weight until one applies
         while order:
             name = rng.weighted([(n, table[n][1]) for n in order])
             order.remove(name)
@@ -820,7 +818,6 @@ def mutate(host_id: str, host: tuple[c_ast.FileAST, str], donors: list[tuple[str
     unit = copy.deepcopy(host[0])
     symbol = host[1]
     log: list[str] = []
-    used: list[str] = []
     for k, (donor_id, donor_unit, donor_fn) in enumerate(donors):
         donor_unit = copy.deepcopy(donor_unit)
         fusion = Fusion(unit, symbol, f"k{k}")
@@ -829,12 +826,11 @@ def mutate(host_id: str, host: tuple[c_ast.FileAST, str], donors: list[tuple[str
         if not fusion.splice(donor_fd, cfront.typedef_map(unit), rng.child(f"fuse{k}")):
             return None
         log.append(f"fuse:{donor_id}")
-        used.append(donor_id)
     fd = find_funcdef(unit, symbol)
     ctx = {"typedefs": cfront.typedef_map(unit)}
     apply_ops(fd, CONTROL_FLOW, 1 + rng.below(4), rng.child("cf"), ctx, log)
     apply_ops(fd, SMALL_EDITS, 2 + rng.below(5), rng.child("small"), ctx, log)
-    return Mutant(unit, symbol, host_id, used, log)
+    return Mutant(unit, symbol, host_id, [d[0] for d in donors], log)
 
 
 def grammar() -> dict:

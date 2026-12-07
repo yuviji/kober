@@ -18,6 +18,7 @@ import hashlib
 import json
 import re
 import shutil
+import subprocess
 import sys
 import tarfile
 import urllib.request
@@ -244,8 +245,6 @@ def scrub(text: str) -> str:
 
 
 def preprocess(base: Path, src: Source, path: Path) -> str | None:
-    import subprocess
-
     cmd = [GCC, "-E", "-std=c11", "-nostdinc", *COMPAT_DEFINES, *src.defines, *include_flags(base, src), str(path)]
     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
     if proc.returncode != 0:

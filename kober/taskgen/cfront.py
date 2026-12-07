@@ -269,4 +269,4 @@ def type_text(t: c_ast.Node) -> str:
     for n in walk(t):
         if isinstance(n, c_ast.TypeDecl):
             n.declname = None
-    return c_generator.CGenerator()._generate_type(t, emit_declname=False)  # noqa: SLF001
+    return c_generator.CGenerator().visit(c_ast.Typename(None, [], None, t))

@@ -8,11 +8,10 @@ replace it, and nothing here is part of the verdict path.
 
 from __future__ import annotations
 
-import hashlib
 import re
 import subprocess
 import tempfile
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
@@ -46,7 +45,6 @@ class Image:
 
     code: bytes
     insns: tuple[str, ...]
-    relocs: tuple[tuple[int, str, str], ...] = field(default=())
 
     @property
     def n_insns(self) -> int:
@@ -130,7 +128,7 @@ class TemporaryGcc13:
         for off, kind, _ in relocs:
             size = _RELOC_SIZE.get(kind, 4)
             code[off : off + size] = bytes(size)
-        return Image(bytes(code), tuple(insns), tuple(relocs))
+        return Image(bytes(code), tuple(insns))
 
     def similarity(self, a: Image, b: Image) -> float:
         return edit_similarity(a.insns, b.insns)
@@ -148,6 +146,3 @@ def _normalize(text: str) -> str:
         ops = "L"
     return f"{mnem} {ops}".strip()
 
-
-def code_hash(image: Image) -> str:
-    return hashlib.sha256(image.code).hexdigest()

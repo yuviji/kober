@@ -13,6 +13,10 @@ its function signatures (shown in context.h).
    trying `batch` single grammar edits on every chain and keeping the best if
    it raises m.
 
+A task is also rejected (`resample_incomplete`) when too few candidates could be
+scored (`min_scored` of the budget, `min_draws_scored` of the draws): a search
+that mostly failed to build says nothing about the task.
+
 A task is rejected if any candidate is an exact match, reaches m >= `max_m`
 or mnemonic-only similarity >= `max_mnemonic`, or leaves less than
 `min_unaligned` of the target's instructions (by mnemonic) outside a longest
@@ -22,6 +26,8 @@ are for: they are the share of each task that no resample can supply.
 
 from __future__ import annotations
 
+import logging
+import math
 import multiprocessing
 from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor
@@ -43,6 +49,8 @@ from kober.taskgen.toolchain import (
 )
 from kober.taskgen.visible import adopt_signatures, signatures, sync_prototypes
 
+log = logging.getLogger(__name__)
+
 # One evaluation: (host id, donor ids, draw seed, climb step seeds, visible seed, signatures, tier, task hash, target)
 Job = tuple
 Score = tuple[bool, float, float, float]  # exact, m, mnemonic similarity, unaligned share
@@ -59,6 +67,8 @@ class ResampleGate:
     max_m: float = 0.6
     max_mnemonic: float = 0.8
     min_unaligned: float = 0.3
+    min_scored: float = 0.9  # a task is issued only if this share of the whole budget was scored
+    min_draws_scored: float = 0.875  # and this share of the first draws (56 of 64)
     chunk: int = 16  # draws are scored in chunks so a doomed task stops early
     evaluate: Callable[[list[Job]], list[Score | None]] | None = None
 
@@ -88,12 +98,13 @@ class ResampleGate:
         def job(draw_seed: bytes, steps: tuple[bytes, ...]) -> Job:
             return (mutant.host, tuple(mutant.donors), draw_seed, steps, mutant.visible, sigs, tier, task_hash, target)
 
-        stats = {"evaluations": 0, "best_m": 0.0, "best_mnemonic": 0.0, "min_unaligned": 1.0}
+        stats = {"evaluations": 0, "scored": 0, "best_m": 0.0, "best_mnemonic": 0.0, "min_unaligned": 1.0}
 
         def note(r: Score) -> str | None:
             stats["evaluations"] += 1
             if r == LIMIT:
                 return self.verdict(r)
+            stats["scored"] += 1
             stats["best_m"] = round(max(stats["best_m"], r[1]), 4)
             stats["best_mnemonic"] = round(max(stats["best_mnemonic"], r[2]), 4)
             stats["min_unaligned"] = round(min(stats["min_unaligned"], r[3]), 4)
@@ -109,6 +120,8 @@ class ResampleGate:
                 scored.append((i, r))
                 if (v := note(r)) is not None:
                     return v, stats
+        if len(scored) < math.ceil(self.min_draws_scored * self.draws):
+            return "resample_incomplete", stats
         chains = [(i, (), r) for i, r in sorted(scored, key=lambda x: (-x[1][1], x[0]))[: self.starts]]
         for rnd in range(self.rounds):
             jobs, owners = [], []
@@ -127,6 +140,8 @@ class ResampleGate:
                 if best is not None and best[0] > cur[1]:
                     k = best[2]
                     chains[c] = (i, jobs[k][3], results[k])
+        if stats["scored"] < math.ceil(self.min_scored * self.budget):
+            return "resample_incomplete", stats
         return None, stats
 
 
@@ -135,7 +150,8 @@ def evaluate_one(job: Job, corpus) -> Score | None:
         return _evaluate(job, corpus)
     except CompileLimit:
         return LIMIT
-    except Exception:  # a draw the grammar cannot build is no candidate, for the gate as for an attacker
+    except Exception as exc:  # a draw the grammar cannot build is no candidate, for the gate as for an attacker
+        log.warning("resample candidate unscored: %s: %s", type(exc).__name__, str(exc)[:200])
         return None
 
 

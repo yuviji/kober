@@ -11,7 +11,7 @@ from kober.taskgen.corpus import Corpus, Unit
 from kober.taskgen.gate import CorpusData, GateContext, NearestNeighbours, Rejected, Task, issue
 from kober.taskgen.mutate import Mutant, Rng, derive_seed, mutate
 from kober.taskgen.resample import ProcessEvaluator, ResampleGate
-from kober.taskgen.toolchain import TIERS, Toolchain
+from kober.taskgen.toolchain import TIERS, CompileLimit, Toolchain
 
 TIER_WEIGHTS = (("O0", 1), ("O1", 2), ("O2", 3), ("Os", 2))
 HOST_INSNS_O2 = (12, 300)
@@ -98,6 +98,9 @@ class Generator:
             except Rejected as rej:
                 stats.rejections[rej.reason] += 1
                 stats.evaluations += rej.evaluations
+                continue
+            except CompileLimit:  # the mutant's own compile kept hitting a sandbox limit
+                stats.rejections["compile_limit"] += 1
                 continue
             stats.evaluations += task.secret["resample"].get("evaluations", 0)
             task.secret["attempts"] = attempt + 1

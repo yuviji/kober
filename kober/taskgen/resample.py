@@ -33,12 +33,21 @@ from kober.taskgen.core import Rng
 from kober.taskgen.corpus import Corpus
 from kober.taskgen.mutate import Mutant, edit_once, mutate
 from kober.taskgen.strip import strip
-from kober.taskgen.toolchain import Image, Toolchain, mnemonic_similarity, similarity, unaligned_share
+from kober.taskgen.toolchain import (
+    CompileLimit,
+    Image,
+    Toolchain,
+    mnemonic_similarity,
+    similarity,
+    unaligned_share,
+)
 from kober.taskgen.visible import adopt_signatures, signatures, sync_prototypes
 
 # One evaluation: (host id, donor ids, draw seed, climb step seeds, visible seed, signatures, tier, task hash, target)
 Job = tuple
 Score = tuple[bool, float, float, float]  # exact, m, mnemonic similarity, unaligned share
+# A candidate whose compile kept hitting a sandbox limit: its score is unknown, so the gate cannot pass.
+LIMIT = "limit"
 
 
 @dataclass(frozen=True)
@@ -58,6 +67,8 @@ class ResampleGate:
         return self.draws + self.starts * self.rounds * self.batch
 
     def verdict(self, r: Score) -> str | None:
+        if r == LIMIT:
+            return "resample_incomplete"
         exact, m, mn, un = r
         if exact:
             return "resample_exact"
@@ -81,6 +92,8 @@ class ResampleGate:
 
         def note(r: Score) -> str | None:
             stats["evaluations"] += 1
+            if r == LIMIT:
+                return self.verdict(r)
             stats["best_m"] = round(max(stats["best_m"], r[1]), 4)
             stats["best_mnemonic"] = round(max(stats["best_mnemonic"], r[2]), 4)
             stats["min_unaligned"] = round(min(stats["min_unaligned"], r[3]), 4)
@@ -133,7 +146,10 @@ def evaluate_one(job: Job, corpus) -> Score | None:
         sync_prototypes(m.unit)
     s = strip(m, task_hash)
     tc = Toolchain()
-    obj = tc.compile(s.source, tier, s.header())
+    try:
+        obj = tc.compile(s.source, tier, s.header())
+    except CompileLimit:
+        return LIMIT
     img = tc.image(obj, s.symbol) if obj else None
     if img is None:
         return None

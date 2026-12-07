@@ -35,6 +35,7 @@ from kober.checker import (
     extract,
 )
 from kober.checker.compare import instruction_tokens
+from kober.checker.compile import _failure_reason
 from kober.checker.flags import CONTEXT_HEADER_NAME, SOURCE_NAME
 from kober.checker.sandbox import run_gcc
 
@@ -43,6 +44,11 @@ CONTEXT_INCLUDE = f'#include "{CONTEXT_HEADER_NAME}"\n'
 _OBJECT = "out.o"
 # compile_source passes exactly this after the Season 1 flags; it only shortens error output.
 _DIAGNOSTIC_FLAGS = ["-fmax-errors=20"]
+LIMIT_RETRIES = 3
+
+
+class CompileLimit(RuntimeError):
+    """A compile kept hitting a sandbox limit (wall clock, CPU, memory), so its outcome is unknown."""
 
 
 @dataclass(frozen=True)
@@ -134,14 +140,23 @@ class Toolchain:
         return compile_flags(tier)
 
     def compile(self, source: str, tier: str, context_header: str | None = None) -> bytes | None:
-        """Object bytes, or None. Same command and files as compile_source, minus the allow-list scans."""
+        """Object bytes, or None if the source does not compile.
+
+        Same command and files as compile_source, minus the allow-list scans. A
+        run stopped by a sandbox limit says nothing about the source, so it is
+        retried, and raises CompileLimit if it keeps hitting the limit.
+        """
         files = {SOURCE_NAME: source}
         if context_header is not None:
             files[CONTEXT_HEADER_NAME] = context_header
-        run = run_gcc([*compile_flags(tier), *_DIAGNOSTIC_FLAGS, "-o", _OBJECT, SOURCE_NAME], files, [_OBJECT])
-        if run.returncode != 0:
-            return None
-        return run.outputs.get(_OBJECT)
+        for _ in range(LIMIT_RETRIES):
+            run = run_gcc([*compile_flags(tier), *_DIAGNOSTIC_FLAGS, "-o", _OBJECT, SOURCE_NAME], files, [_OBJECT])
+            if run.returncode == 0:
+                return run.outputs.get(_OBJECT)
+            reason = _failure_reason(run, "compile")
+            if not reason.startswith("limit_"):
+                return None
+        raise CompileLimit(reason)
 
     def compile_checked(self, source: str, tier: str, context_header: str | None = None) -> tuple[bytes | None, str | None]:
         """(object, reject_reason) from the checker's own compile_source, allow-list included."""

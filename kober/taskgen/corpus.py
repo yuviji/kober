@@ -94,11 +94,7 @@ class Corpus:
 def _build_unit(job: tuple[str, Path, str, str]):
     uid, path, function, tier = job
     tc = Toolchain()
-    obj = None
-    for _ in range(3):  # a compile can hit the sandbox's wall-clock limit on a loaded machine
-        obj = tc.compile(path.read_text(), tier)
-        if obj is not None:
-            break
+    obj = tc.compile(path.read_text(), tier)
     if obj is None:
         return uid, None, {}, {}
     main = tc.image(obj, function)

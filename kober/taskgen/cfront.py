@@ -215,7 +215,7 @@ def make_external(fd: c_ast.FuncDef) -> None:
 
 def prototype_of(fd: c_ast.FuncDef) -> c_ast.Decl:
     decl = copy.deepcopy(fd.decl)
-    decl.funcspec = [s for s in decl.funcspec if s != "inline"]
+    decl.funcspec = []  # no inline, and no attribute a definition carries
     return decl
 
 

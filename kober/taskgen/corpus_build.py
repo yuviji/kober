@@ -1,7 +1,7 @@
 """Build the public Kober C corpus from pinned, permissively licensed upstream sources.
 
-    uv run --no-project --with pycparser==3.12 python -I kober/taskgen/corpus_build.py fetch --dir /tmp/kober-src
-    uv run --no-project --with pycparser==3.12 python -I kober/taskgen/corpus_build.py build --dir /tmp/kober-src --out corpus
+    uv run python -I kober/taskgen/corpus_build.py fetch --dir /tmp/kober-src
+    uv run python -I kober/taskgen/corpus_build.py build --dir /tmp/kober-src --out corpus
 
 `fetch` downloads each pinned archive into its own empty directory, checks its
 sha256 and unpacks it with tarfile's `data` filter. `build` never runs anything
@@ -32,7 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from pycparser import c_ast  # noqa: E402
 
 from kober.taskgen import cfront  # noqa: E402
-from kober.taskgen.toolchain import TIERS, TemporaryGcc13  # noqa: E402
+from kober.taskgen.toolchain import TIERS, Toolchain  # noqa: E402
 
 GCC = "/usr/bin/gcc-13"
 MAX_UNIT_BYTES = 64 * 1024
@@ -361,7 +361,7 @@ def scan_file(args: tuple[str, int, str]) -> tuple[list[Candidate], str | None]:
     return cands, None
 
 
-def validate(tc: TemporaryGcc13, cand: Candidate) -> dict | None:
+def validate(tc: Toolchain, cand: Candidate) -> dict | None:
     if len(cand.text.encode()) > MAX_UNIT_BYTES:
         return None
     try:
@@ -379,7 +379,7 @@ def validate(tc: TemporaryGcc13, cand: Candidate) -> dict | None:
             return None
         insns[tier] = img.n_insns
         if tier == "O2":
-            code_o2 = img.code
+            code_o2 = img.fn.code
     if insns["O2"] < MIN_INSNS_O2:
         return None
     return {"n_insns": insns, "o2_sha256": hashlib.sha256(code_o2).hexdigest()}
@@ -392,6 +392,11 @@ def copyright_notice(path: Path) -> str | None:
         if re.search(r"copyright|permission|public domain|licen[cs]e", m.group(0), re.I):
             return m.group(0)
     return None
+
+
+def spdx_and(ids: set[str]) -> str:
+    """Conjunction of SPDX expressions. AND binds tighter than OR, so an OR operand gets parentheses."""
+    return " AND ".join(f"({x})" if " OR " in x and len(ids) > 1 else x for x in sorted(ids))
 
 
 def detect_spdx(notice: str | None, default: str) -> str:
@@ -453,7 +458,7 @@ def build(base: Path, out: Path, workers: int) -> None:
             seen_text.add(h)
             unique.append(c)
 
-    tc = TemporaryGcc13()
+    tc = Toolchain()
     with ThreadPoolExecutor(workers) as pool:
         checks = list(pool.map(lambda c: validate(tc, c), unique))
 
@@ -479,7 +484,7 @@ def build(base: Path, out: Path, workers: int) -> None:
             "function": cand.function,
             "unit": str(rel),
             "unit_sha256": hashlib.sha256(cand.text.encode()).hexdigest(),
-            "spdx": " AND ".join(sorted({file_license(base, cand.lib, o) for o in cand.origin_files})),
+            "spdx": spdx_and({file_license(base, cand.lib, o) for o in cand.origin_files}),
             "origin_files": cand.origin_files,
             "n_insns": info["n_insns"],
         })

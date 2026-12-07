@@ -1,148 +1,170 @@
-"""The compile / extract / similarity interface task generation depends on.
+"""Task generation's view of the Kober checker: compile, extract, compare.
 
-`Toolchain` is the seam to `kober.checker`. Until the checker lands, the
-`TemporaryGcc13` adapter below shells out to gcc-13 and objdump. It is
-TEMPORARY: the checker's pinned ELF reader and Capstone-based fuzzy score
-replace it, and nothing here is part of the verdict path.
+Everything goes through `kober.checker`, so a task's object is exactly what a
+validator's checker compiles and reads:
+
+- `compile` runs the pinned GCC in the checker's sandbox with
+  `kober.checker.compile_flags(tier)` (the Season 1 flags) and the checker's
+  file layout (`src.c`, `context.h`). It skips the allow-list scans, because the
+  generator compiles its own mutants thousands of times per task.
+- `compile_checked` is `kober.checker.compile_source`, allow-list included. A
+  task is issued only if its secret source passes it and gives the same bytes,
+  so every issued task is solvable by a submission the checker accepts.
+- `image` is `kober.checker.extract` plus the instruction tokens the checker's
+  fuzzy score compares and the Capstone mnemonics.
 """
 
 from __future__ import annotations
 
-import re
-import subprocess
-import tempfile
+import io
 from dataclasses import dataclass
-from pathlib import Path
-from typing import Protocol
+from functools import cached_property
 
-from rapidfuzz.distance import Levenshtein
+import capstone
+from elftools.elf.elffile import ELFFile
+from rapidfuzz.distance import Indel, Levenshtein
 
-TIERS = ("O0", "O1", "O2", "Os")
-BASE_FLAGS = (
-    "-c",
-    "-std=c11",
-    "-ffunction-sections",
-    "-fno-asynchronous-unwind-tables",
-    "-fcf-protection=none",
-    "-fno-stack-protector",
-    "-g0",
+from kober.checker import (
+    OPT_TIERS,
+    TOOLCHAIN_ID,
+    ExtractError,
+    FunctionImage,
+    checker_version,
+    compile_flags,
+    compile_source,
+    extract,
 )
+from kober.checker.compare import instruction_tokens
+from kober.checker.flags import CONTEXT_HEADER_NAME, SOURCE_NAME
+from kober.checker.sandbox import run_gcc
 
-
-def tier_flags(tier: str) -> list[str]:
-    if tier not in TIERS:
-        raise ValueError(f"unknown flags tier {tier!r}")
-    return [*BASE_FLAGS, f"-{tier}"]
+TIERS = tuple(OPT_TIERS)
+CONTEXT_INCLUDE = f'#include "{CONTEXT_HEADER_NAME}"\n'
+_OBJECT = "out.o"
+# compile_source passes exactly this after the Season 1 flags; it only shortens error output.
+_DIAGNOSTIC_FLAGS = ["-fmax-errors=20"]
 
 
 @dataclass(frozen=True)
 class Image:
-    """One function's machine code as seen by task generation.
+    """One function as the checker sees it."""
 
-    `code` is the function's bytes with relocation sites zeroed (exact comparison);
-    `insns` is the normalized instruction sequence (similarity and MinHash).
-    """
+    fn: FunctionImage
+    tokens: tuple[str, ...]
 
-    code: bytes
-    insns: tuple[str, ...]
+    @classmethod
+    def of(cls, fn: FunctionImage) -> Image:
+        return cls(fn, tuple(instruction_tokens(fn)))
 
     @property
     def n_insns(self) -> int:
-        return len(self.insns)
+        return len(self.tokens)
+
+    @cached_property
+    def mnemonics(self) -> tuple[str, ...]:
+        return mnemonics_of(self.fn)
+
+    def same_as(self, other: Image) -> bool:
+        """The checker's exact-match rule: bytes, relocations, binding and alignment."""
+        return self.fn.same_as(other.fn)
+
+    @property
+    def data_blobs(self) -> tuple[bytes, ...]:
+        """Contents of every data object the function reaches, directly or through helpers."""
+        return tuple(self.fn.data[k] for k in sorted(self.fn.data))
 
 
-class Toolchain(Protocol):
-    def compile(self, source: str, tier: str, context_header: str | None = None) -> bytes | None:
-        """Object file bytes, or None if the source does not compile."""
+def _disassembler() -> capstone.Cs:
+    md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
+    md.skipdata = True  # same configuration as the checker's instruction boundaries
+    return md
 
-    def image(self, obj: bytes, symbol: str) -> Image | None:
-        """The symbol's code, or None if the object does not define it."""
 
-    def similarity(self, a: Image, b: Image) -> float:
-        """Fuzzy match score m in [0, 1], 1 meaning the same instruction sequence."""
+def mnemonics_of(fn: FunctionImage) -> tuple[str, ...]:
+    return tuple(i.mnemonic for i in _disassembler().disasm(fn.code, 0))
 
 
 def edit_similarity(a: tuple[str, ...], b: tuple[str, ...]) -> float:
-    """m = 1 - levenshtein(a, b) / max(len(a), len(b)) over instruction tokens (proposal 4.2 step 4)."""
+    """1 - levenshtein(a, b) / max(len(a), len(b))."""
     return Levenshtein.normalized_similarity(a, b)
 
 
-_INSN = re.compile(r"^\s*([0-9a-f]+):\t((?:[0-9a-f]{2} )+)\s*\t?(.*)$")
-_RELOC = re.compile(r"^\s*([0-9a-f]+): (R_X86_64_\w+)\s+(\S+)")
-_RELOC_SIZE = {"R_X86_64_64": 8, "R_X86_64_PC64": 8, "R_X86_64_GOTPC64": 8}
-_COMMENT = re.compile(r"\s*(#.*|<[^>]*>)$")
-_TARGET = re.compile(r"^[0-9a-f]+$")
+def similarity(a: Image, b: Image) -> float:
+    """m over the checker's instruction tokens, always computed exactly.
+
+    `kober.checker.similarity` returns the same value whenever the instruction
+    counts are within 10% of each other (every case where m can reach the 0.9
+    pay band); beyond that it returns the length bound instead, which is an
+    upper bound on this value.
+    """
+    return edit_similarity(a.tokens, b.tokens)
 
 
-class TemporaryGcc13:
-    """TEMPORARY gcc-13 + objdump adapter. Replace with kober.checker before release."""
+def mnemonic_similarity(a: Image, b: Image) -> float:
+    return edit_similarity(a.mnemonics, b.mnemonics)
 
-    def __init__(self, gcc: str = "/usr/bin/gcc-13", objdump: str = "/usr/bin/objdump", timeout: float = 30.0):
-        self.gcc = gcc
-        self.objdump = objdump
-        self.timeout = timeout
+
+def unaligned_share(target: Image, other: Image) -> float:
+    """Share of the target's instructions (by mnemonic) outside a longest common subsequence with `other`."""
+    if not target.mnemonics:
+        return 0.0
+    return 1.0 - _lcs(target.mnemonics, other.mnemonics) / len(target.mnemonics)
+
+
+def _lcs(a: tuple[str, ...], b: tuple[str, ...]) -> int:
+    # Indel distance = len(a) + len(b) - 2 * LCS
+    return (len(a) + len(b) - Indel.distance(a, b)) // 2
+
+
+def with_context(source: str) -> str:
+    return CONTEXT_INCLUDE + source
+
+
+class Toolchain:
+    """The pinned Season 1 toolchain, through the checker."""
+
+    toolchain_id = TOOLCHAIN_ID
+
+    @property
+    def version(self) -> str:
+        return checker_version()
+
+    @staticmethod
+    def flags(tier: str) -> list[str]:
+        return compile_flags(tier)
 
     def compile(self, source: str, tier: str, context_header: str | None = None) -> bytes | None:
-        text = source if context_header is None else context_header + "\n" + source
-        with tempfile.TemporaryDirectory(prefix="kober-tg-") as tmp:
-            src = Path(tmp, "unit.c")
-            obj = Path(tmp, "unit.o")
-            src.write_text(text)
-            try:
-                proc = subprocess.run(
-                    [self.gcc, *tier_flags(tier), "-w", "-o", str(obj), str(src)],
-                    capture_output=True,
-                    timeout=self.timeout,
-                    cwd=tmp,
-                )
-            except subprocess.TimeoutExpired:
-                return None
-            if proc.returncode != 0 or not obj.exists():
-                return None
-            return obj.read_bytes()
+        """Object bytes, or None. Same command and files as compile_source, minus the allow-list scans."""
+        files = {SOURCE_NAME: source}
+        if context_header is not None:
+            files[CONTEXT_HEADER_NAME] = context_header
+        run = run_gcc([*compile_flags(tier), *_DIAGNOSTIC_FLAGS, "-o", _OBJECT, SOURCE_NAME], files, [_OBJECT])
+        if run.returncode != 0:
+            return None
+        return run.outputs.get(_OBJECT)
+
+    def compile_checked(self, source: str, tier: str, context_header: str | None = None) -> tuple[bytes | None, str | None]:
+        """(object, reject_reason) from the checker's own compile_source, allow-list included."""
+        result = compile_source(source, tier, context_header)
+        return result.obj, result.reject_reason
 
     def image(self, obj: bytes, symbol: str) -> Image | None:
-        with tempfile.TemporaryDirectory(prefix="kober-tg-") as tmp:
-            path = Path(tmp, "unit.o")
-            path.write_bytes(obj)
-            proc = subprocess.run(
-                [self.objdump, "-d", "-r", "-j", f".text.{symbol}", str(path)],
-                capture_output=True,
-                text=True,
-                timeout=self.timeout,
-            )
-        if proc.returncode != 0 or f"<{symbol}>:" not in proc.stdout:
+        try:
+            return Image.of(extract(obj, symbol))
+        except ExtractError:
             return None
-        code = bytearray()
-        insns: list[str] = []
-        relocs: list[tuple[int, str, str]] = []
-        for line in proc.stdout.splitlines():
-            if m := _RELOC.match(line):
-                relocs.append((int(m.group(1), 16), m.group(2), m.group(3)))
-                continue
-            if m := _INSN.match(line):
-                raw = bytes.fromhex(m.group(2).replace(" ", ""))
-                code += raw
-                if m.group(3):  # empty on objdump's continuation lines of long instructions
-                    insns.append(_normalize(m.group(3)))
-        for off, kind, _ in relocs:
-            size = _RELOC_SIZE.get(kind, 4)
-            code[off : off + size] = bytes(size)
-        return Image(bytes(code), tuple(insns))
-
-    def similarity(self, a: Image, b: Image) -> float:
-        return edit_similarity(a.insns, b.insns)
 
 
-def _normalize(text: str) -> str:
-    """Mnemonic plus operands, with branch targets and symbol comments dropped."""
-    text = _COMMENT.sub("", text.strip())
-    parts = text.split(None, 1)
-    if not parts:
-        return ""
-    mnem = parts[0]
-    ops = parts[1].strip() if len(parts) > 1 else ""
-    if (mnem.startswith("j") or mnem.startswith("call") or mnem.startswith("loop")) and _TARGET.match(ops):
-        ops = "L"
-    return f"{mnem} {ops}".strip()
+def defined_functions(obj: bytes) -> list[str]:
+    """Names of every function the object defines, in symbol-table order."""
+    elf = ELFFile(io.BytesIO(obj))
+    symtab = elf.get_section_by_name(".symtab")
+    return [s.name for s in symtab.iter_symbols()
+            if s["st_info"]["type"] == "STT_FUNC" and isinstance(s["st_shndx"], int) and s["st_size"]]
 
+
+def undefined_symbols(obj: bytes) -> list[str]:
+    """Names the object refers to but does not define (calls and external data)."""
+    elf = ELFFile(io.BytesIO(obj))
+    symtab = elf.get_section_by_name(".symtab")
+    return sorted({s.name for s in symtab.iter_symbols() if s.name and s["st_shndx"] == "SHN_UNDEF"})

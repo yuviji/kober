@@ -15,11 +15,11 @@ const matchedInstructions = pair.instructions.filter((i) => i.match).length;
 const section = `.text.${pair.symbol}`;
 
 const compileCommand = `gcc-13 ${pair.flags} target.c -o target.o`;
-const verifyCommand = "kober verify target.o recovered.c";
 const stockCommand =
   `for f in target recovered; do gcc-13 ${pair.flags} $f.c -o $f.o && ` +
   `objcopy -O binary --only-section=${section} $f.o $f.bin; done && ` +
-  `cmp target.bin recovered.bin && echo match`;
+  `cmp target.bin recovered.bin && echo match && sha256sum target.bin`;
+const checkerCommand = `kober verify target.o recovered.c --symbol ${pair.symbol} --opt ${pair.flags_tier.slice(1)}`;
 
 function Section({
   n,
@@ -57,8 +57,8 @@ export default function Home() {
 
         <Section n={1} title="The function">
           <p className={styles.prose}>
-            A byte hash, written the obvious way. This is the target. Its source stays private; a
-            miner only ever sees what it compiles to.
+            A byte hash, written the obvious way. In a real task this source stays private: a miner
+            only ever sees what it compiles to. We show it here so you can check the match.
           </p>
           <CodeBlock filename="target.c" code={pair.target_c} />
         </Section>
@@ -134,13 +134,25 @@ export default function Home() {
         </Section>
 
         <Section n={5} title="Verify it yourself">
-          <CopyLine command={verifyCommand} label="kober verify command" />
-          <p className={styles.note}>
-            The <code>kober</code> CLI ships with the checker and is not released yet. Until then,
-            save the two files above as <code>target.c</code> and <code>recovered.c</code> and run
-            the same comparison with GCC 13 and binutils:
+          <p className={styles.prose}>
+            Save the two files above as <code>target.c</code> and <code>recovered.c</code>, then run
+            this with GCC 13 and binutils:
           </p>
-          <CopyLine command={stockCommand} label="stock toolchain command" />
+          <CopyLine command={stockCommand} label="verify command" />
+          <p className={styles.note}>
+            It prints <code>match</code>, then the sha256 of the target bytes. With Debian gcc-13
+            13.3.0-16 on x86-64 that is <code className={styles.inlineHash}>{pair.target_sha256}</code>,
+            the hash in step 3. Other GCC 13 builds may emit different bytes.
+          </p>
+
+          <h3 className={styles.subheading}>Coming with the checker</h3>
+          <pre className={styles.command}>
+            <ShellCommand command={checkerCommand} />
+          </pre>
+          <p className={styles.note}>
+            The <code>kober</code> CLI adds the source allow-list and relocation masking to the same
+            comparison. It is not released yet.
+          </p>
         </Section>
       </main>
 

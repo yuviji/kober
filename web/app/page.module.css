@@ -105,8 +105,8 @@
   border: 1px solid var(--rule);
   border-radius: 6px;
   background: var(--code-bg);
+  overflow-x: auto;
   white-space: pre-wrap;
-  overflow-wrap: anywhere;
   font-size: var(--text-mono);
   line-height: 1.6;
 }
@@ -138,6 +138,10 @@
   font-family: var(--font-mono);
   font-size: var(--text-small);
   color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+.inlineHash {
   overflow-wrap: anywhere;
 }
 

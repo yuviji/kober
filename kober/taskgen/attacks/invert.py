@@ -1,0 +1,191 @@
+"""Grammar-inversion attacker, ported from the critic's review script (`invert.py`).
+
+It assumes the attacker has retrieved the task's host and donors (the header
+attack ranks them highly), then:
+
+1. draws the published grammar `--draws` times on them with fresh randomness;
+2. hill-climbs `--climb` steps from the best draw: one published grammar edit
+   per step, kept if m rises;
+3. runs the critic's greedy constant solver: every small-perturbation value at
+   every integer constant site of the target function, up to 3 rounds
+   (`--solver-min-m` limits it to tasks whose climb reached that m).
+
+It reports exact matches (the checker's rule), m and mnemonic-only similarity.
+
+Two attacker models:
+
+- `blind` (the critic's original): every draw re-randomises everything.
+- `oracle` (default): every draw also gets the task's visible seed (struct
+  layouts, data values, string literals) and function signatures. A real
+  miner reads all of these off `context.h` and the object's data, so this is
+  an upper bound on that work, given for free.
+
+    uv run python -m kober.taskgen.attacks.invert --tasks corpus/sample-tasks --out /tmp/invert.json
+"""
+
+from __future__ import annotations
+
+import argparse
+import copy
+import hashlib
+import json
+import multiprocessing
+import os
+import time
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+from pycparser import c_ast
+
+from kober.taskgen import cfront
+from kober.taskgen.corpus import Corpus
+from kober.taskgen.gate import strip
+from kober.taskgen.mutate import Rng, edit_once, find_funcdef, int_const, mutate, suffix_of
+from kober.taskgen.pipeline import mutant_for
+from kober.taskgen.toolchain import Toolchain, mnemonic_similarity, similarity
+from kober.taskgen.visible import adopt_signatures, signatures, sync_prototypes
+
+CORPUS: Corpus | None = None
+
+
+def load_task(td: Path) -> dict:
+    pub = json.loads((td / "task.json").read_text())
+    sec = json.loads((td / "secret.json").read_text())
+    return {"id": td.name, "dir": str(td), "pub": pub, "sec": sec}
+
+
+def score(m, task_hash: str, tier: str, target, tc: Toolchain):
+    s = strip(m, task_hash)
+    obj = tc.compile(s.source, tier, s.header())
+    img = tc.image(obj, s.symbol) if obj else None
+    if img is None:
+        return None
+    return img.same_as(target), similarity(img, target), mnemonic_similarity(img, target)
+
+
+def attack(job: tuple) -> dict:
+    td, draws, climb, mode, solver_min_m = job
+    t = load_task(Path(td))
+    pub, sec = t["pub"], t["sec"]
+    tc = Toolchain()
+    sym, tier = pub["symbol"], pub["tier"]
+    h = sym[3:]
+    target = tc.image((Path(td) / "target.o").read_bytes(), sym)
+    host = CORPUS.by_id[sec["host"]]
+    donors = [CORPUS.by_id[d] for d in sec["donors"]]
+    visible = sigs = None
+    if mode == "oracle":  # what context.h and the object's data show, taken from the task's own mutant
+        own = mutant_for(sec, host, donors)
+        visible, sigs = own.visible, signatures(own.unit)
+    started = time.perf_counter()
+
+    def draw(i: int):
+        rng = Rng(hashlib.sha256(f"attacker-{t['id']}-{i}".encode()).digest())
+        m = mutate(host.id, (host.ast, host.function), [(d.id, d.ast, d.function) for d in donors], rng,
+                   visible=visible, sigs=sigs)
+        if m is None:
+            return None
+        r = score(m, h, tier, target, tc)
+        return (r, m) if r else None
+
+    res = [r for r in (draw(i) for i in range(draws)) if r]
+    out = {"task": t["id"], "tier": tier, "n_insns": pub["n_insns"], "mode": mode, "draws_compiled": len(res),
+           "draw_exact": sum(1 for r, _ in res if r[0])}
+    if not res:
+        out.update(exact=False, best_m=0.0, best_mnemonic=0.0, seconds=round(time.perf_counter() - started, 1))
+        return out
+    ms = sorted(r[1] for r, _ in res)
+    out["draw_best_m"] = round(ms[-1], 4)
+    out["draw_median_m"] = round(ms[len(ms) // 2], 4)
+    out["draw_best_mnemonic"] = round(max(r[2] for r, _ in res), 4)
+    cur_r, cur = max(res, key=lambda x: x[0][1])
+    for step in range(climb):
+        if cur_r[0]:
+            break
+        cand = copy.deepcopy(cur)
+        ctx = {"typedefs": cfront.typedef_map(cand.unit), "unit": cand.unit, "symbol": cand.symbol}
+        edit_once(cand.unit, cand.symbol, Rng(hashlib.sha256(f"climb-{t['id']}-{step}".encode()).digest()), ctx,
+                  cand.ops)
+        if sigs is not None:
+            adopt_signatures(cand.unit, sigs)
+        sync_prototypes(cand.unit)
+        r = score(cand, h, tier, target, tc)
+        if r and r[1] > cur_r[1]:
+            cur_r, cur = r, cand
+    out["climb_m"] = round(cur_r[1], 4)
+
+    def const_sites(m):
+        fd = find_funcdef(m.unit, m.symbol)
+        return [n for n in cfront.walk(fd.body) if isinstance(n, c_ast.Constant) and int_const(n) is not None]
+
+    out["solver_ran"] = cur_r[1] >= solver_min_m
+    for _ in range(3 if out["solver_ran"] else 0):
+        if cur_r[0]:
+            break
+        improved = False
+        for k in range(len(const_sites(cur))):
+            old = int_const(const_sites(cur)[k])
+            opts = ({old ^ (1 << b) for b in range(16)} | {max(0, old + d) for d in (-3, -2, -1, 1, 2, 3, 5, 7)}
+                    | {old ^ (1 << b) ^ (1 << c) for b in range(12) for c in range(b)})
+            opts.discard(old)
+            best = None
+            for v in sorted(opts):
+                cand = copy.deepcopy(cur)
+                c = const_sites(cand)[k]
+                c.value = (hex(v) if c.value.lower().startswith("0x") else str(v)) + suffix_of(c)
+                r = score(cand, h, tier, target, tc)
+                if r and (best is None or r[1] > best[0][1]):
+                    best = (r, cand)
+            if best and best[0][1] > cur_r[1]:
+                cur_r, cur, improved = best[0], best[1], True
+                if cur_r[0]:
+                    break
+        if not improved:
+            break
+    out.update(exact=bool(cur_r[0]), best_m=round(cur_r[1], 4), best_mnemonic=round(cur_r[2], 4),
+               seconds=round(time.perf_counter() - started, 1))
+    return out
+
+
+def main() -> None:
+    global CORPUS
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--tasks", type=Path, required=True)
+    ap.add_argument("--draws", type=int, default=64)
+    ap.add_argument("--climb", type=int, default=300)
+    ap.add_argument("--mode", choices=("oracle", "blind"), default="oracle")
+    ap.add_argument("--solver-min-m", type=float, default=0.0,
+                    help="run the constant solver only from this climb m up (default: always, as the critic did)")
+    ap.add_argument("--workers", type=int, default=os.cpu_count() or 4)
+    ap.add_argument("--out", type=Path)
+    args = ap.parse_args()
+    CORPUS = Corpus()
+    dirs = sorted(str(p) for p in args.tasks.iterdir() if (p / "task.json").exists())
+    jobs = [(d, args.draws, args.climb, args.mode, args.solver_min_m) for d in dirs]
+    rows = []
+    with ProcessPoolExecutor(args.workers, mp_context=multiprocessing.get_context("fork")) as pool:
+        for row in pool.map(attack, jobs):
+            rows.append(row)
+            print(json.dumps(row), flush=True)
+    summary = {
+        "tasks": len(rows),
+        "mode": args.mode,
+        "draws": args.draws,
+        "climb": args.climb,
+        "solver_min_m": args.solver_min_m,
+        "solver_ran": sum(r.get("solver_ran", False) for r in rows),
+        "exact": sum(r["exact"] for r in rows),
+        "exact_tasks": [r["task"] for r in rows if r["exact"]],
+        "best_m": sorted(r["best_m"] for r in rows),
+        "best_m_at_least_0.9": sum(r["best_m"] >= 0.9 for r in rows),
+        "best_m_at_least_0.6": sum(r["best_m"] >= 0.6 for r in rows),
+        "best_mnemonic_at_least_0.8": sum(r["best_mnemonic"] >= 0.8 for r in rows),
+        "rows": rows,
+    }
+    print(json.dumps({k: v for k, v in summary.items() if k != "rows"}, indent=1))
+    if args.out:
+        args.out.write_text(json.dumps(summary, indent=1) + "\n")
+
+
+if __name__ == "__main__":
+    main()

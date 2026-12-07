@@ -65,7 +65,16 @@ class Verdict:
 
 
 class TaskSource(Protocol):
-    def batch(self, hotkey: str, tempo: int) -> list[Task]: ...
+    def batch(self, hotkey: str, tempo: int) -> list[Task]:
+        """The miner's private batch for one round (tempo = the chain's epoch index).
+
+        Must be a pure function of (the validator's seed, hotkey, tempo): same inputs, same task ids
+        and object bytes, in any process. A miner takes one batch per validator per epoch, so a
+        validator restarted mid-epoch must regenerate exactly the batch it already issued; anything
+        else is refused (409) and every miner scores no_answer for that round. A store such as
+        "never re-issue a task hash" must therefore key on (hotkey, tempo), not on issue order.
+        """
+        ...
 
 
 class Checker(Protocol):

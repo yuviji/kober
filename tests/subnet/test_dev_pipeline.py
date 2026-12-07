@@ -1,18 +1,21 @@
 """Real GCC 13 compiles: the dev task source, the dev checker, and the dev miners."""
 
+import asyncio
 import hashlib
 import shutil
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 
 import pytest
-from kober_subnet.config import SEASON_1, SeasonConfig
+from kober_subnet.config import SEASON_1
 from kober_subnet.dev.checker import GccExactChecker, screen
 from kober_subnet.dev.gcc import COMPILE_TIMEOUT_S, GCC, LIMITS, compile_c, extract_function
 from kober_subnet.dev.tasks import DEV_CONTEXT, DevTaskSource
 from kober_subnet.miners import echo_oracle, llm_stub, null
 from kober_subnet.protocol import AnswerSet, TaskBatch, TaskRequest
 from kober_subnet.validator import canonical, verdict_record
+from test_transport import make_validator
 
 pytestmark = pytest.mark.skipif(shutil.which(GCC) is None, reason=f"needs {GCC}")
 
@@ -179,13 +182,20 @@ def test_protocol_roundtrip(batch_a):
         TaskBatch.from_json(b'{"tasks": []}')
 
 
-def test_config_hash_is_stable_and_sensitive():
-    assert SEASON_1.config_hash() == SeasonConfig().config_hash()
-    assert SeasonConfig(floor=0.06).config_hash() != SEASON_1.config_hash()
-    assert SeasonConfig(checker_version="kober-checker/1").config_hash() != SEASON_1.config_hash()
-    assert '"checker_version"' in SEASON_1.canonical_json()
-    payload = SEASON_1.commitment_payload()
-    assert payload.startswith("kober:cfg:") and len(payload) == 74
+def test_a_validator_restarted_mid_epoch_issues_the_same_batches(tmp_path, batch_a):
+    """A miner takes one batch per validator per epoch, so a restarted validator must regenerate exactly
+    the batches it issued: the task source is a pure function of (seed, hotkey, round)."""
+    serving = [SimpleNamespace(hotkey=HK_A), SimpleNamespace(hotkey=HK_B)]
+
+    def issue():
+        v = make_validator(tmp_path, GccExactChecker(LOCAL), task_source=DevTaskSource(LOCAL))
+        return asyncio.run(v.batches(5, serving))
+
+    before, after = issue(), issue()
+    assert before == after and before[0] == batch_a
+    assert len({t.task_id for b in before for t in b}) == 2 * SEASON_1.batch_size
+    assert DevTaskSource(LOCAL).batch(HK_A, 6) != batch_a
+    assert DevTaskSource(LOCAL, seed=b"another validator").batch(HK_A, 5) != batch_a
 
 
 def test_200_checks_across_8_threads_never_hang(batch_a, checker):

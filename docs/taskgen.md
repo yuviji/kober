@@ -99,7 +99,7 @@ String literals and constant tables are data the miner must reproduce exactly, a
 `strip.py` runs before the gates, so the gates judge exactly what is shipped:
 
 - locals and parameters become `v0, v1, ...` and labels `L0, ...`, per function;
-- the target becomes `fn_<hash>`, other functions `fn_<hash>_<k>`, file-scope data `d_<hash>_<k>`, typedefs `t<k>`, tags `s<k>`, enumeration constants `E<k>`, struct and union members `f<k>`. Tags are found by walking the whole unit, so a tag that is only referenced or forward-declared is renamed like a defined one. Each namespace is numbered densely (1, 2, 3, ...) in an order drawn from the task's seed (a child stream `names`), so sorting by number does not recover the order of the items in the fused unit so sorting does not recover order. Small gaps remain in the member namespace in 4 of 32 headers (at most two pruned members show), so the count is not fully hidden. C standard types and libc entry points keep their names (`size_t`, `memcpy`, `sin`, ...) because a real binary shows them anyway;
+- the target becomes `fn_<hash>`, other functions `fn_<hash>_<k>`, file-scope data `d_<hash>_<k>`, typedefs `t<k>`, tags `s<k>`, enumeration constants `E<k>`, struct and union members `f<k>`. Tags are found by walking the whole unit, so a tag that is only referenced or forward-declared is renamed like a defined one. Each namespace is numbered densely (1, 2, 3, ...) in an order drawn from the task's seed (a child stream `names`), so sorting by number does not recover the order of the items in the fused unit. Small gaps remain in the member namespace in 4 of 32 headers (at most two pruned members show), so the count is not fully hidden. C standard types and libc entry points keep their names (`size_t`, `memcpy`, `sin`, ...) because a real binary shows them anyway;
 - only what the target reaches survives: the transitive closure of its references over functions, data, prototypes and types. Everything else the fused units carried is dropped;
 - **the secret source** is `#include "context.h"` followed by the surviving data (with its initial values), prototypes and function definitions;
 - **the context header** holds only types (typedefs, struct, union and enum definitions) and the prototypes of the target, of the helpers that survive in the compiled object, and of the external symbols the object refers to, with parameter names removed. It never holds data or an initial value. Its items come in a seed-drawn topological order (an item follows the items whose names it uses, with typedefs expanded).
@@ -160,8 +160,8 @@ Two CI runs on the Season toolchain (native x86-64, `gcc-13.3.0-16-x86_64-linux-
 
 | Run | Commit | What it covers | Cost |
 | --- | --- | --- | --- |
-| [47793671158](https://github.com/yuviji/kober/actions/runs/47793671158) (`taskgen_scope=samples`) | `57bde22` | the 32 samples, regenerated with the current code, rechecked under a second hash seed; inversion, fragment-oracle, header and helper attacks | 202 runner-minutes (198 of shard time, 5 of merge), 52 min wall time |
-| [47778252838](https://github.com/yuviji/kober/actions/runs/47778252838) (`taskgen_scope=full`) | `0aad387` | the 32 samples and a fresh 128-task batch (hotkeys `demo-hotkey-4` to `-19`) with the code before the tag-stripping, name-numbering and scored-candidate-floor changes | 410 runner-minutes, 52 min wall time |
+| run 47793671158 (`taskgen_scope=samples`) | `57bde22` | the 32 samples, regenerated with the current code, rechecked under a second hash seed; inversion, fragment-oracle, header and helper attacks | 202 runner-minutes (198 of shard time, 5 of merge), 52 min wall time |
+| run 47778252838 (`taskgen_scope=full`) | `0aad387` | the 32 samples and a fresh 128-task batch (hotkeys `demo-hotkey-4` to `-19`) with the code before the tag-stripping, name-numbering and scored-candidate-floor changes | 410 runner-minutes, 52 min wall time |
 
 **Every sample number below is from run 47793671158. Every batch number is from run 47778252838**, so the batch columns predate those three changes and the batch was not regenerated; the batch objects are not committed, so its header attack could not be rerun. The batch inversion attack ran with the constant solver gated at m >= 0.6, which never fired.
 
@@ -204,6 +204,7 @@ So handing the attacker the fragments moves the median best m from 0.14 to 0.56 
 
 - The oracle bounds how well fragments are lifted (it gets the lift for free); it is not an upper bound on attacker strength. Nothing here lifts fragments: that is a separate decompilation problem. The fragments are a small published template (mixing, rotation, xorshift, odd multiplier, select, bit branch, counted loop, byte load), so a decompiler or pattern matcher aimed at them is plausible, and this is the open risk for the incentive mechanism.
 - The constant solver tried only 1 to 5 of the 43 to 195 constant sites per task (86 of 3,951 overall), so a miner who searches further reaches more than this. Both pay-band tasks have mnemonic similarity 1.00, meaning the instruction sequence is fully recovered and only operands differ: `a4cf431b` (m 0.961, 3 of 87 sites tried) and `7b23f0bd` (m 0.929, 1 of 43 sites tried). A miner that reads immediates straight off the disassembly closes that gap far more cheaply than the bit-flip solver does.
+- This was measured on the 32 samples only.
 - **This blocks issuing paid tasks and any gaming-resistance claim until fragment hardening is done and re-measured.** The generator is not wired into scoring, and nothing is paid from it.
 - Combined with the header attack (host ranked first for half the tasks), a miner who can both find the host and lift the fragments is the attacker to worry about. Closing the gap needs fragment constants that are not plain immediates, richer fragment shapes, or fragments that fold into the host's own data flow. None of that is built.
 
@@ -221,7 +222,6 @@ Pass criteria, measured on x86-64 CI over the 32 samples plus at least 128 batch
 - (i) the fragment oracle with an immediate-harvest solver (every immediate and displacement in the target plus small perturbations, at least 10 CPU-minutes per task, sites tried must reach 100%): 0 exact, 0 tasks with s > 0, at most 10% of tasks at m >= 0.6;
 - (ii) an end-to-end attacker with no oracle inputs (the header attack's top-1 host and top donors plus a template-matching lifter built from the published `synth.py`): 0 exact and 0 s > 0;
 - (iii) the header attack rerun on the regenerated batch, whose numbers predate the strip fix.
-- This was measured on the 32 samples only.
 
 ### Header attack: the host is still easy to find
 

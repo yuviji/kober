@@ -22,6 +22,11 @@ on:
         description: Regenerate the 32 public sample tasks and a 128-task batch on native x86-64 and attack both
         type: boolean
         default: false
+      taskgen_scope:
+        description: "With taskgen: samples (regenerate the 32 public samples, recheck them, attack them; about 130 runner-minutes) or full (also a 128-task batch; about 410)"
+        type: choice
+        options: [full, samples]
+        default: full
 
 concurrency:
   # A taskgen run gets its own group and is never cancelled by pushes or other dispatches.
@@ -143,29 +148,41 @@ jobs:
           nproc; free -m; swapon --show || true
           scripts/dev/linux.sh 'uv sync --frozen && ./toolchain/fetch.sh && uv run python toolchain/limitprobe.py'
 
-  # Proving Ground measurement on the Season toolchain. Each shard generates 2 demo hotkeys (16 tasks)
-  # and runs the inversion attacker on them; taskgen-merge assembles the samples, the reports and the
-  # header and helper attacks. "recheck" regenerates the samples under another PYTHONHASHSEED.
+  # Proving Ground measurement on the Season toolchain. Each shard generates demo hotkeys (8 tasks each)
+  # and runs the attackers on them; taskgen-merge assembles the samples, the reports and the header and
+  # helper attacks. "recheck" regenerates the samples under another PYTHONHASHSEED and does not attack.
+  # Scope "full": 10 attack shards (2 hotkeys each; samples and a 128-task batch) and 2 recheck shards.
+  # Scope "samples": 4 attack shards and 4 recheck shards of 1 hotkey each, the 32 samples only.
+  taskgen-plan:
+    if: github.event_name == 'workflow_dispatch' && inputs.taskgen
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - id: plan
+        env:
+          SCOPE: ${{ inputs.taskgen_scope }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          def shard(set_, first, hotkeys, seed, attack):
+              return {"set": set_, "first": first, "hotkeys": hotkeys, "seed": seed, "attack": attack}
+          if os.environ["SCOPE"] == "samples":
+              m = [shard("sample", h, 1, "0", True) for h in range(4)] + [shard("recheck", h, 1, "12345", False) for h in range(4)]
+          else:
+              m = [shard("sample", h, 2, "0", True) for h in (0, 2)] + [shard("recheck", h, 2, "12345", False) for h in (0, 2)]
+              m += [shard("batch", h, 2, "0", True) for h in range(4, 20, 2)]
+          print("matrix=" + json.dumps({"include": m}))
+          PY
+
   taskgen-shard:
+    needs: taskgen-plan
     if: github.event_name == 'workflow_dispatch' && inputs.taskgen
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - { set: sample, first: 0, seed: "0", attack: true }
-          - { set: sample, first: 2, seed: "0", attack: true }
-          - { set: recheck, first: 0, seed: "12345", attack: false }
-          - { set: recheck, first: 2, seed: "12345", attack: false }
-          - { set: batch, first: 4, seed: "0", attack: true }
-          - { set: batch, first: 6, seed: "0", attack: true }
-          - { set: batch, first: 8, seed: "0", attack: true }
-          - { set: batch, first: 10, seed: "0", attack: true }
-          - { set: batch, first: 12, seed: "0", attack: true }
-          - { set: batch, first: 14, seed: "0", attack: true }
-          - { set: batch, first: 16, seed: "0", attack: true }
-          - { set: batch, first: 18, seed: "0", attack: true }
+      matrix: ${{ fromJSON(needs.taskgen-plan.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v4
       - name: Allow unprivileged user namespaces (bubblewrap sandbox)
@@ -174,15 +191,26 @@ jobs:
         env:
           SET: ${{ matrix.set }}
           FIRST: ${{ matrix.first }}
+          HOTKEYS: ${{ matrix.hotkeys }}
           SEED: ${{ matrix.seed }}
           ATTACK: ${{ matrix.attack }}
+          SCOPE: ${{ inputs.taskgen_scope }}
         run: |
           mkdir -p out
           scripts/dev/linux.sh "set -euo pipefail; uv sync --frozen && ./toolchain/fetch.sh
-            PYTHONHASHSEED=$SEED uv run python -m kober.taskgen.measure --first-hotkey $FIRST --hotkeys 2 \
+            PYTHONHASHSEED=$SEED uv run python -m kober.taskgen.measure --first-hotkey $FIRST --hotkeys $HOTKEYS \
               --emit out/$SET --progress out/$SET.progress --report out/$SET-shard-$FIRST.json > out/$SET-$FIRST.log 2>&1
-            if [ $ATTACK = true ]; then uv run python -m kober.taskgen.attacks.invert --tasks out/$SET \
-              --draws 64 --climb 300 --solver-min-m 0.6 --out out/invert-$SET-$FIRST.json > out/invert-$SET-$FIRST.log 2>&1; fi"
+            if [ $ATTACK = true ]; then
+              if [ $SCOPE = samples ]; then
+                uv run python -m kober.taskgen.attacks.invert --tasks out/$SET --draws 64 --climb 300 \
+                  --solver-min-m 0 --solver-seconds 45 --out out/invert-$SET-$FIRST.json > out/invert-$SET-$FIRST.log 2>&1
+                uv run python -m kober.taskgen.attacks.invert --tasks out/$SET --draws 64 --climb 300 --mode fragments \
+                  --solver-min-m 0 --solver-seconds 45 --out out/fragments-$SET-$FIRST.json > out/fragments-$SET-$FIRST.log 2>&1
+              else
+                uv run python -m kober.taskgen.attacks.invert --tasks out/$SET --draws 64 --climb 300 --solver-min-m 0.6 \
+                  --out out/invert-$SET-$FIRST.json > out/invert-$SET-$FIRST.log 2>&1
+              fi
+            fi"
           rm -f out/$SET/index.json
       - uses: actions/upload-artifact@v4
         if: always()
@@ -204,7 +232,33 @@ jobs:
           path: out
           merge-multiple: true
       - name: Assemble, check determinism, run the header and helper attacks, write the report
+        env:
+          SCOPE: ${{ inputs.taskgen_scope }}
+          RUN_ID: ${{ github.run_id }}
         run: |
+          if [ "$SCOPE" = samples ]; then
+          scripts/dev/linux.sh '
+            set -euo pipefail
+            uv sync --frozen && ./toolchain/fetch.sh
+            rm -rf corpus/sample-tasks results && mkdir results
+            cp -r out/sample corpus/sample-tasks
+            uv run python -m kober.taskgen.measure --hotkeys 4 --emit corpus/sample-tasks --progress out/sample.progress --report results/sample-report.json
+            uv run python -m kober.taskgen.measure --hotkeys 4 --emit out/recheck --progress out/recheck.progress --report results/recheck-report.json
+            DET=0
+            if diff -r out/recheck corpus/sample-tasks > results/determinism.txt; then
+              echo "all 32 samples byte-identical under PYTHONHASHSEED 0 and 12345" >> results/determinism.txt
+            else
+              echo "SAMPLES DIFFER between PYTHONHASHSEED 0 and 12345" >> results/determinism.txt
+              DET=1
+            fi
+            cp out/invert-*.json out/fragments-*.json out/*-shard-*.json results/
+            uv run python -m kober.taskgen.attacks.header --tasks corpus/sample-tasks --out results/header-sample.json > results/header-sample.log
+            uv run python -m kober.taskgen.attacks.helpers --tasks corpus/sample-tasks --out results/helpers-sample.json
+            uv run python -m kober.taskgen.report --results results --out docs/taskgen-measurements.json --samples-only --run-id '"$RUN_ID"'
+            cp out/*.log results/
+            exit $DET
+          '
+          else
           scripts/dev/linux.sh '
             set -euo pipefail
             uv sync --frozen && ./toolchain/fetch.sh
@@ -213,20 +267,25 @@ jobs:
             uv run python -m kober.taskgen.measure --hotkeys 4 --emit corpus/sample-tasks --progress out/sample.progress --report results/sample-report.json
             uv run python -m kober.taskgen.measure --first-hotkey 4 --hotkeys 16 --emit out/batch --progress out/batch.progress --report results/batch-report.json
             uv run python -m kober.taskgen.measure --hotkeys 4 --emit out/recheck --progress out/recheck.progress --report results/recheck-report.json
+            DET=0
             if diff -r out/recheck corpus/sample-tasks > results/determinism.txt; then
               echo "all 32 samples byte-identical under PYTHONHASHSEED 0 and 12345" >> results/determinism.txt
             else
               echo "SAMPLES DIFFER between PYTHONHASHSEED 0 and 12345" >> results/determinism.txt
+              DET=1
             fi
             cp out/invert-*.json out/*-shard-*.json results/
             uv run python -m kober.taskgen.attacks.header --tasks corpus/sample-tasks --out results/header-sample.json > results/header-sample.log
             uv run python -m kober.taskgen.attacks.header --tasks out/batch --out results/header-batch.json > results/header-batch.log
             uv run python -m kober.taskgen.attacks.helpers --tasks corpus/sample-tasks --out results/helpers-sample.json
             uv run python -m kober.taskgen.attacks.helpers --tasks out/batch --out results/helpers-batch.json
-            uv run python -m kober.taskgen.report --results results --out docs/taskgen-measurements.json
+            uv run python -m kober.taskgen.report --results results --out docs/taskgen-measurements.json --run-id '"$RUN_ID"'
             cp out/*.log results/
+            exit $DET
           '
+          fi
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: taskgen-results
           path: |

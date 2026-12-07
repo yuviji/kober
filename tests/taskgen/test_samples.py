@@ -120,3 +120,28 @@ def test_the_notices_bundle_is_current_and_every_sample_points_at_it():
     for entry in INDEX["tasks"]:
         task = json.loads((SAMPLES / entry["task_id"] / "task.json").read_text())
         assert task["notices"] == f"corpus/NOTICES.txt sha256:{bundle_sha256()}"
+
+
+def test_fragment_seed_reproduces_a_samples_fragments_under_other_randomness():
+    from kober.taskgen.core import Rng
+    from kober.taskgen.corpus import Corpus
+    from kober.taskgen.mutate import find_funcdef, int_const, mutate
+    from kober.taskgen.pipeline import fragment_seed, mutant_for
+
+    corpus = Corpus()
+    entry = INDEX["tasks"][0]
+    sec = json.loads((SAMPLES / entry["task_id"] / "secret.json").read_text())
+    host, donors = corpus.by_id[sec["host"]], [corpus.by_id[d] for d in sec["donors"]]
+    own = mutant_for(sec, host, donors)
+    same = mutate(host.id, (host.ast, host.function), [(d.id, d.ast, d.function) for d in donors],
+                  Rng(b"another attempt"), fragment_seed=fragment_seed(sec))
+    plain = mutate(host.id, (host.ast, host.function), [(d.id, d.ast, d.function) for d in donors],
+                   Rng(b"another attempt"))
+    assert own.ops.count("synth_fragment") > 0 and same is not None and plain is not None
+
+    def big_constants(m):
+        return {n.value for n in cfront.walk(find_funcdef(m.unit, m.symbol).body)
+                if isinstance(n, c_ast.Constant) and int_const(n) is not None and int_const(n) >= 1 << 16}
+
+    # The fragments' multipliers and masks come along; an unrelated draw has none of them.
+    assert len(big_constants(own) & big_constants(same)) > len(big_constants(own) & big_constants(plain))

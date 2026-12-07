@@ -12,7 +12,7 @@ For each task a miner gets (`task.json`):
 - `symbol`: the target function, always `fn_<10 hex>`;
 - `tier` and `flags`: the full Season 1 compile command from `kober.checker.compile_flags(tier)`, `-fno-pie -nostdinc` included (see `docs/checker.md`);
 - `toolchain_id` and `checker_version`: the exact toolchain and checker build that made and verifies the task;
-- `context.h`: the types the code uses and the prototypes of the target, of every helper that survives in the object and of every external symbol the object refers to. Names are stripped, items come in a seed-shuffled order, and there is no data and no initial value in it;
+- `context.h`: the types the code uses and the prototypes of the target, of every helper that survives in the object and of every external symbol the object refers to. Names are stripped (every tag included), items come in a seed-shuffled order, and there is no data and no initial value in it;
 - `helpers`: the other functions defined in `target.o`. A miner must write them too, because the checker compares every function the target reaches by content;
 - `notices`: `corpus/NOTICES.txt` and its sha256.
 
@@ -32,7 +32,7 @@ The validator keeps the secret source, which starts with `#include "context.h"`.
 - `corpus/manifest.json` has the archive URL and sha256, the upstream commit, and the path, sha256 and SPDX id of every upstream file that contributed to a unit, 692 files in all.
 - `corpus/licenses/` has each project's licence text; `corpus/notices/` has the copyright notice of every contributing file, verbatim (unit files carry no comments, so the notices live here).
 - `corpus/NOTICES.txt` is both folders in one file (`python -m kober.taskgen.notices` rebuilds it). Task objects are binaries built from BSD-2-Clause, BSD-3-Clause, SunPro, ISC, MIT and Zlib code, and the BSD licences require their notices to travel with binary redistributions, so every task's `notices` field names this bundle and its sha256, and the miner package ships it. The bundle is global on purpose: a per-task attribution list would name the task's host.
-- **musl provenance.** `musl.libc.org` did not answer from the build box, so musl came from the `kraj/musl` mirror. `corpus/manifest.json` records the official `musl-1.2.5.tar.gz` sha256 (`a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4`, fetched as Debian's byte-identical `musl_1.2.5.orig.tar.gz`), and every one of the 465 upstream musl files the corpus uses has the same sha256 in the official tarball.
+- **musl provenance.** `musl.libc.org` did not answer from the build box, so musl came from the `kraj/musl` mirror. `corpus/manifest.json` records the official `musl-1.2.5.tar.gz` sha256 (`a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4`, fetched as Debian's byte-identical `musl_1.2.5.orig.tar.gz`), and every one of the 466 upstream musl files the corpus uses (the generated `bits/alltypes.h` excluded) has the same sha256 in the official tarball (rechecked 2026-12-07).
 - `corpus/index.json` lists each unit: id, source file, function, SPDX expression, origin files, and its instruction count at each tier.
 - `corpus/units/<lib>/<file>__<function>.c` holds the units themselves.
 
@@ -99,10 +99,12 @@ String literals and constant tables are data the miner must reproduce exactly, a
 `strip.py` runs before the gates, so the gates judge exactly what is shipped:
 
 - locals and parameters become `v0, v1, ...` and labels `L0, ...`, per function;
-- the target becomes `fn_<hash>`, other functions `fn_<hash>_<k>`, file-scope data `d_<hash>_<k>`, typedefs `t<k>`, tags `s<k>`, enumeration constants `E<k>`, struct and union members `f<k>`. C standard types and libc entry points keep their names (`size_t`, `memcpy`, `sin`, ...) because a real binary shows them anyway;
+- the target becomes `fn_<hash>`, other functions `fn_<hash>_<k>`, file-scope data `d_<hash>_<k>`, typedefs `t<k>`, tags `s<k>`, enumeration constants `E<k>`, struct and union members `f<k>`. Tags are found by walking the whole unit, so a tag that is only referenced or forward-declared is renamed like a defined one. Each namespace is numbered densely (1, 2, 3, ...) in an order drawn from the task's seed (a child stream `names`), so sorting by number does not recover the order of the items in the fused unit and gaps do not reveal how many items it had. C standard types and libc entry points keep their names (`size_t`, `memcpy`, `sin`, ...) because a real binary shows them anyway;
 - only what the target reaches survives: the transitive closure of its references over functions, data, prototypes and types. Everything else the fused units carried is dropped;
 - **the secret source** is `#include "context.h"` followed by the surviving data (with its initial values), prototypes and function definitions;
 - **the context header** holds only types (typedefs, struct, union and enum definitions) and the prototypes of the target, of the helpers that survive in the compiled object, and of the external symbols the object refers to, with parameter names removed. It never holds data or an initial value. Its items come in a seed-drawn topological order (an item follows the items whose names it uses, with typedefs expanded).
+
+A test over every shipped `context.h` asserts that each identifier is a C keyword, a kept standard name, or one of the stripped patterns above. Member names are numbered by their original name across all structs, so two members that shared an upstream name still share a number (`s2.f11` and `s9.f11`): this is a known limit until members are numbered per struct, which needs the type of every member access.
 
 Debug info is off and the object holds only what the source defines.
 
@@ -124,6 +126,8 @@ A mutant is issued only if, at its tier, all of these hold (`gate.py`, cheapest 
 | `allowlist:*`, `header_changes_code` | the checker's own `compile_source`, allow-list included, accepts the secret source with the shipped header and gives the identical object | every task is solvable by a submission the checker accepts |
 | `resample_*` | the grammar-resample gate below | the grammar is public |
 
+This is the issue-gate list of proposal 4.3 step 4 except one gate: step 4 also drops tasks that the public reference (floor) miner matches (retrieval, an open decompiler, a model). That gate is not built yet; it belongs to the floor-miner work item, and until it exists a task can be one the floor miner solves.
+
 m is the checker's fuzzy score: 1 - Levenshtein / max(length) over its instruction tokens (bytes with relocation sites zeroed, plus normalised relocations). The generator always computes it exactly; `kober.checker.similarity` returns the same value whenever the instruction counts are within 10% of each other.
 
 **Helpers: mutate and gate, not reject.** Every surviving helper is mutated (edits land on any function, and helpers draw fragments) and gated like the target. Rejecting every task with a surviving helper was the alternative; GCC inlines nothing at `-O0`, so that would have removed nearly every `-O0` task whose host or donor calls a static helper. Measured below: the two helper gates rejected 34 of 132 sample attempts and 60 of 332 batch attempts, and 18 of 32 samples (62 of 128 batch tasks) still ship at least one surviving, mutated helper.
@@ -137,7 +141,7 @@ m is the checker's fuzzy score: 1 - Levenshtein / max(length) over its instructi
 The grammar is public and the host is usually easy to find, so the cheapest attack is to redraw the grammar on the same host and donors and keep whatever lands closest. `resample.py` runs that attack before a task is issued, from a stronger position than a real attacker has: every draw gets the task's own host, donors, visible seed (struct layouts, data values and literals, all of which a miner reads off the task) and function signatures.
 
 1. `draws` = 64 fresh draws of the grammar.
-2. A greedy climb from the `starts` = 3 best draws by m: `rounds` = 12 rounds, each trying `batch` = 8 single grammar edits on each chain and keeping the best if it raises m (288 climb evaluations, about the critic's 300-step climb).
+2. A greedy climb from the `starts` = 3 best draws by m: `rounds` = 12 rounds, each trying `batch` = 8 single grammar edits on each chain and keeping the best if it raises m (288 climb evaluations, about the size of the 300-step climb the attacker below uses).
 
 A task is rejected if any candidate
 
@@ -146,9 +150,9 @@ A task is rejected if any candidate
 - reaches mnemonic-only similarity >= 0.8 (`resample_mnemonic`), or
 - leaves less than 30% of the target's instructions, by mnemonic, outside a longest common subsequence with it (`resample_aligned`). The synthesised fragments are what keeps this share up: it is the decompilation work Kober actually buys.
 
-A candidate whose compile keeps hitting a sandbox limit (three tries) rejects the task (`resample_incomplete`): an unknown score cannot pass the gate.
+A candidate whose compile keeps hitting a sandbox limit (three tries) rejects the task (`resample_incomplete`): an unknown score cannot pass the gate. So does a search that scored too little: fewer than 56 of the 64 draws, or fewer than 90% of the 352 evaluations, got a score (`resample_incomplete`, counted with the other rejections). A candidate the grammar cannot build is skipped and logged with its exception class, but a search that mostly failed to build says nothing about the task. One batch task of the earlier run was issued with at most 285 of 352 candidates scored; the floor now rejects that.
 
-**Cost and why these numbers.** At most 64 + 288 = 352 evaluations per issued mutant (mutate, strip, compile, extract, score), about 0.2 CPU-seconds each on a native x86-64 core, plus what rejected attempts spend before they stop (draws run in chunks of 16 and a rejection stops at the end of its chunk). Measured on a 2-vCPU GitHub runner: a median of 352 evaluations and 54 s of wall time per issued task (about 110 CPU-seconds), p90 about 120 s (see Measurements). That fits proposal 4.3 step 4, where expensive gating runs offline when a season's base pool is built. It is too expensive to run per tempo for every miner on a CPU-only validator; the split into an offline base pool plus cheap private final mutations is not built yet (see Known limits). 64 draws is the critic's measured setting, under which 4 of the 32 old samples fell to an exact match; doubling either number roughly doubles cost per task.
+**Cost and why these numbers.** At most 64 + 288 = 352 evaluations per issued mutant (mutate, strip, compile, extract, score), about 0.2 CPU-seconds each on a native x86-64 core, plus what rejected attempts spend before they stop (draws run in chunks of 16 and a rejection stops at the end of its chunk). Measured on a 2-vCPU GitHub runner: a median of 352 evaluations and 54 s of wall time per issued task (about 110 CPU-seconds), p90 about 120 s (see Measurements). That fits proposal 4.3 step 4, where expensive gating runs offline when a season's base pool is built. It is too expensive to run per tempo for every miner on a CPU-only validator; the split into an offline base pool plus cheap private final mutations is not built yet (see Known limits). 64 draws is the setting under which 4 of the 32 earlier-generator samples fell to an exact match (an attack of 64 draws and a 300-step climb); doubling either number roughly doubles cost per task.
 
 ## Measurements
 
@@ -157,11 +161,11 @@ All numbers below come from one CI run on the Season toolchain (native x86-64, `
 - **sample**: hotkeys `demo-hotkey-0` to `-3`, the 32 tasks committed in `corpus/sample-tasks/`;
 - **batch**: a fresh 128 tasks, hotkeys `demo-hotkey-4` to `-19`.
 
-The runners are GitHub's standard Linux runners for a private repository: **2 vCPUs** (AMD EPYC 7763 or 9V45), 7.7 GiB. Each of 12 shard jobs generated 2 hotkeys (16 tasks) and attacked them; a merge job assembled everything and ran the header and helper attacks. The shards took 6 to 46 minutes each, the whole run 52 minutes of wall time and 410 runner-minutes.
+The runners are GitHub's standard Linux runners for a private repository: **2 vCPUs** (AMD EPYC 7763 or 9V45), 7.7 GiB. 10 shard jobs each generated 2 hotkeys (16 tasks) and attacked them (2 for the samples, 8 for the batch); 2 more `recheck` shards regenerated the samples under `PYTHONHASHSEED=12345` without attacking; a merge job assembled everything and ran the header and helper attacks. The shards took 11 to 46 minutes each, the whole run 52 minutes of wall time and 410 runner-minutes.
 
 ### Inversion attack: no exact match, no task score
 
-`attacks.invert` in oracle mode: it is handed the task's host, donors, visible seed (struct layouts, data values, literals) and function signatures, then makes 64 fresh grammar draws, climbs 300 single-edit steps from the best draw, and would run the critic's constant solver on any task whose climb reached m >= 0.6. None did, so the solver never ran.
+`attacks.invert` in oracle mode: it is handed the task's host, donors, visible seed (struct layouts, data values, literals) and function signatures, then makes 64 fresh grammar draws, climbs 300 single-edit steps from the best draw, and would run a greedy constant solver on any task whose climb reached m >= 0.6. None did, so the solver never ran in that run.
 
 | | sample (32) | batch (128) |
 | --- | --- | --- |
@@ -177,7 +181,7 @@ The baseline, on the previous generator's 32 samples with the same attack: 4 exa
 
 Task score s follows proposal 4.4: s = 1 for an exact match, 0.2 * ((m - 0.9) / 0.1)^2 for 0.9 <= m < 1, else 0. B = sum(w * s) / sum(w) with w = sqrt(instructions) * opt_factor. With the best m at 0.46, the attacker is nowhere near the 0.9 pay band.
 
-What this does **not** show: the attacker uses the same grammar the resample gate already searched, with a similar budget, so a pass is partly by construction. It says the gate holds against the critic's attack at the critic's budget. A smarter search, such as solving the synthesised fragments' constants directly or an LLM decompiler pass, is not measured here.
+What this does **not** show: the attacker uses the same grammar the resample gate already searched, with a similar budget, so a pass is partly by construction. It says the gate holds against this attack at this budget. A smarter search, such as solving the synthesised fragments' constants directly or an LLM decompiler pass, is not measured here.
 
 ### Header attack: the host is still easy to find
 
@@ -249,7 +253,7 @@ and the merge job reruns `measure` over the combined progress records (which ski
 
 `kober/taskgen/attacks/` holds the attacks every generator change must be measured against. They use only what a miner receives plus the public corpus and grammar.
 
-- `invert`: assumes the host and donors were retrieved, draws the grammar `--draws` times, climbs `--climb` single-edit steps from the best draw, then runs a greedy constant solver over every integer constant of the target (by default on every task; `--solver-min-m` limits it to tasks whose climb reached that m). `--mode oracle` (default) also hands every draw the task's visible seed and signatures, which a miner reads off the task; `--mode blind` re-randomises them as the original review script did.
+- `invert`: assumes the host and donors were retrieved, draws the grammar `--draws` times, climbs `--climb` single-edit steps from the best draw, then runs a greedy constant solver over every integer constant of the target (by default on every task; `--solver-min-m` limits it to tasks whose climb reached that m). `--mode oracle` (default) also hands every draw the task's visible seed and signatures, which a miner reads off the task; `--mode blind` re-randomises them. `--mode fragments` also hands every draw the stream the task's synthesised fragments were drawn from, so each draw carries the task's true fragment text and only the host edits are left to find (a miner who lifted the fragments out of the object). `--solver-seconds` caps the solver per task, trying its sites in a fixed shuffled order.
 - `header`: ranks corpus units by IDF-weighted containment of their stripped header items in the task's `context.h`, ties counted against the attacker.
 - `helpers`: checks every helper in `target.o` against every function the unmutated host and donor units compile to.
 

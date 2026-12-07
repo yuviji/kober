@@ -2,10 +2,11 @@
 
     uv run python -m kober.taskgen.report --results results/ --out docs/taskgen-measurements.json
 
-`results/` holds, for each task set `sample` and `batch`:
+`results/` holds, for each task set `sample` and `batch` (`--samples-only` reads only the `sample`
+files and merges them into an existing `--out`, which keeps its `batch`):
 
 - `<set>-report.json`: `python -m kober.taskgen.measure --report` (cost per task and gate statistics);
-- `invert-<set>*.json`: one or more `python -m kober.taskgen.attacks.invert --out` files (their rows are pooled);
+- `invert-<set>*.json` and `fragments-<set>*.json`: one or more `python -m kober.taskgen.attacks.invert --out` files, in the default and in `--mode fragments` (their rows are pooled);
 - `header-<set>.json` and `helpers-<set>.json`: the header and helper attacks;
 
 and the per-shard `<set>-shard-*.json` reports, which record the machines that generated the tasks
@@ -62,6 +63,9 @@ def attack_summary(rows: list[dict], hotkey_of: dict[str, str]) -> dict:
         "best_mnemonic": summary([r["best_mnemonic"] for r in rows]),
         "best_mnemonic_at_least_0.8": sum(r["best_mnemonic"] >= 0.8 for r in rows),
         "constant_solver_ran": sum(bool(r.get("solver_ran")) for r in rows),
+        "constant_solver_hit_time_cap": sum(bool(r.get("solver_capped")) for r in rows),
+        "constant_solver_sites_tried_over_total": [sum(r.get("solver_sites_tried", 0) for r in rows),
+                                                  sum(r.get("solver_sites", 0) for r in rows)],
         "seconds_per_task": summary([r["seconds"] for r in rows]),
     }
 
@@ -73,23 +77,31 @@ def header_summary(h: dict) -> dict:
     }
 
 
-def build(results: Path) -> dict:
+def attack_block(results: Path, prefix: str, name: str, hotkey_of: dict[str, str]) -> dict | None:
+    invert = [json.loads(f.read_text()) for f in sorted(results.glob(f"{prefix}-{name}*.json"))]
+    if not invert:
+        return None
+    rows = [r for part in invert for r in part["rows"]]
+    keys = ("mode", "draws", "climb", "solver_min_m", "solver_seconds")
+    settings = {k: invert[0][k] for k in keys if k in invert[0]}
+    return {"settings": settings, **attack_summary(rows, hotkey_of), "rows": rows}
+
+
+def build(results: Path, names: tuple[str, ...] = ("sample", "batch")) -> dict:
     shards = sorted(results.glob("*-shard-*.json"))
     out = {"runners": {f.stem: json.loads(f.read_text())["machine"] for f in shards}}
-    for name in ("sample", "batch"):
+    for name in names:
         gen = json.loads((results / f"{name}-report.json").read_text())
         hotkey_of = {r["task_id"]: r["hotkey"] for r in gen["rows"] if r["task_id"]}
-        invert_files = sorted(results.glob(f"invert-{name}*.json"))
-        invert = [json.loads(f.read_text()) for f in invert_files]
-        rows = [r for part in invert for r in part["rows"]]
-        settings = {k: invert[0][k] for k in ("mode", "draws", "climb", "solver_min_m")} if invert else {}
         out[name] = {
             "generation": {k: v for k, v in gen.items() if k != "rows"},
-            "inversion_attack": {"settings": settings, **attack_summary(rows, hotkey_of), "rows": rows},
+            "inversion_attack": attack_block(results, "invert", name, hotkey_of),
             "header_attack": header_summary(json.loads((results / f"header-{name}.json").read_text())),
             "helper_attack": json.loads((results / f"helpers-{name}.json").read_text()),
             "generation_rows": gen["rows"],
         }
+        if (frag := attack_block(results, "fragments", name, hotkey_of)) is not None:
+            out[name]["fragment_oracle_attack"] = frag
     return out
 
 
@@ -97,12 +109,29 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--results", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--samples-only", action="store_true",
+                    help="measure only the sample set and merge it into the existing --out file, keeping its batch")
+    ap.add_argument("--run-id", help="the CI run these results came from; recorded under `runs`")
     args = ap.parse_args()
-    report = build(args.results)
+    names = ("sample",) if args.samples_only else ("sample", "batch")
+    report = build(args.results, names)
+    if args.samples_only:
+        old = json.loads(args.out.read_text())
+        old["sample_previous_run"] = {k: v for k, v in old["sample"].items() if k not in ("generation_rows",)}
+        old["sample_previous_run"]["inversion_attack"].pop("rows", None)
+        old["sample"] = report["sample"]
+        old["runners_sample"] = report["runners"]
+        old["runs"] = {**old.get("runs", {"sample": "47778252838", "batch": "47778252838"}),
+                       "sample": args.run_id or "?"}
+        report = old
+    elif args.run_id:
+        report["runs"] = {"sample": args.run_id, "batch": args.run_id}
     args.out.write_text(json.dumps(report, indent=1) + "\n")
-    for name in ("sample", "batch"):
+    for name in names:
         r = report[name]
-        print(name, json.dumps({k: v for k, v in r["inversion_attack"].items() if k != "rows"}))
+        for key in ("inversion_attack", "fragment_oracle_attack"):
+            if r.get(key):
+                print(name, key, json.dumps({k: v for k, v in r[key].items() if k != "rows"}))
         print(name, json.dumps(r["header_attack"]))
 
 

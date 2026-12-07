@@ -113,7 +113,7 @@ TIGHT = Limits(cpu_seconds=2, wall_seconds=10)
             "#define A0 x x x x x x x x\n"
             + "".join(f"#define A{i} A{i - 1} A{i - 1} A{i - 1} A{i - 1}\n" for i in range(1, 16))
             + "int y = sizeof(#A15);\n",
-            {"limit_output", "limit_cpu", "limit_memory", "limit_wallclock", "limit_killed"},
+            {"preprocessed_too_large", "limit_cpu", "limit_memory"},
         ),
         (
             "huge zero-filled array",
@@ -126,11 +126,12 @@ TIGHT = Limits(cpu_seconds=2, wall_seconds=10)
             {"preprocessed_too_large"},
         ),
         (
-            "long function",
-            "#define S x = x * 3 + (x >> 2) + y[x & 7]; y[x & 3] ^= x;\n#define T S S S S S S S S S S\n"
-            "#define U T T T T T T T T T T\n#define V U U U U U U U U U U\n"
-            "unsigned f(unsigned x, unsigned *y) { V V V V return x; }\n",
-            {"limit_cpu", "limit_killed", "limit_wallclock"},
+            # 56 KB, no macros; cc1 needs about 7 s of CPU for it at -O2.
+            "goto maze",
+            "int f(int x){"
+            + "".join(f"L{i}: if(x&{1 << (i % 30)}) goto L{(i * 7919) % 1500}; x+=x>>{i % 7};" for i in range(1500))
+            + "return x;}\n",
+            {"limit_cpu"},
         ),
     ],
 )

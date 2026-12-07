@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import statistics
 import time
 
@@ -42,7 +43,8 @@ def test_verdict_json_shape():
     text = verdict.to_json()
     assert text.startswith('{"checker_version":')
     assert " " not in text.replace(checker_version(), "")
-    assert list(Verdict.__dataclass_fields__) == ["task_id", "hotkey", "exact", "m", "reject_reason", "checker_version"]
+    assert verdict.judged
+    assert sorted(json.loads(text)) == sorted(["task_id", "hotkey", "exact", "m", "reject_reason", "checker_version"])
     assert TOOLCHAIN_ID in verdict.checker_version
     assert len(repr(verdict.m).split(".")[1]) <= 6
 

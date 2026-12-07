@@ -28,6 +28,8 @@ from __future__ import annotations
 
 import hashlib
 import io
+import struct
+from bisect import bisect_left, bisect_right
 from collections.abc import Generator
 from dataclasses import dataclass, field
 from typing import Any
@@ -80,6 +82,43 @@ class ExtractError(ValueError):
 
 
 @dataclass(frozen=True)
+class WalkSize:
+    """What one extraction walked: bytes of every node (the function, its code
+    and data closure, ``.bss`` objects by declared size), relocations normalized,
+    and nodes visited."""
+
+    bytes: int
+    relocs: int
+    nodes: int
+
+
+@dataclass(frozen=True)
+class Budget:
+    """A cap on a walk, checked before each node's bytes are read and before its relocations are normalized.
+
+    Every limit is a count, so every validator stops at the same point.
+    """
+
+    max_bytes: int
+    max_relocs: int
+    max_nodes: int
+
+    RATIO = 8
+    MIN_BYTES = 4096
+    EXTRA_RELOCS = 64
+    EXTRA_NODES = 16
+
+    @classmethod
+    def relative_to(cls, size: WalkSize) -> Budget:
+        """The candidate's budget: 8x what the target's own extraction walked, with small floors."""
+        return cls(
+            max(cls.RATIO * size.bytes, cls.MIN_BYTES),
+            cls.RATIO * size.relocs + cls.EXTRA_RELOCS,
+            cls.RATIO * size.nodes + cls.EXTRA_NODES,
+        )
+
+
+@dataclass(frozen=True)
 class Reloc:
     offset: int
     type: str
@@ -99,6 +138,7 @@ class FunctionImage:
     relocs: tuple[Reloc, ...]
     instructions: tuple[tuple[int, int], ...]
     data: dict[str, bytes] = field(default_factory=dict, compare=False, hash=False)
+    walk: WalkSize = field(default=WalkSize(0, 0, 0), compare=False)
 
     def same_as(self, other: FunctionImage) -> bool:
         return (self.code, self.relocs, self.binding, self.align) == (
@@ -117,7 +157,7 @@ def _disassembler() -> capstone.Cs:
 
 def instruction_bounds(code: bytes) -> tuple[tuple[int, int], ...]:
     """(offset, size) of each instruction; undecodable bytes become 1-byte items."""
-    return tuple((insn.address, insn.size) for insn in _disassembler().disasm(code, 0))
+    return tuple((address, size) for address, size, _, _ in _disassembler().disasm_lite(code, 0))
 
 
 def _sha(*parts: bytes) -> str:
@@ -133,6 +173,37 @@ def _is_exec(sec: Section) -> bool:
 
 def _is_write(sec: Section) -> bool:
     return bool(sec["sh_flags"] & SH_FLAGS.SHF_WRITE)
+
+
+def _is_nobits(sec: Section) -> bool:
+    return sec["sh_type"] == "SHT_NOBITS"
+
+
+def _string_extent(data: bytes, off: int, step: int) -> tuple[int, int]:
+    """[start, end) of the NUL-terminated string of ``step``-byte units that contains ``off``."""
+    nul = bytes(step)
+    first = off - off % step
+    start = 0
+    hi = first
+    while hi > 0:
+        j = data.rfind(nul, 0, hi)
+        if j < 0:
+            break
+        if j % step == 0:
+            start = j + step
+            break
+        hi = j + step - 1
+    pos = start
+    while True:
+        j = data.find(nul, pos)
+        if j < 0:
+            return start, len(data)
+        if j % step == 0:
+            return start, j + step
+        pos = j + 1
+
+
+_RELA = struct.Struct("<QQq")
 
 
 def _drive(walk: Generator) -> Any:
@@ -158,24 +229,44 @@ def _drive(walk: Generator) -> Any:
 
 
 class _Object:
-    """One parsed object file plus the per-extraction normalization state."""
+    """One parsed object file plus the per-extraction normalization state.
 
-    def __init__(self, obj: bytes):
+    Section bytes, relocation tables and per-section symbol lists are each read
+    once. ``.bss`` (SHT_NOBITS) contents are never materialized: a ``.bss``
+    object is identified by its size and alignment, so neither the time nor the
+    memory a verdict needs depends on how large a ``.bss`` object claims to be.
+    """
+
+    def __init__(self, obj: bytes, budget: Budget | None):
         try:
             self.elf = ELFFile(io.BytesIO(obj))
         except ELFError as exc:
             raise ExtractError("bad_elf", str(exc)) from exc
-        if self.elf.elfclass != 64 or self.elf["e_machine"] != "EM_X86_64" or self.elf["e_type"] != "ET_REL":
+        if (
+            self.elf.elfclass != 64
+            or not self.elf.little_endian
+            or self.elf["e_machine"] != "EM_X86_64"
+            or self.elf["e_type"] != "ET_REL"
+        ):
             raise ExtractError("not_x86_64_relocatable")
         symtab = self.elf.get_section_by_name(".symtab")
         if not isinstance(symtab, SymbolTableSection):
             raise ExtractError("no_symtab")
         self.symtab = symtab
         self.symbols = list(symtab.iter_symbols())
+        self.symbols_in: dict[int, list] = {}
+        for sym in self.symbols:
+            if isinstance(sym["st_shndx"], int):
+                self.symbols_in.setdefault(sym["st_shndx"], []).append(sym)
         self.rela_for: dict[int, RelocationSection] = {}
         for sec in self.elf.iter_sections():
             if isinstance(sec, RelocationSection) and sec["sh_info"]:
                 self.rela_for[sec["sh_info"]] = sec
+        self._bytes: dict[int, bytes] = {}
+        self._relocs: dict[int, tuple[list[int], list[tuple[int, int, int, int]]]] = {}
+        self._reloc_names: dict[int, str] = {}
+        self.budget = budget
+        self.used = [0, 0, 0]  # bytes, relocations, nodes
         # Every object or function the walk reaches is a node keyed by
         # (section, start, end). Its name (fn#0, rw#1, ro#2) is given on first
         # visit in walk order; its digest is stored once it is fully hashed.
@@ -184,51 +275,86 @@ class _Object:
         self.counters = {"rw": 0, "fn": 0, "ro": 0}
         self.data: dict[str, bytes] = {}
 
-    def section_bytes(self, idx: int) -> bytes:
-        sec = self.elf.get_section(idx)
-        if sec["sh_type"] == "SHT_NOBITS":
-            return bytes(sec["sh_size"])
-        return sec.data()
+    def charge(self, nbytes: int = 0, relocs: int = 0, nodes: int = 0) -> None:
+        used = self.used
+        used[0] += max(nbytes, 0)
+        used[1] += relocs
+        used[2] += nodes
+        b = self.budget
+        if b is not None and (used[0] > b.max_bytes or used[1] > b.max_relocs or used[2] > b.max_nodes):
+            raise ExtractError(
+                "walk_too_large",
+                f"walked {used[0]} bytes, {used[1]} relocations, {used[2]} nodes; "
+                f"budget {b.max_bytes}, {b.max_relocs}, {b.max_nodes}",
+            )
 
-    def relocs_in(self, idx: int, start: int, end: int) -> list:
+    def section_bytes(self, idx: int) -> bytes:
+        """File bytes of a PROGBITS section, read once. Never called for NOBITS."""
+        data = self._bytes.get(idx)
+        if data is None:
+            sec = self.elf.get_section(idx)
+            if _is_nobits(sec):
+                raise AssertionError("NOBITS sections have no bytes to read")
+            data = self._bytes[idx] = sec.data()
+        return data
+
+    def _reloc_table(self, idx: int) -> tuple[list[int], list[tuple[int, int, int, int]]]:
+        """(sorted offsets, sorted (offset, type, symbol, addend)) of the relocations against section ``idx``."""
+        table = self._relocs.get(idx)
+        if table is not None:
+            return table
         rela = self.rela_for.get(idx)
-        if rela is None:
-            return []
-        found = [r for r in rela.iter_relocations() if start <= r["r_offset"] < end]
-        return sorted(found, key=lambda r: r["r_offset"])
+        rows: list[tuple[int, int, int, int]] = []
+        if rela is not None:
+            if rela["sh_type"] != "SHT_RELA" or rela["sh_entsize"] != _RELA.size:
+                raise ExtractError("bad_elf", f"unsupported relocation section {rela.name}")
+            raw = rela.data()
+            raw = raw[: len(raw) - len(raw) % _RELA.size]
+            rows = sorted(
+                ((off, info & 0xFFFFFFFF, info >> 32, addend) for off, info, addend in _RELA.iter_unpack(raw)),
+                key=lambda row: row[0],
+            )
+        table = self._relocs[idx] = ([r[0] for r in rows], rows)
+        return table
+
+    def relocs_in(self, idx: int, start: int, end: int) -> list[tuple[int, int, int, int]]:
+        offsets, rows = self._reloc_table(idx)
+        return rows[bisect_left(offsets, start) : bisect_left(offsets, end)]
+
+    def reloc_name(self, rtype: int) -> str:
+        name = self._reloc_names.get(rtype)
+        if name is None:
+            name = self._reloc_names[rtype] = describe_reloc_type(rtype, self.elf)
+        return name
 
     def covering_symbol(self, idx: int, off: int, kinds: tuple[str, ...]):
-        for sym in self.symbols:
-            if (
-                sym["st_shndx"] == idx
-                and sym["st_info"]["type"] in kinds
-                and sym["st_value"] <= off < sym["st_value"] + max(sym["st_size"], 1)
-            ):
+        """The first symbol (symtab order) of one of ``kinds`` in section ``idx`` whose extent holds ``off``.
+
+        With one section per function and per object, a section holds one or
+        two symbols, so this scans only that section's own short list.
+        """
+        for sym in self.symbols_in.get(idx, ()):
+            if sym["st_info"]["type"] in kinds and sym["st_value"] <= off < sym["st_value"] + max(sym["st_size"], 1):
                 return sym
         return None
 
     def object_extent(self, idx: int, off: int) -> tuple[int, int]:
         """The [start, end) of the data object containing ``off`` in section ``idx``."""
         sec = self.elf.get_section(idx)
-        data = self.section_bytes(idx)
+        size = sec["sh_size"]
         flags = sec["sh_flags"]
         entsize = max(sec["sh_entsize"], 1)
-        if flags & SH_FLAGS.SHF_MERGE and flags & SH_FLAGS.SHF_STRINGS:
-            nul = bytes(entsize)
-            start = off - off % entsize
-            while start > 0 and data[start - entsize : start] != nul:
-                start -= entsize
-            end = start
-            while end < len(data) and data[end : end + entsize] != nul:
-                end += entsize
-            return start, min(end + entsize, len(data))
-        if flags & SH_FLAGS.SHF_MERGE:
+        if flags & SH_FLAGS.SHF_MERGE and not _is_nobits(sec):
+            if not 0 <= off < size:
+                return off, off
+            if flags & SH_FLAGS.SHF_STRINGS:
+                return _string_extent(self.section_bytes(idx), off, entsize)
             start = off - off % entsize
             return start, start + entsize
         sym = self.covering_symbol(idx, off, ("STT_OBJECT",))
         if sym is not None and sym["st_size"]:
             return sym["st_value"], sym["st_value"] + sym["st_size"]
-        return 0, len(data)
+        return 0, size
 
     def visit(self, kind: str, idx: int, start: int, end: int, ctx: _Context) -> Generator:
         """Walk step: the node's identity, ``name:digest``, or just ``name`` inside a cycle.
@@ -241,24 +367,26 @@ class _Object:
         key = (idx, start, end)
         name = self.names.get(key)
         if name is None:
+            self.charge(nbytes=end - start, nodes=1)
             name = f"{kind}#{self.counters[kind]}"
             self.counters[kind] += 1
             self.names[key] = name
-            code = kind == "fn"
-            self.digests[key] = yield self.digest(idx, start, end, ctx, code)
+            self.digests[key] = yield self.digest(idx, start, end, ctx, kind == "fn")
         digest = self.digests.get(key)
         return name if digest is None else f"{name}:{digest}"
 
     def digest(self, idx: int, start: int, end: int, ctx: _Context, code: bool) -> Generator:
         """Walk step: content hash of bytes [start, end) of a section, with its own relocations normalized."""
+        sec = self.elf.get_section(idx)
+        if _is_nobits(sec):
+            # Zero-filled and relocation-free: size and alignment say everything.
+            return _sha(b"bss", f"{end - start}:{sec['sh_addralign']}".encode())
         buf = bytearray(self.section_bytes(idx)[start:end])
         bounds = instruction_bounds(bytes(buf)) if code else None
         relocs = yield self.normalize(idx, start, end, buf, ctx, bounds)
-        if code:
-            kind = b"code"
-        else:
-            kind = b"bss" if self.elf.get_section(idx)["sh_type"] == "SHT_NOBITS" else b"data"
-        digest = _sha(kind, bytes(buf), "\n".join(r.token() + f"@{r.offset}" for r in relocs).encode())
+        digest = _sha(
+            b"code" if code else b"data", bytes(buf), "\n".join(r.token() + f"@{r.offset}" for r in relocs).encode()
+        )
         if not code:
             self.data.setdefault(digest, bytes(buf))
         return digest
@@ -273,18 +401,25 @@ class _Object:
         bounds: tuple[tuple[int, int], ...] | None,
     ) -> Generator:
         """Walk step: normalize relocations in [start, end) of section ``idx``; zero their sites in ``buf``."""
+        rows = self.relocs_in(idx, start, end)
+        self.charge(relocs=len(rows))
+        starts = [o for o, _ in bounds] if bounds is not None else []
         out = []
-        for r in self.relocs_in(idx, start, end):
-            rtype = describe_reloc_type(r["r_info_type"], self.elf)
-            site = r["r_offset"] - start
+        for r_offset, r_type, r_sym, r_addend in rows:
+            rtype = self.reloc_name(r_type)
+            site = r_offset - start
             size = _RELOC_SIZE.get(rtype, 4)
             buf[site : site + size] = bytes(len(buf[site : site + size]))
             pc_adjust = 0
             if bounds is not None and rtype in _PC_RELATIVE:
-                insn_end = next((o + s for o, s in bounds if o <= site < o + s), site + size)
+                i = bisect_right(starts, site) - 1
+                o, s = bounds[i] if i >= 0 else (0, 0)
+                insn_end = o + s if o <= site < o + s else site + size
                 pc_adjust = insn_end - site
-            sym = self.symtab.get_symbol(r["r_info_sym"])
-            target, addend = yield self.resolve(sym, r["r_addend"], pc_adjust, ctx)
+            if r_sym >= self.symtab.num_symbols():
+                raise ExtractError("bad_elf", f"relocation names symbol {r_sym}")
+            sym = self.symtab.get_symbol(r_sym)
+            target, addend = yield self.resolve(sym, r_addend, pc_adjust, ctx)
             out.append(Reloc(site, rtype, target, addend))
         return out
 
@@ -335,13 +470,20 @@ class _Context:
     end: int
 
 
-def extract(obj_bytes: bytes, symbol: str, max_code_bytes: int | None = None) -> FunctionImage:
+def extract(
+    obj_bytes: bytes,
+    symbol: str,
+    max_code_bytes: int | None = None,
+    budget: Budget | None = None,
+) -> FunctionImage:
     """Extract ``symbol`` from an ELF relocatable object. Raises ``ExtractError``.
 
     With ``max_code_bytes``, a longer function raises ``function_too_large``
-    before any disassembly or walking.
+    before any disassembly or walking. With ``budget``, a walk that would pass
+    any of its counts raises ``walk_too_large`` before reading the node or the
+    relocations that would pass it.
     """
-    obj = _Object(obj_bytes)
+    obj = _Object(obj_bytes, budget)
     matches = [s for s in obj.symbols if s.name == symbol and isinstance(s["st_shndx"], int)]
     if not matches:
         raise ExtractError("symbol_missing", symbol)
@@ -358,6 +500,7 @@ def extract(obj_bytes: bytes, symbol: str, max_code_bytes: int | None = None) ->
     start, size = sym["st_value"], sym["st_size"]
     if max_code_bytes is not None and size > max_code_bytes:
         raise ExtractError("function_too_large", f"{symbol} is {size} bytes")
+    obj.charge(nbytes=size, nodes=1)
     ctx = _Context(shndx, start, start + size)
     buf = bytearray(obj.section_bytes(shndx)[start : start + size])
     bounds = instruction_bounds(bytes(buf))
@@ -372,4 +515,5 @@ def extract(obj_bytes: bytes, symbol: str, max_code_bytes: int | None = None) ->
         relocs=tuple(relocs),
         instructions=bounds,
         data=dict(obj.data),
+        walk=WalkSize(*obj.used),
     )

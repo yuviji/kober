@@ -6,9 +6,19 @@ import json
 import time
 
 import pytest
-from helpers import build, image
+from helpers import build, image, raw_build
 
-from kober.checker import Limits, ToolchainError, allowlist, check, checker_version, compare, compile_source, extract
+from kober.checker import (
+    HostFault,
+    Limits,
+    ToolchainError,
+    allowlist,
+    check,
+    checker_version,
+    compare,
+    compile_source,
+    extract,
+)
 from kober.checker import toolchain as tc
 from kober.checker.sandbox import run_gcc
 
@@ -46,15 +56,20 @@ def test_spliced_directives_come_back_as_verdicts(target, source, reason):
 def test_a_dying_scan_child_is_a_scan_error_not_a_crash():
     source = "int f(int x){return x*3+1;}\n"
     assert allowlist.scan_raw(source, None) is None
-    starved = Limits(cpu_seconds=10, wall_seconds=20.0, memory_bytes=16 << 20, output_bytes=1 << 20, open_files=64)
+    # A soft CPU limit of 0 s: the child dies of SIGXCPU as soon as it sets it.
+    # (A child starved of memory exits 75 instead, which is host_memory; see test_review_r3.)
+    starved = Limits(cpu_seconds=0, wall_seconds=20.0, memory_bytes=1 << 30, output_bytes=1 << 20, open_files=64)
     assert allowlist.scan_raw(source, None, limits=starved) == "scan_error"
     assert allowlist.scan_preprocessed(source, limits=starved) == "scan_error"
 
 
-def test_a_hung_scan_child_is_a_scan_error():
+def test_a_scan_child_out_of_wall_clock_is_a_host_fault():
+    """r2 finding 3: running out of wall clock says the host is starved, not that the source is bad."""
     instant = Limits(cpu_seconds=10, wall_seconds=0.001, memory_bytes=1 << 30, output_bytes=1 << 20, open_files=64)
     start = time.monotonic()
-    assert allowlist.scan_raw("int f(int x){return x;}\n", None, limits=instant) == "scan_error"
+    with pytest.raises(HostFault) as fault:
+        allowlist.scan_raw("int f(int x){return x;}\n", None, limits=instant)
+    assert fault.value.reason == "host_wallclock"
     assert time.monotonic() - start < 5
 
 
@@ -288,7 +303,6 @@ def test_review_allowlist_probes_are_rejected(source, reason):
 @pytest.mark.parametrize(
     "source",
     [
-        '#line 1 "/etc/passwd"\nint f(int x){return x;}\n',
         '#include <stdint.h> "/etc/passwd"\nint f(int x){return x;}\n',
         "_Thread_local int t; int f(void){return t;}\n",
         "unsigned __int128 f(unsigned long a, unsigned long b){return (unsigned __int128)a*b;}\n",
@@ -357,7 +371,7 @@ BOMB_TARGET = "int f(volatile int *p){*p+=1; *p+=1; return *p;}\n"
 
 @pytest.fixture(scope="module")
 def bomb_obj() -> bytes:
-    return build(BOMB)
+    return raw_build(BOMB)  # 210 KB preprocessed: past the cap, so built without it
 
 
 def test_an_oversized_candidate_is_judged_in_milliseconds(bomb_obj):

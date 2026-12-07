@@ -12,17 +12,26 @@ has already refused nested splices and trigraphs; here line splices are
 joined first, because a backslash-newline inside ``%:`` or ``#pragma`` would
 otherwise rebuild a directive after the replacement, and then every ``#`` and
 ``%:`` becomes ``@``. Clang then defines no macros, opens no includes and
-executes no pragmas, and the parse is linear in the input size. ``@`` stands
-in for ``#`` in the rules below.
+executes no pragmas. ``@`` stands in for ``#`` in the rules below.
+
+libclang only lexes. The disarmed text sits inside ``#if 0`` ... ``#endif``,
+which the candidate cannot close (it has no ``#`` left), so the parser skips
+all of it and never builds a declaration or an initializer. The tokens come
+from ``clang_tokenize``, which re-lexes the given range raw. The cost is
+linear in the input's bytes, so a verdict does not depend on the validator's
+CPU speed, and memory stays at a few times the token count.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import re
 import resource
 import sys
 from collections.abc import Iterable, Sequence
+from typing import NamedTuple
 
 from clang import cindex
 
@@ -103,38 +112,82 @@ ALLOWED_BUILTINS = frozenset(
     }
 )
 
+# Candidate text echoed in a reject reason is cut to this many characters.
+MAX_ECHO = 64
+
+# The child's exit status when its own Python allocator fails. The scan is
+# linear in a 64 KiB input and stays far below its 1 GiB address-space limit,
+# so this is the host (memory overcommit refused), never the input.
+EXIT_HOST_MEMORY = 75
+
+# ``#define``/``#undef`` of an identifier reserved to the implementation
+# (C11 7.1.3): GCC's predefined macros such as ``__SIZE_TYPE__`` expand inside
+# the pinned headers, where GCC's own diagnostics are silent.
+_RESERVED = re.compile(r"__|_[A-Z]")
+
+
+def clip(text: str) -> str:
+    """``text`` if short, else its first 40 characters, ``~`` and 12 hex digits of its sha256."""
+    if len(text) <= MAX_ECHO:
+        return text
+    digest = hashlib.sha256(text.encode("utf-8", errors="surrogatepass")).hexdigest()[:12]
+    return f"{text[:40]}~{digest}"
+
+
 # Translation phase 2, as GCC and clang read it: whitespace may sit between
 # the backslash and the newline, and a newline is LF, CRLF or a lone CR.
 SPLICE = re.compile(r"\\[ \t\f\v]*(?:\r\n|\r|\n)")
 _DIRECTIVE_MARK = "@"
 _CLANG_ARGS = ["-x", "c", "-std=c11", "-nostdinc", "-fno-trigraphs"]
+_SKIP_OPEN = "#if 0\n"
+_SKIP_CLOSE = "\n#endif\n"
 
 
-def _tokens(text: str) -> list[cindex.Token]:
-    """libclang tokens of ``text`` with every directive neutralized (see module doc)."""
+class Tok(NamedTuple):
+    """A libclang token with its kind and spelling read once (each read is a call into libclang)."""
+
+    kind: cindex.TokenKind
+    spelling: str
+    token: cindex.Token
+
+    @property
+    def line(self) -> int:
+        return self.token.location.line
+
+
+def _tokens(text: str) -> list[Tok]:
+    """libclang tokens of ``text`` with every directive neutralized, lexed only (see module doc)."""
     joined = SPLICE.sub("", text)
     if SPLICE.search(joined):
         raise ValueError("nested line splice reached the scan; check_text must reject it first")
     inert = joined.replace("%:", _DIRECTIVE_MARK).replace("#", _DIRECTIVE_MARK)
     path = "/kober-virtual/input.c"
-    tu = cindex.Index.create().parse(
-        path,
-        args=_CLANG_ARGS,
-        unsaved_files=[(path, inert)],
-        options=cindex.TranslationUnit.PARSE_SKIP_FUNCTION_BODIES,
+    tu = cindex.Index.create().parse(path, args=_CLANG_ARGS, unsaved_files=[(path, _SKIP_OPEN + inert + _SKIP_CLOSE)])
+    file = tu.get_file(path)
+    start = len(_SKIP_OPEN.encode())
+    end = start + len(inert.encode("utf-8"))
+    extent = cindex.SourceRange.from_locations(
+        cindex.SourceLocation.from_offset(tu, file, start),
+        cindex.SourceLocation.from_offset(tu, file, end),
     )
-    return [t for t in tu.get_tokens(extent=tu.cursor.extent) if t.kind != cindex.TokenKind.COMMENT]
+    comment = cindex.TokenKind.COMMENT
+    tokens = [Tok(kind, t.spelling, t) for t in tu.get_tokens(extent=extent) if (kind := t.kind) != comment]
+    # clang_tokenize lexes one token past a range that ends in whitespace: the
+    # closing ``#endif``'s ``#``.
+    while tokens and tokens[-1].token.location.offset >= end:
+        tokens.pop()
+    return tokens
 
 
 def _identifier_rule(spelling: str) -> str | None:
     if spelling in BANNED_IDENTIFIERS:
         return f"banned_token:{spelling}"
     if spelling.startswith("__builtin_") and spelling not in ALLOWED_BUILTINS:
-        return f"banned_builtin:{spelling}"
+        return f"banned_builtin:{clip(spelling)}"
     return None
 
 
-def _common_rules(tokens: Sequence[cindex.Token]) -> str | None:
+def _common_rules(tokens: Sequence[Tok]) -> str | None:
     """Rules that apply to both the raw and the preprocessed token stream."""
     prev = ""
     for tok in tokens:
@@ -149,10 +202,10 @@ def _common_rules(tokens: Sequence[cindex.Token]) -> str | None:
     return None
 
 
-def _include_target(tokens: Sequence[cindex.Token], i: int) -> str | None:
+def _include_target(tokens: Sequence[Tok], i: int) -> str | None:
     """Spelling of the operand of the #include whose ``include`` token is tokens[i]."""
-    line = tokens[i].location.line
-    rest = [t for t in tokens[i + 1 : i + 64] if t.location.line == line]
+    line = tokens[i].line
+    rest = [t for t in tokens[i + 1 : i + 64] if t.line == line]
     if not rest:
         return None
     first = rest[0]
@@ -180,19 +233,33 @@ def raw_rules(files: Sequence[tuple[str, Sequence[str]]]) -> str | None:
         for i, tok in enumerate(tokens[:-1]):
             if tok.spelling != _DIRECTIVE_MARK:
                 continue
-            word = tokens[i + 1].spelling
+            nxt = tokens[i + 1]
+            word = nxt.spelling
             if word in BANNED_DIRECTIVES:
                 return f"banned_directive:{word}"
+            if word in ("define", "undef") and i + 2 < len(tokens):
+                name = tokens[i + 2].spelling
+                if _RESERVED.match(name):
+                    return f"banned_define:{clip(name)}"
+            if i == 0 or tokens[i - 1].line != tok.line:
+                # A GCC linemarker (`# 1 "f.h" 3`) can mark the rest of the file
+                # as a system header, which silences -Werror=date-time and every
+                # other diagnostic; `#line` renames the file. Neither has a use
+                # in a single-function submission.
+                if nxt.kind == cindex.TokenKind.LITERAL and word[:1].isdigit():
+                    return "banned_directive:linemarker"
+                if word == "line":
+                    return "banned_directive:line"
             if word == "include":
                 target = _include_target(tokens, i + 1)
                 if target is None:
                     return "banned_include:computed"
                 if target not in allowed_includes:
-                    return f"banned_include:{target}"
+                    return f"banned_include:{clip(target)}"
     return None
 
 
-def _attribute_names(tokens: Sequence[cindex.Token], i: int) -> Iterable[str] | None:
+def _attribute_names(tokens: Sequence[Tok], i: int) -> Iterable[str] | None:
     """Names inside ``__attribute__((a, b(x), c))`` starting at tokens[i]."""
     if i + 2 >= len(tokens) or tokens[i + 1].spelling != "(" or tokens[i + 2].spelling != "(":
         return None
@@ -231,11 +298,18 @@ def preprocessed_rules(text: str) -> str | None:
         for name in names:
             bare = name[2:-2] if name.startswith("__") and name.endswith("__") else name
             if bare not in ALLOWED_ATTRIBUTES:
-                return f"banned_attribute:{bare}"
+                return f"banned_attribute:{clip(bare)}"
     return None
 
 
 def _main() -> None:
+    try:
+        _serve()
+    except MemoryError:
+        os._exit(EXIT_HOST_MEMORY)
+
+
+def _serve() -> None:
     request = json.load(sys.stdin)
     limits = request["limits"]
     resource.setrlimit(resource.RLIMIT_CPU, (limits["cpu_seconds"], limits["cpu_seconds"] + 1))
@@ -243,6 +317,7 @@ def _main() -> None:
     resource.setrlimit(resource.RLIMIT_FSIZE, (limits["output_bytes"], limits["output_bytes"]))
     resource.setrlimit(resource.RLIMIT_NOFILE, (limits["open_files"], limits["open_files"]))
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    resource.setrlimit(resource.RLIMIT_STACK, (limits["stack_bytes"], limits["stack_bytes"]))
     rules = {"raw": raw_rules, "preprocessed": preprocessed_rules}[request["op"]]
     json.dump({"reason": rules(*request["args"])}, sys.stdout)
 

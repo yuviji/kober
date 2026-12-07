@@ -4,6 +4,13 @@ The toolchain is a set of Debian 13 .deb files pinned by version and sha256 in
 ``toolchain/packages.lock``. They are unpacked into a private root
 (``~/.cache/kober/toolchain/<TOOLCHAIN_ID>/root``) that the sandbox mounts as
 ``/usr``. Nothing on the host's own ``/usr`` is used for compiling.
+
+The lock holds one package set per host architecture, and the host picks its
+own. Both produce x86-64 code with GCC 13.3.0 and binutils 2.44, but only the
+amd64 set (Debian's native gcc-13) is the Season toolchain. The arm64 set is
+Debian's x86-64 cross compiler built from the same sources: a development
+host with its own ``toolchain_id``, so its verdicts carry a different
+``checker_version`` and can never pass for a Season validator's.
 """
 
 from __future__ import annotations
@@ -12,6 +19,7 @@ import hashlib
 import io
 import json
 import os
+import platform
 import shutil
 import sys
 import tarfile
@@ -24,24 +32,79 @@ from pathlib import Path
 
 from kober.checker.flags import FIXED_FLAGS, OPT_TIERS
 
-TOOLCHAIN_ID = "gcc-13.3.0-16-x86_64-linux-gnu"
-
-# Paths inside the unpacked root, and the sha256 each must have.
-GCC_DRIVER = "usr/bin/x86_64-linux-gnu-gcc-13"
-PINNED_BINARIES = {
-    "usr/libexec/gcc/x86_64-linux-gnu/13/cc1": "4bb47fee7e230002fbc8f07dfe74b4acf565104be95461d67995becc1ad04401",
-    GCC_DRIVER: "81427930f9e5d5045b74a93b81850b1afb7e10be97c8fa35a0b6661db9c39b8a",
-    "usr/bin/x86_64-linux-gnu-as": "07dd8551ea0aa065975e4dddb8e1bb7dc308d12d54eca22c3858db79467c7cb9",
-}
-
-_PACKAGE_DIR = Path(__file__).resolve().parent.parent
-_SNAPSHOT = "https://snapshot.debian.org"
-_READY_MARKER = ".kober-toolchain.json"
-
 
 class ToolchainError(RuntimeError):
     pass
 
+
+# The driver has this name in both package sets, so the stderr lines the
+# sandbox matches on are the same on every host.
+GCC_DRIVER = "usr/bin/x86_64-linux-gnu-gcc-13"
+_ASSEMBLER = "usr/bin/x86_64-linux-gnu-as"
+
+
+@dataclass(frozen=True)
+class HostToolchain:
+    """The package set for one host architecture (Debian's name for it)."""
+
+    host: str
+    toolchain_id: str
+    # Paths inside the unpacked root, and the sha256 each must have.
+    binaries: dict[str, str]
+    # Symlinks the packages do not ship but the driver needs: (path, target).
+    links: tuple[tuple[str, str], ...] = ()
+
+
+SEASON_TOOLCHAIN_ID = "gcc-13.3.0-16-x86_64-linux-gnu"
+HOST_TOOLCHAINS = {
+    "amd64": HostToolchain(
+        host="amd64",
+        toolchain_id=SEASON_TOOLCHAIN_ID,
+        binaries={
+            "usr/libexec/gcc/x86_64-linux-gnu/13/cc1": "4bb47fee7e230002fbc8f07dfe74b4acf565104be95461d67995becc1ad04401",
+            GCC_DRIVER: "81427930f9e5d5045b74a93b81850b1afb7e10be97c8fa35a0b6661db9c39b8a",
+            _ASSEMBLER: "07dd8551ea0aa065975e4dddb8e1bb7dc308d12d54eca22c3858db79467c7cb9",
+        },
+        # The native driver execs plain `as` from PATH; Debian ships that name
+        # in the `binutils` package, which would pull in far more than one symlink.
+        links=(("usr/bin/as", "x86_64-linux-gnu-as"),),
+    ),
+    "arm64": HostToolchain(
+        host="arm64",
+        toolchain_id="gcc-13.3.0-16cross1-x86_64-on-aarch64",
+        # The cross driver finds `as` in its tool dir, usr/x86_64-linux-gnu/bin,
+        # which the binutils package links to the same x86_64-linux-gnu-as.
+        binaries={
+            "usr/libexec/gcc-cross/x86_64-linux-gnu/13/cc1": "37ff6487efaa1cd0a07462eeff540f78a4ecc625b43fb74dab7a925a2db9fa21",
+            GCC_DRIVER: "26dff21f74d88a8f87b441606d85b6f1deb8fe3a53e9f64e2e1e1de1a5efca61",
+            _ASSEMBLER: "fc301938d7058bf3b1b3a664dcc744f3ae7e6abebaf2badb8afc9f4099593ec0",
+        },
+    ),
+}
+
+
+def _host_arch() -> str:
+    machine = platform.machine().lower()
+    return {"x86_64": "amd64", "aarch64": "arm64"}.get(machine, machine)
+
+
+HOST_ARCH = _host_arch()
+_HOST = HOST_TOOLCHAINS.get(HOST_ARCH)
+TOOLCHAIN_ID = _HOST.toolchain_id if _HOST else f"unsupported-host-{HOST_ARCH}"
+PINNED_BINARIES = _HOST.binaries if _HOST else {}
+
+
+def host_toolchain() -> HostToolchain:
+    if _HOST is None:
+        raise ToolchainError(
+            f"no pinned toolchain for host architecture {HOST_ARCH!r} (supported: {', '.join(HOST_TOOLCHAINS)})"
+        )
+    return _HOST
+
+
+_PACKAGE_DIR = Path(__file__).resolve().parent.parent
+_SNAPSHOT = "https://snapshot.debian.org"
+_READY_MARKER = ".kober-toolchain.json"
 
 @dataclass(frozen=True)
 class Package:
@@ -67,25 +130,48 @@ def headers_dir() -> Path:
     return toolchain_source_dir() / "include"
 
 
-def load_packages() -> list[Package]:
+@lru_cache(maxsize=1)
+def pinned_headers() -> tuple[tuple[str, bytes], ...]:
+    """(relative path, bytes) of every pinned header, read once per process.
+
+    The manifest hash and the sandbox both use these bytes, so the headers a
+    compile sees are the headers ``checker_version`` names. The sandbox never
+    mounts the checkout's files: their mtimes are whenever this machine wrote
+    them, and ``__TIMESTAMP__`` reads the mtime of the file it expands in.
+    """
+    include = headers_dir()
+    return tuple(
+        (path.relative_to(include).as_posix(), path.read_bytes())
+        for path in sorted(include.rglob("*"))
+        if path.is_file()
+    )
+
+
+def load_packages(host: str = HOST_ARCH) -> list[Package]:
+    """The pinned packages for one host architecture, in lock order."""
     packages = []
     for line in (toolchain_source_dir() / "packages.lock").read_text().splitlines():
         if not line.strip() or line.startswith("#"):
             continue
-        name, version, sha256, url = line.split("\t")
-        packages.append(Package(name, version, sha256, url))
+        arch, name, version, sha256, url = line.split("\t")
+        if arch == host:
+            packages.append(Package(name, version, sha256, url))
     return packages
 
 
 def manifest_hash() -> str:
-    """Hash of everything that defines a compile: package pins, headers, flags."""
+    """Hash of everything that defines a compile on this host: package pins, headers, flags.
+
+    Only this host's package rows are hashed, so pinning another host's set
+    never changes this host's ``checker_version``.
+    """
     h = hashlib.sha256()
     h.update(TOOLCHAIN_ID.encode() + b"\0")
-    h.update((toolchain_source_dir() / "packages.lock").read_bytes())
-    include = headers_dir()
-    for path in sorted(p for p in include.rglob("*") if p.is_file()):
-        h.update(path.relative_to(include).as_posix().encode() + b"\0")
-        h.update(hashlib.sha256(path.read_bytes()).digest())
+    for p in load_packages():
+        h.update("\t".join((p.name, p.version, p.sha256, p.url)).encode() + b"\n")
+    for name, data in pinned_headers():
+        h.update(name.encode() + b"\0")
+        h.update(hashlib.sha256(data).digest())
     h.update(json.dumps({"fixed": FIXED_FLAGS, "tiers": OPT_TIERS}, sort_keys=True).encode())
     return h.hexdigest()
 
@@ -122,7 +208,7 @@ def _verify_once(root: Path) -> None:
 
 
 def _check_binaries(root: Path) -> None:
-    for rel, pinned in PINNED_BINARIES.items():
+    for rel, pinned in host_toolchain().binaries.items():
         path = root / rel
         if not path.is_file():
             raise ToolchainError(f"toolchain root {root} is missing {rel}")
@@ -151,9 +237,9 @@ def _snapshot_url(pkg: Package) -> str:
     with urllib.request.urlopen(api, timeout=60) as response:
         data = json.load(response)
     for entry in data["result"]:
-        if entry["architecture"] == "amd64":
+        if entry["architecture"] == HOST_ARCH:
             return f"{_SNAPSHOT}/file/{entry['hash']}"
-    raise ToolchainError(f"{pkg.name} {pkg.version}: no amd64 file on snapshot.debian.org")
+    raise ToolchainError(f"{pkg.name} {pkg.version}: no {HOST_ARCH} file on snapshot.debian.org")
 
 
 def _fetch_deb(pkg: Package, cache: Path, log) -> Path:
@@ -210,6 +296,7 @@ def _extract_deb(deb: Path, dest: Path) -> None:
 def fetch(base: Path | None = None, log=None) -> Path:
     """Download, verify and unpack the pinned toolchain. Returns the root dir."""
     log = log or (lambda msg: print(msg, file=sys.stderr))
+    host = host_toolchain()
     base = base or default_dir()
     cache = base / "debs"
     cache.mkdir(parents=True, exist_ok=True)
@@ -220,14 +307,14 @@ def fetch(base: Path | None = None, log=None) -> Path:
     try:
         for deb in debs:
             _extract_deb(deb, staging)
-        # The driver execs plain `as`; Debian ships that name in the `binutils`
-        # package, which would pull in far more than one symlink.
-        (staging / "usr/bin/as").symlink_to("x86_64-linux-gnu-as")
+        for link, target in host.links:
+            (staging / link).symlink_to(target)
         _check_binaries(staging)
         marker = {
-            "toolchain_id": TOOLCHAIN_ID,
+            "toolchain_id": host.toolchain_id,
+            "host": host.host,
             "packages": {p.name: p.version for p in packages},
-            "binaries": PINNED_BINARIES,
+            "binaries": host.binaries,
         }
         (staging / _READY_MARKER).write_text(json.dumps(marker, indent=2, sort_keys=True) + "\n")
         root = base / "root"

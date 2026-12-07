@@ -2,9 +2,10 @@
 # container runtime.
 #
 # The compiler inside is the same sha256-pinned set of Debian .debs that
-# `kober toolchain fetch` unpacks on a bare host, and it runs under the same
-# bubblewrap sandbox, so verdicts from this image and from a host install carry
-# the same checker_version.
+# `kober toolchain fetch` unpacks on a bare host of the same architecture, and
+# it runs under the same bubblewrap sandbox, so verdicts from this image and
+# from a host install carry the same checker_version. Season validators build
+# it on amd64; an arm64 build carries the arm64 dev toolchain instead.
 #
 # Build:  docker build -f toolchain/Containerfile -t kober-checker .
 # Run:    docker run --rm --network none --security-opt seccomp=unconfined \

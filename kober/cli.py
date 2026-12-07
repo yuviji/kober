@@ -9,8 +9,13 @@ from pathlib import Path
 import capstone
 
 
+def _read_source(path: str) -> str:
+    """Read C source; bytes that are not UTF-8 survive as surrogates, which the checker rejects as not_utf8."""
+    return Path(path).read_bytes().decode("utf-8", errors="surrogateescape")
+
+
 def _read_header(path: str | None) -> str | None:
-    return Path(path).read_text() if path else None
+    return _read_source(path) if path else None
 
 
 def _verify(args: argparse.Namespace) -> int:
@@ -20,7 +25,7 @@ def _verify(args: argparse.Namespace) -> int:
         verdict = check(
             Path(args.target).read_bytes(),
             args.symbol,
-            Path(args.candidate).read_text(),
+            _read_source(args.candidate),
             args.opt,
             context_header=_read_header(args.header),
             task_id=args.task_id,
@@ -43,7 +48,7 @@ def _verify(args: argparse.Namespace) -> int:
 def _compile(args: argparse.Namespace) -> int:
     from kober.checker import compile_source
 
-    result = compile_source(Path(args.source).read_text(), args.opt, _read_header(args.header))
+    result = compile_source(_read_source(args.source), args.opt, _read_header(args.header))
     if result.stderr:
         print(result.stderr, file=sys.stderr, end="")
     if result.obj is None:

@@ -25,5 +25,7 @@ RUN curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/b
 ARG UID=1000
 RUN useradd -m -u "$UID" -U dev
 USER dev
-RUN mkdir -p /home/dev/.cache /home/dev/venv
+# Debian's ~/.bash_logout runs when a login shell (bash -lc) leaves through `exit`, with errexit still on
+# from the caller's `set -e`; its failing `[ -x ... ] && ...` then turns `exit 0` into exit status 1.
+RUN rm -f /home/dev/.bash_logout && mkdir -p /home/dev/.cache /home/dev/venv
 ENV UV_CACHE_DIR=/home/dev/.cache/uv UV_PROJECT_ENVIRONMENT=/home/dev/venv

@@ -21,7 +21,7 @@ from kober.checker.compile import compile_source
 from kober.checker.elf import Budget, ExtractError, FunctionImage, extract
 from kober.checker.flags import compile_flags, normalize_tier
 from kober.checker.sandbox import DEFAULT_LIMITS, HostFault, Limits
-from kober.checker.toolchain import TOOLCHAIN_ID, ToolchainError, manifest_hash
+from kober.checker.toolchain import ToolchainError, host_toolchain, manifest_hash
 
 log = logging.getLogger(__name__)
 
@@ -58,9 +58,11 @@ def checker_version() -> str:
 
     Two validators whose checker code, Python minor version, dependency
     versions or pins differ in any way get different strings, so their
-    verdicts cannot be mistaken for each other's.
+    verdicts cannot be mistaken for each other's. Raises ``ToolchainError`` on
+    a host with no pinned toolchain, including x86-64 under emulation.
     """
-    return f"kober-checker/{__version__}+{python_tag()}+{TOOLCHAIN_ID}+{manifest_hash()[:12]}+{code_hash()[:12]}"
+    toolchain_id = host_toolchain().toolchain_id
+    return f"kober-checker/{__version__}+{python_tag()}+{toolchain_id}+{manifest_hash()[:12]}+{code_hash()[:12]}"
 
 
 def instruction_tokens(image: FunctionImage) -> list[str]:

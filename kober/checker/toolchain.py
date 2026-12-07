@@ -83,9 +83,28 @@ HOST_TOOLCHAINS = {
 }
 
 
-def _host_arch() -> str:
-    machine = platform.machine().lower()
-    return {"x86_64": "amd64", "aarch64": "arm64"}.get(machine, machine)
+# An x86-64 process whose /proc/cpuinfo has no x86 "flags" line runs under a
+# translator (Rosetta, qemu-user) on another CPU, or not on Linux. The bits it
+# produces are the Season's, but its CPU-time limits fall elsewhere, so it is
+# not a Season host and does not get the Season toolchain_id.
+EMULATED_AMD64 = "amd64-emulated"
+
+
+def _cpuinfo() -> str:
+    try:
+        return Path("/proc/cpuinfo").read_text()
+    except OSError:
+        return ""
+
+
+def _host_arch(machine: str | None = None, cpuinfo: str | None = None) -> str:
+    machine = (machine or platform.machine()).lower()
+    arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(machine, machine)
+    if arch == "amd64":
+        text = _cpuinfo() if cpuinfo is None else cpuinfo
+        if not any(line.split(":", 1)[0].strip() == "flags" for line in text.splitlines()):
+            return EMULATED_AMD64
+    return arch
 
 
 HOST_ARCH = _host_arch()
@@ -95,6 +114,12 @@ PINNED_BINARIES = _HOST.binaries if _HOST else {}
 
 
 def host_toolchain() -> HostToolchain:
+    if HOST_ARCH == EMULATED_AMD64:
+        raise ToolchainError(
+            "this x86-64 process finds no x86 CPU flags in /proc/cpuinfo: it runs under emulation "
+            "(Rosetta or qemu) or not on Linux, which is not a Season host. Run natively: on Apple "
+            "Silicon use the arm64 dev container (scripts/dev/linux.sh)."
+        )
     if _HOST is None:
         raise ToolchainError(
             f"no pinned toolchain for host architecture {HOST_ARCH!r} (supported: {', '.join(HOST_TOOLCHAINS)})"

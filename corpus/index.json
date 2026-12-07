@@ -23414,7 +23414,7 @@
    "function": "x16",
    "unit": "units/monocypher/monocypher__x16.c",
    "unit_sha256": "012e9419382edc28a0f63e7c711ca79eac27e4583fcf6c3c1ad790c49dc3c10c",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c"
@@ -23433,7 +23433,7 @@
    "function": "x32",
    "unit": "units/monocypher/monocypher__x32.c",
    "unit_sha256": "8acbf6071fff134e111741da1de6a3700a8b24f76d8fa5281055aa3d8c4ee5f4",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c"
@@ -23452,7 +23452,7 @@
    "function": "x64",
    "unit": "units/monocypher/monocypher__x64.c",
    "unit_sha256": "23404bd11d25345074919b9858978828ee727f9af5843a077e36835f67c15d57",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c"
@@ -23471,7 +23471,7 @@
    "function": "crypto_verify16",
    "unit": "units/monocypher/monocypher__crypto_verify16.c",
    "unit_sha256": "f1753cae0d263799d7bdb8f1470825753193ac52dad00c9c9eefe38bbcc35b57",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c"
@@ -23490,7 +23490,7 @@
    "function": "crypto_verify32",
    "unit": "units/monocypher/monocypher__crypto_verify32.c",
    "unit_sha256": "c824b8caecf5d2dbbac1b83b156cfb01f0692f53c424ed06e821e4d59d39c658",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c"
@@ -23509,7 +23509,7 @@
    "function": "crypto_verify64",
    "unit": "units/monocypher/monocypher__crypto_verify64.c",
    "unit_sha256": "48db5eaea2c4e327a7a8e98e7710b14665593fb3aae69cfe3ec2d9f6cee16572",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c"
@@ -23528,7 +23528,7 @@
    "function": "crypto_wipe",
    "unit": "units/monocypher/monocypher__crypto_wipe.c",
    "unit_sha256": "2b4885a39a5bda4abffad0c05ab5d7585de8f74e9ee51398a01ab1807197d3d0",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c"
@@ -23547,7 +23547,7 @@
    "function": "chacha20_rounds",
    "unit": "units/monocypher/monocypher__chacha20_rounds.c",
    "unit_sha256": "36aff562ab76c2ef59c10fb89f6f5193d31971263d6944da1a7e0032cba30537",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c"
@@ -23566,7 +23566,7 @@
    "function": "crypto_chacha20_h",
    "unit": "units/monocypher/monocypher__crypto_chacha20_h.c",
    "unit_sha256": "80c1904288da8a9a12edd6c677b245473026a6ec306508a1b797941603d6b691",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -23586,7 +23586,7 @@
    "function": "crypto_chacha20_djb",
    "unit": "units/monocypher/monocypher__crypto_chacha20_djb.c",
    "unit_sha256": "bb7deaf0233461d15c35c3c580199b78f17c723f5bd747f2b1d24839dbc5090e",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -23606,7 +23606,7 @@
    "function": "crypto_chacha20_x",
    "unit": "units/monocypher/monocypher__crypto_chacha20_x.c",
    "unit_sha256": "044d6de38d984c061523bb793d89701b4eb965cbbc843e23e5169dd8684068a4",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -23626,7 +23626,7 @@
    "function": "poly_blocks",
    "unit": "units/monocypher/monocypher__poly_blocks.c",
    "unit_sha256": "e984b9e16b7dceba04f1c153cfd5729670489d5f15e16176190b848af91ec378",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -23646,7 +23646,7 @@
    "function": "crypto_poly1305_init",
    "unit": "units/monocypher/monocypher__crypto_poly1305_init.c",
    "unit_sha256": "6a9029bfd0db41aed46d193fc865c5b302bd1bbe7c0a01a3c974514d5dc649ac",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -23666,7 +23666,7 @@
    "function": "crypto_poly1305_update",
    "unit": "units/monocypher/monocypher__crypto_poly1305_update.c",
    "unit_sha256": "7efef2d4dbc2df6a8489bb2d483780e42e5c98366e959946501e24790afeae7b",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -23686,7 +23686,7 @@
    "function": "crypto_poly1305_final",
    "unit": "units/monocypher/monocypher__crypto_poly1305_final.c",
    "unit_sha256": "0ea4108dfe960929dc2d7c989da9817606dc3f5b724a0caa936b81c7535a5298",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -23706,7 +23706,7 @@
    "function": "crypto_poly1305",
    "unit": "units/monocypher/monocypher__crypto_poly1305.c",
    "unit_sha256": "2a90fead446b4347594029c5fe766a400d031f00d31d58f17fe972f544a67695",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -23726,7 +23726,7 @@
    "function": "blake2b_compress",
    "unit": "units/monocypher/monocypher__blake2b_compress.c",
    "unit_sha256": "fe8dda5411afe5f0902f9b7252436f55accc056cf71cb340e3d7ee857b97780a",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -23746,7 +23746,7 @@
    "function": "crypto_blake2b_keyed_init",
    "unit": "units/monocypher/monocypher__crypto_blake2b_keyed_init.c",
    "unit_sha256": "2dde957d0c2708078a69b9cdee5524e372330459bf97c7158f43da8beafc9284",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -23766,7 +23766,7 @@
    "function": "crypto_blake2b_update",
    "unit": "units/monocypher/monocypher__crypto_blake2b_update.c",
    "unit_sha256": "b7725d5beaf7d4716f2b49f0871fe89a7b224e89e50c29d5341c7e9761ea41fe",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -23786,7 +23786,7 @@
    "function": "crypto_blake2b_final",
    "unit": "units/monocypher/monocypher__crypto_blake2b_final.c",
    "unit_sha256": "b2ec674bc032ffc75f2d4b005547f5a30116c22da363898aed9b904078a4af53",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -23806,7 +23806,7 @@
    "function": "crypto_blake2b_keyed",
    "unit": "units/monocypher/monocypher__crypto_blake2b_keyed.c",
    "unit_sha256": "a03614fe8d96a9bde6193232d6b0e85a94161ce0378277ddbcdc540049514544",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -23826,7 +23826,7 @@
    "function": "blake_update_32",
    "unit": "units/monocypher/monocypher__blake_update_32.c",
    "unit_sha256": "0cd673a8064d22a9e47a731b344ed838eb5d26829362074e502e7bc99a45ead6",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -23846,7 +23846,7 @@
    "function": "blake_update_32_buf",
    "unit": "units/monocypher/monocypher__blake_update_32_buf.c",
    "unit_sha256": "61d4953f10be4dd3c7a8a368de84167ccab5ec5423807d1291e0d96b9345db65",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -23866,7 +23866,7 @@
    "function": "extended_hash",
    "unit": "units/monocypher/monocypher__extended_hash.c",
    "unit_sha256": "afd8b1c516b004d02616cf8b4df8c06a3f86a4f47173f9b99297ad4305af4d21",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -23886,7 +23886,7 @@
    "function": "g_rounds",
    "unit": "units/monocypher/monocypher__g_rounds.c",
    "unit_sha256": "abd76c4974fe28f6c1ebd556eb90b40b08f2c2c6d0e6e60f74c2fe99f9d9c1f4",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c"
@@ -23905,7 +23905,7 @@
    "function": "crypto_argon2",
    "unit": "units/monocypher/monocypher__crypto_argon2.c",
    "unit_sha256": "cd382d2e60e0d8e0310add187326af3c7a87646be5d2467c7309a24efbcb6b66",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -23925,7 +23925,7 @@
    "function": "fe_cswap",
    "unit": "units/monocypher/monocypher__fe_cswap.c",
    "unit_sha256": "36801a41dfc39e3928117dbd80c62c9bed166af4b6c2fd585a42651cd8e9d2f2",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c"
@@ -23944,7 +23944,7 @@
    "function": "fe_ccopy",
    "unit": "units/monocypher/monocypher__fe_ccopy.c",
    "unit_sha256": "14cb5a07d5af64b0759b52966a3b6bba107d5b71b03a9c68ca0e1408f340d351",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c"
@@ -23963,7 +23963,7 @@
    "function": "fe_frombytes_mask",
    "unit": "units/monocypher/monocypher__fe_frombytes_mask.c",
    "unit_sha256": "86a3809b39e45b791cb3d65b89e6444244596b44287ed1c043b2fcd179c40d84",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c"
@@ -23982,7 +23982,7 @@
    "function": "fe_frombytes",
    "unit": "units/monocypher/monocypher__fe_frombytes.c",
    "unit_sha256": "4de69a9d93e93532c25570790f751dc6200b3e88bb250fc8a4a610133c907045",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c"
@@ -24001,7 +24001,7 @@
    "function": "fe_tobytes",
    "unit": "units/monocypher/monocypher__fe_tobytes.c",
    "unit_sha256": "8cd1b718478e06351c09efa16b9cf688f8cac6abad6ba3ff7ee551b5f07037e3",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -24021,7 +24021,7 @@
    "function": "fe_mul_small",
    "unit": "units/monocypher/monocypher__fe_mul_small.c",
    "unit_sha256": "2541369c2d11cae65a8ec965f885bed5dd715b44da6517f79e9f7e80afe66466",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c"
@@ -24040,7 +24040,7 @@
    "function": "fe_mul",
    "unit": "units/monocypher/monocypher__fe_mul.c",
    "unit_sha256": "0ad9ea44484285649af42d01fa43248054b4a35d415af63422fcff77f6ef0602",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c"
@@ -24059,7 +24059,7 @@
    "function": "fe_sq",
    "unit": "units/monocypher/monocypher__fe_sq.c",
    "unit_sha256": "e2dc600103a26430f0c1527b82f215be03c909b6ef09a41da212202d2283b526",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c"
@@ -24078,7 +24078,7 @@
    "function": "fe_isodd",
    "unit": "units/monocypher/monocypher__fe_isodd.c",
    "unit_sha256": "0849fad4816bddeb3b0f50377374719950e98776511980811819088dc26ab420",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -24098,7 +24098,7 @@
    "function": "fe_isequal",
    "unit": "units/monocypher/monocypher__fe_isequal.c",
    "unit_sha256": "f57659caa33a66a25be705aaf421940eb94c711b44f825424c558afa5fe51283",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -24118,7 +24118,7 @@
    "function": "invsqrt",
    "unit": "units/monocypher/monocypher__invsqrt.c",
    "unit_sha256": "07e334e99ddce778cbe9963bb0d8c8b4f962c86263a60a1bb9118efcdd38485e",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -24138,7 +24138,7 @@
    "function": "fe_invert",
    "unit": "units/monocypher/monocypher__fe_invert.c",
    "unit_sha256": "8f81957cdc170b1a579c7e4632ab3155e9af5f70ca23b14d76f9e3e7667208c8",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -24158,7 +24158,7 @@
    "function": "crypto_eddsa_trim_scalar",
    "unit": "units/monocypher/monocypher__crypto_eddsa_trim_scalar.c",
    "unit_sha256": "23b0c25e84f840b4d7e43aed70d229dd02a41feab97a0309ab485091b4668bef",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c"
@@ -24177,7 +24177,7 @@
    "function": "scalar_bit",
    "unit": "units/monocypher/monocypher__scalar_bit.c",
    "unit_sha256": "11c7b3322dd930be878c1c91ff028baa52adec1be11b58283498c683e21a03e8",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c"
@@ -24196,7 +24196,7 @@
    "function": "scalarmult",
    "unit": "units/monocypher/monocypher__scalarmult.c",
    "unit_sha256": "203b8690e66d24a012faf2342fab525d131437aa120cb275768bf6dfcd567c08",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -24216,7 +24216,7 @@
    "function": "crypto_x25519",
    "unit": "units/monocypher/monocypher__crypto_x25519.c",
    "unit_sha256": "4abddc724d218f928b29c4f8fb0ab57f7c5c5d8ef04c427f57720850693386e2",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -24236,7 +24236,7 @@
    "function": "multiply",
    "unit": "units/monocypher/monocypher__multiply.c",
    "unit_sha256": "6d46abec964e51d8a9b759cb5a7ecc1d1c911b18e8dcee5e94c150966c8081ec",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c"
@@ -24255,7 +24255,7 @@
    "function": "is_above_l",
    "unit": "units/monocypher/monocypher__is_above_l.c",
    "unit_sha256": "00bd1fc3b07bb0baefece04062fd9d9c1f18320f798de91adc21434b8a7aab4e",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c"
@@ -24274,7 +24274,7 @@
    "function": "remove_l",
    "unit": "units/monocypher/monocypher__remove_l.c",
    "unit_sha256": "bea93bcea9abc63a7d0eb61b8b5c78ee4cfbd9d10b37860a677fc005dd4da8de",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c"
@@ -24293,7 +24293,7 @@
    "function": "mod_l",
    "unit": "units/monocypher/monocypher__mod_l.c",
    "unit_sha256": "f53c75920f7611e4b97a059ddf5dc44879a0ac5abde3bc855d6a96c3d97d7e96",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -24313,7 +24313,7 @@
    "function": "crypto_eddsa_reduce",
    "unit": "units/monocypher/monocypher__crypto_eddsa_reduce.c",
    "unit_sha256": "07cbec70cc9f366ee43afb0650b59b31746a385987c630692b97f8a3ccb53c4c",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -24333,7 +24333,7 @@
    "function": "crypto_eddsa_mul_add",
    "unit": "units/monocypher/monocypher__crypto_eddsa_mul_add.c",
    "unit_sha256": "ecc1c707738deb0c900af7f102ba63461b98821cce462e31e83de22d2c3c938a",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -24353,7 +24353,7 @@
    "function": "ge_zero",
    "unit": "units/monocypher/monocypher__ge_zero.c",
    "unit_sha256": "081cce6ae9d237cbd8d309fe142d5fa9454da8338e4fa2f6abaa465f48d22ae5",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c"
@@ -24372,7 +24372,7 @@
    "function": "ge_tobytes",
    "unit": "units/monocypher/monocypher__ge_tobytes.c",
    "unit_sha256": "ea746a522ab677427b942b37dfbb372f14f9cd0fe78eae21012f5c095e13ee2c",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -24392,7 +24392,7 @@
    "function": "ge_frombytes_neg_vartime",
    "unit": "units/monocypher/monocypher__ge_frombytes_neg_vartime.c",
    "unit_sha256": "c8c8206add56fb179f09d78e45528d6d648a2c212a89bfaff8f7a57092bd0676",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -24412,7 +24412,7 @@
    "function": "ge_cache",
    "unit": "units/monocypher/monocypher__ge_cache.c",
    "unit_sha256": "fbcd79af773287113523bc0be9b6ffa69d0762fc94a0827c317289cd15ba5fc0",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c"
@@ -24431,7 +24431,7 @@
    "function": "ge_add",
    "unit": "units/monocypher/monocypher__ge_add.c",
    "unit_sha256": "b60b8cde775b07e747693d7dbbec98935e465d6b16c1707e9f749c04849a36ee",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c"
@@ -24450,7 +24450,7 @@
    "function": "ge_sub",
    "unit": "units/monocypher/monocypher__ge_sub.c",
    "unit_sha256": "b6a436353a28e0f90fab177d1fe266713e7629bb838a621631cec56d397125fa",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c"
@@ -24469,7 +24469,7 @@
    "function": "ge_madd",
    "unit": "units/monocypher/monocypher__ge_madd.c",
    "unit_sha256": "f93f17e6f6967934fca014f54dca889cb7d27e82f7c29146dd588f75fe8de8da",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c"
@@ -24488,7 +24488,7 @@
    "function": "ge_msub",
    "unit": "units/monocypher/monocypher__ge_msub.c",
    "unit_sha256": "30ce643fb703b9ab981686efb5fb45a6e71402e0d970181d446571ec2a3c325a",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c"
@@ -24507,7 +24507,7 @@
    "function": "ge_double",
    "unit": "units/monocypher/monocypher__ge_double.c",
    "unit_sha256": "f9deafa9156aeee109e37065e4f03a7916f177852598f281139a440acaecb725",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c"
@@ -24526,7 +24526,7 @@
    "function": "slide_init",
    "unit": "units/monocypher/monocypher__slide_init.c",
    "unit_sha256": "fa447094bb487d734e6303d40a6442d6d041a69f097a48fb2b6023b42e705fd2",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c"
@@ -24545,7 +24545,7 @@
    "function": "slide_step",
    "unit": "units/monocypher/monocypher__slide_step.c",
    "unit_sha256": "9c5e19ece32fe686421dec56a5b581d2394538ddc5b78bc2b8740cfeadf3a24c",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c"
@@ -24564,7 +24564,7 @@
    "function": "crypto_eddsa_check_equation",
    "unit": "units/monocypher/monocypher__crypto_eddsa_check_equation.c",
    "unit_sha256": "18d17c593e0f8621bc62b4125f6ff027f78c7c3f0250dd76620a1bf3c1fdd118",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -24584,7 +24584,7 @@
    "function": "lookup_add",
    "unit": "units/monocypher/monocypher__lookup_add.c",
    "unit_sha256": "1e956dcb5f5d58aa22cb2e9c547be1c033e0d252d27524e9342e667c8f0eb449",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c"
@@ -24603,7 +24603,7 @@
    "function": "ge_scalarmult_base",
    "unit": "units/monocypher/monocypher__ge_scalarmult_base.c",
    "unit_sha256": "319d3d010fc4c30ec87e5c68348d4d298706a8edee0c54eca9271e72b5daf430",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -24623,7 +24623,7 @@
    "function": "crypto_eddsa_scalarbase",
    "unit": "units/monocypher/monocypher__crypto_eddsa_scalarbase.c",
    "unit_sha256": "72d1629dfa5dda495466a6ca52ccb80f19e28843b9b705617543f4767487923c",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -24643,7 +24643,7 @@
    "function": "crypto_eddsa_key_pair",
    "unit": "units/monocypher/monocypher__crypto_eddsa_key_pair.c",
    "unit_sha256": "817fe82eda611504896fdf5493d27e08bd54e2b279e079b3d700a008889e07b0",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -24663,7 +24663,7 @@
    "function": "hash_reduce",
    "unit": "units/monocypher/monocypher__hash_reduce.c",
    "unit_sha256": "5ad44b5cdb8f5441aa3aea2e484066d74069659ffdd64935f3d2cceac50e74b6",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -24683,7 +24683,7 @@
    "function": "crypto_eddsa_sign",
    "unit": "units/monocypher/monocypher__crypto_eddsa_sign.c",
    "unit_sha256": "cd61935a45f00a3775e3cdaa1e6e02996e54b9920186f7bdd7e55b8b5c75060c",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -24703,7 +24703,7 @@
    "function": "crypto_eddsa_check",
    "unit": "units/monocypher/monocypher__crypto_eddsa_check.c",
    "unit_sha256": "801579f571b6707d015f9b89c8d2d86b1b7a871c274ee9a92cb41786a91b4622",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -24723,7 +24723,7 @@
    "function": "crypto_eddsa_to_x25519",
    "unit": "units/monocypher/monocypher__crypto_eddsa_to_x25519.c",
    "unit_sha256": "af7a29d1f7ff170a953fc106bb0038e03467833c2e89ea940d0fa6a6d8a4cef2",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -24743,7 +24743,7 @@
    "function": "crypto_x25519_to_eddsa",
    "unit": "units/monocypher/monocypher__crypto_x25519_to_eddsa.c",
    "unit_sha256": "10a56d519ee878a3997814ffc5cb9eada9705f9a26e38427cb0f7b1272278ba3",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -24763,7 +24763,7 @@
    "function": "add_xl",
    "unit": "units/monocypher/monocypher__add_xl.c",
    "unit_sha256": "7a26265a6c370ecc863e90ca03c8e75205b26bf65f1942535c198429d9755ec4",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c"
@@ -24782,7 +24782,7 @@
    "function": "crypto_x25519_dirty_small",
    "unit": "units/monocypher/monocypher__crypto_x25519_dirty_small.c",
    "unit_sha256": "69cf6c5ea673f51b422dff4545a1602bdc101be523ff3b5c2f319278c75bc34b",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -24802,7 +24802,7 @@
    "function": "select_lop",
    "unit": "units/monocypher/monocypher__select_lop.c",
    "unit_sha256": "aa85f7da8948600005c66c62ba61fb36f82dde90014461088a39dbd023b091a3",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -24822,7 +24822,7 @@
    "function": "crypto_x25519_dirty_fast",
    "unit": "units/monocypher/monocypher__crypto_x25519_dirty_fast.c",
    "unit_sha256": "1032b9fa1fa2ca49df7dcee4ad34142fc5702adb49fdb0e558a3b2675301243c",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -24842,7 +24842,7 @@
    "function": "crypto_elligator_map",
    "unit": "units/monocypher/monocypher__crypto_elligator_map.c",
    "unit_sha256": "5b5381c6bf3b1f4bdb1f0fbbbb1f3bdda058a199480db642c74f205679a9f9d9",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -24862,7 +24862,7 @@
    "function": "crypto_elligator_rev",
    "unit": "units/monocypher/monocypher__crypto_elligator_rev.c",
    "unit_sha256": "65ece1de4058ade8d12cb9df91dce568936efa27a7a10d8348511d2b43a3ffc5",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -24882,7 +24882,7 @@
    "function": "crypto_elligator_key_pair",
    "unit": "units/monocypher/monocypher__crypto_elligator_key_pair.c",
    "unit_sha256": "ba3a34e78035d5ff59866cd2fd165a66b47cf401b694de67fd45dc4891955478",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -24902,7 +24902,7 @@
    "function": "redc",
    "unit": "units/monocypher/monocypher__redc.c",
    "unit_sha256": "ff3d0892a9e1fd4abd6e76a4c9cbb2a151aaeb409abf0aca96737e7f3fc7b90f",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -24922,7 +24922,7 @@
    "function": "crypto_x25519_inverse",
    "unit": "units/monocypher/monocypher__crypto_x25519_inverse.c",
    "unit_sha256": "0184749dd26a28204db0a879dffb2a9c4d3b508b9f5f8d40ce15e57555dba692",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -24942,7 +24942,7 @@
    "function": "lock_auth",
    "unit": "units/monocypher/monocypher__lock_auth.c",
    "unit_sha256": "bf9ffea2e6d52be6533c7bc0f75b9eb4ca51bd46d1c428857c179397767d0d50",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -24962,7 +24962,7 @@
    "function": "crypto_aead_init_x",
    "unit": "units/monocypher/monocypher__crypto_aead_init_x.c",
    "unit_sha256": "1eee6436e5a166dab78587b369b100d0f336fc147360b82106d7aa03a746b3ec",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -24982,7 +24982,7 @@
    "function": "crypto_aead_init_djb",
    "unit": "units/monocypher/monocypher__crypto_aead_init_djb.c",
    "unit_sha256": "aa591ebd827bc8d6d58fe97e984ddea509147307b5f5dd8a213e80d413f787c3",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -25002,7 +25002,7 @@
    "function": "crypto_aead_init_ietf",
    "unit": "units/monocypher/monocypher__crypto_aead_init_ietf.c",
    "unit_sha256": "56911a5cda1c5a3f6a860761f3695ea345756c491f871dfed16cfac4d52953da",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -25022,7 +25022,7 @@
    "function": "crypto_aead_write",
    "unit": "units/monocypher/monocypher__crypto_aead_write.c",
    "unit_sha256": "2b4378f09286e034910f803a6dba15d7e5071537fd775d8618de5fc05186114e",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -25042,7 +25042,7 @@
    "function": "crypto_aead_read",
    "unit": "units/monocypher/monocypher__crypto_aead_read.c",
    "unit_sha256": "b3b5be55977c8016e03a7fa6f533652488d6b1012de207de4d5e220111f4720d",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -25062,7 +25062,7 @@
    "function": "crypto_aead_lock",
    "unit": "units/monocypher/monocypher__crypto_aead_lock.c",
    "unit_sha256": "4c7c5ac62b58bd45b6677e09e8ed2c6bb5f8659d0ad279595fc4184b0aff5b56",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -25082,7 +25082,7 @@
    "function": "crypto_aead_unlock",
    "unit": "units/monocypher/monocypher__crypto_aead_unlock.c",
    "unit_sha256": "038ea209ccf99837a15fe834b19dc17e9b892cd68848c7089d116d1b548a17a4",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.c",
@@ -25102,7 +25102,7 @@
    "function": "sha512_compress",
    "unit": "units/monocypher/optional_monocypher_ed25519__sha512_compress.c",
    "unit_sha256": "1ba2447b18a25014254d90645940ce808899af751754848278321a9ef18dccf9",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/optional/monocypher-ed25519.c",
@@ -25122,7 +25122,7 @@
    "function": "crypto_sha512_init",
    "unit": "units/monocypher/optional_monocypher_ed25519__crypto_sha512_init.c",
    "unit_sha256": "fcc2b3cb4e59a2f816043475d09e875c3b72f7a4a64b38e200398cafd585b4c6",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/optional/monocypher-ed25519.c",
@@ -25142,7 +25142,7 @@
    "function": "crypto_sha512_update",
    "unit": "units/monocypher/optional_monocypher_ed25519__crypto_sha512_update.c",
    "unit_sha256": "3ab637c88b303f12b2e8adc33120604b29a864add66733db4ab562d9dc24f837",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/optional/monocypher-ed25519.c",
@@ -25162,7 +25162,7 @@
    "function": "crypto_sha512_final",
    "unit": "units/monocypher/optional_monocypher_ed25519__crypto_sha512_final.c",
    "unit_sha256": "c01974d4fd529b1855f1e6f2aba82582940ea19c0df3de8f264cc5bed6fa4193",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.h",
@@ -25183,7 +25183,7 @@
    "function": "crypto_sha512",
    "unit": "units/monocypher/optional_monocypher_ed25519__crypto_sha512.c",
    "unit_sha256": "8630921dc13d65731d7bc46d377b92a298ae4269ae77940e8b5d74391b7d8125",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/optional/monocypher-ed25519.c",
@@ -25203,7 +25203,7 @@
    "function": "crypto_sha512_hmac_init",
    "unit": "units/monocypher/optional_monocypher_ed25519__crypto_sha512_hmac_init.c",
    "unit_sha256": "729a8a8798ae0085482ec9f2687d8c5477a13f9f23ba291ebce0a568518a621d",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/optional/monocypher-ed25519.c",
@@ -25223,7 +25223,7 @@
    "function": "crypto_sha512_hmac_final",
    "unit": "units/monocypher/optional_monocypher_ed25519__crypto_sha512_hmac_final.c",
    "unit_sha256": "a8e28ab2f18c24c11cffdc93514688469e6e46df4de04886778f35179befe472",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.h",
@@ -25244,7 +25244,7 @@
    "function": "crypto_sha512_hmac",
    "unit": "units/monocypher/optional_monocypher_ed25519__crypto_sha512_hmac.c",
    "unit_sha256": "7764099c83710890bda4e48c65b034138ae188a488061e1bad21d6d75cb65b1f",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/optional/monocypher-ed25519.c",
@@ -25264,7 +25264,7 @@
    "function": "crypto_sha512_hkdf_expand",
    "unit": "units/monocypher/optional_monocypher_ed25519__crypto_sha512_hkdf_expand.c",
    "unit_sha256": "598b973fa5886e5859b4a24501676c56fdf035fbba542f502ff304590f93463a",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/optional/monocypher-ed25519.c",
@@ -25284,7 +25284,7 @@
    "function": "crypto_sha512_hkdf",
    "unit": "units/monocypher/optional_monocypher_ed25519__crypto_sha512_hkdf.c",
    "unit_sha256": "8b1b335bc603dbe222743ed789a53ae0382d4fedd1021a300a2b6e53dc52dd38",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/optional/monocypher-ed25519.c",
@@ -25304,7 +25304,7 @@
    "function": "crypto_ed25519_key_pair",
    "unit": "units/monocypher/optional_monocypher_ed25519__crypto_ed25519_key_pair.c",
    "unit_sha256": "5b9d1bc4d203b9855535218de534d948341ad875f4046202f236a53b8e387b25",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.h",
@@ -25325,7 +25325,7 @@
    "function": "hash_reduce",
    "unit": "units/monocypher/optional_monocypher_ed25519__hash_reduce.c",
    "unit_sha256": "7bc04991090dce5385f33b614c3d1e9c9b62a3089281e7e6021833dd95099cf2",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.h",
@@ -25346,7 +25346,7 @@
    "function": "ed25519_dom_sign",
    "unit": "units/monocypher/optional_monocypher_ed25519__ed25519_dom_sign.c",
    "unit_sha256": "87b3b828b21a19b3e59cf791122c279e6457a0242e105295a0f6ab1ccfdeafac",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.h",
@@ -25367,7 +25367,7 @@
    "function": "crypto_ed25519_sign",
    "unit": "units/monocypher/optional_monocypher_ed25519__crypto_ed25519_sign.c",
    "unit_sha256": "86bed3c37a7b201c3f0868278de4d88452887fd2c238f012944f1e6fcc52bc86",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.h",
@@ -25388,7 +25388,7 @@
    "function": "crypto_ed25519_check",
    "unit": "units/monocypher/optional_monocypher_ed25519__crypto_ed25519_check.c",
    "unit_sha256": "dd8bad586de0953d4d5c74ace741cd6e9eb840c4c14ed7656125c5e9a46553ae",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.h",
@@ -25409,7 +25409,7 @@
    "function": "crypto_ed25519_ph_sign",
    "unit": "units/monocypher/optional_monocypher_ed25519__crypto_ed25519_ph_sign.c",
    "unit_sha256": "81d019818fcec7393e2e349aef8fca647c32f27a1eaa17354c45d000b4ef4bf4",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.h",
@@ -25430,7 +25430,7 @@
    "function": "crypto_ed25519_ph_check",
    "unit": "units/monocypher/optional_monocypher_ed25519__crypto_ed25519_ph_check.c",
    "unit_sha256": "e8a5f7c4a54cf31dbfe5d246ab92e0d199b4233e11ec2cdcc9eb210d4d33a760",
-   "spdx": "BSD-2-Clause OR CC0-1.0 AND MIT",
+   "spdx": "(BSD-2-Clause OR CC0-1.0) AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
     "src/monocypher.h",

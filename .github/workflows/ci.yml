@@ -4,9 +4,23 @@ on:
   pull_request:
   push:
     branches: [main, "lead/**"]
+  workflow_dispatch:
+    inputs:
+      parity:
+        description: Write the toolchain parity table on native x86-64 (toolchain/parity.py)
+        type: boolean
+        default: false
+      limitprobe:
+        description: Measure the two preprocessor bombs at 1, 2 and 4 workers on native x86-64 (toolchain/limitprobe.py)
+        type: boolean
+        default: false
+      corpus_ref:
+        description: Git ref holding corpus/units
+        type: string
+        default: origin/lead/taskgen
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 permissions:
@@ -15,6 +29,7 @@ permissions:
 
 jobs:
   changes:
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-24.04
     outputs:
       web: ${{ steps.filter.outputs.web }}
@@ -90,3 +105,35 @@ jobs:
         run: |
           if [ ! -f subnet/pyproject.toml ]; then echo "no subnet package on this ref"; exit 0; fi
           scripts/dev/linux.sh 'cd subnet && uv sync --frozen && cd .. && uv run --project subnet pytest -q tests/subnet'
+
+  parity:
+    if: github.event_name == 'workflow_dispatch' && inputs.parity
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Allow unprivileged user namespaces (bubblewrap sandbox)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Parity table in the pinned Linux image
+        env:
+          CORPUS_REF: ${{ inputs.corpus_ref }}
+        run: |
+          [[ $CORPUS_REF =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "bad ref: $CORPUS_REF"; exit 1; }
+          scripts/dev/linux.sh "ulimit -a; cat /sys/fs/cgroup/pids.max; df -h /dev/shm; uv sync --frozen && ./toolchain/fetch.sh && uv run python toolchain/parity.py table --out parity-amd64.tsv --jobs 4 --corpus-ref $CORPUS_REF"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: parity-amd64
+          path: parity-amd64.tsv
+
+  limitprobe:
+    if: github.event_name == 'workflow_dispatch' && inputs.limitprobe
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Allow unprivileged user namespaces (bubblewrap sandbox)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Limit probe in the pinned Linux image
+        run: |
+          nproc; free -m; swapon --show || true
+          scripts/dev/linux.sh 'uv sync --frozen && ./toolchain/fetch.sh && uv run python toolchain/limitprobe.py'

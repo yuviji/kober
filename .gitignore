@@ -32,3 +32,9 @@ secrets/
 *.idreq.json
 *.identity.json
 *-secrets/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/

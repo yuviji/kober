@@ -8,8 +8,7 @@ earning weight is the dev oracle (see localnet.md).
 
 ## After the upkeep fixes: public-axon filter, miner replay guard (Dec 7)
 
-The `localnet` workflow, run 47791206631
-(https://github.com/yuviji/kober/actions/runs/47791206631) on a native x86-64
+Run 47791206631 of the `localnet` workflow, on a native x86-64
 runner at head 092b756: fresh genesis, bootstrap, the validator started with
 `--allow-private-axons` (the runner's miners sit on a private address) and four
 dev miners, 19 rounds. Green. From its artifact (`summary.json`, `replay.txt`).

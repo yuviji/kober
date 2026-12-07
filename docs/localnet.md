@@ -70,6 +70,15 @@ uploads the logs, verdicts, weights and `scripts/localnet/evidence.py`'s
 capture: on-chain weights against the last logged set, the metagraph's
 incentive, a verdict replay and the relay probe.
 
+A validator sends only to miners whose published address is a public IP
+literal (private, loopback, link-local, site-local, CGNAT and reserved ranges
+and hostnames are skipped, and a skipped miner scores B = 0). The localnet
+miners sit on loopback, so `run-neurons.sh` starts the validator with
+`--allow-private-axons` (or `KOBER_ALLOW_PRIVATE_AXONS=1`). The validator
+refuses that flag unless the endpoint is loopback and the chain behind it is a
+dev chain (not testnet or finney genesis, sudo `//Alice`). A miner behind home
+NAT on a non-localnet validator is skipped, with a warning in the validator log.
+
 Tests (on a Mac, in the container):
 
 ```bash

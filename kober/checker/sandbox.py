@@ -4,11 +4,6 @@ The sandbox sees only the pinned toolchain (read-only, as /usr), the pinned
 headers (read-only, at /kober/include) and a fresh work dir. No network, no
 host /etc, /home or /proc, an empty environment, and every capability dropped.
 Miner code is only ever compiled here, never executed.
-
-``KOBER_SANDBOX=none`` skips bubblewrap and runs the compiler straight from
-the toolchain root. Use it only inside a container that already gives the same
-isolation (``--network none --read-only``), for example the Containerfile in
-``toolchain/``.
 """
 
 from __future__ import annotations
@@ -67,7 +62,7 @@ def _apply_limits(limits: Limits):
 def _bwrap_argv(root: Path, work: Path) -> list[str]:
     bwrap = shutil.which("bwrap")
     if not bwrap:
-        raise ToolchainError("bubblewrap (bwrap) is required; or set KOBER_SANDBOX=none inside a container")
+        raise ToolchainError("bubblewrap (bwrap) is required to compile submissions")
     return [
         bwrap,
         "--unshare-all",
@@ -97,25 +92,13 @@ def run_gcc(
 ) -> RunResult:
     """Run the pinned GCC driver with ``args`` in a fresh work dir holding ``files``."""
     root = root_dir()
-    mode = os.environ.get("KOBER_SANDBOX", "bwrap")
     with tempfile.TemporaryDirectory(prefix="kober-", dir=_work_parent()) as tmp:
         work = Path(tmp)
         for name, text in files.items():
             (work / name).write_text(text)
-        if mode == "none":
-            include = str(headers_dir())
-            args = [include if a == SANDBOX_INCLUDE else a for a in args]
-            argv = [str(root / GCC_DRIVER), *args]
-            env = {"PATH": str(root / "usr/bin"), "LC_ALL": "C"}
-            cwd = str(work)
-        else:
-            argv = [*_bwrap_argv(root, work), "/" + GCC_DRIVER, *args]
-            env = {}
-            cwd = None
         proc = subprocess.Popen(
-            argv,
-            cwd=cwd,
-            env=env,
+            [*_bwrap_argv(root, work), "/" + GCC_DRIVER, *args],
+            env={},
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE,

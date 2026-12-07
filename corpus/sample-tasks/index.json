@@ -1,0 +1,341 @@
+{
+ "seed": "kober-public-demo-seed-v1",
+ "note": "public demo seed; every task here has its secret source alongside on purpose",
+ "hotkeys": [
+  "demo-hotkey-0",
+  "demo-hotkey-1",
+  "demo-hotkey-2",
+  "demo-hotkey-3"
+ ],
+ "tempo": 0,
+ "tasks": [
+  {
+   "task_id": "aa4ef407570eaac4b220b244",
+   "tier": "O0",
+   "n_insns": 832,
+   "symbol": "fn_b85187bafc",
+   "host": "zlib/deflate/deflateInit2_",
+   "donors": [
+    "musl/regex_regcomp/tre_set_empty"
+   ]
+  },
+  {
+   "task_id": "193d7569fe11bfacb44a12e2",
+   "tier": "O2",
+   "n_insns": 213,
+   "symbol": "fn_68fa26a8ae",
+   "host": "musl/string_strstr/fourbyte_strstr",
+   "donors": [
+    "bearssl/ssl_ssl_engine/recvpld_buf"
+   ]
+  },
+  {
+   "task_id": "4386fed5c9ac9dbae4e7d801",
+   "tier": "O2",
+   "n_insns": 204,
+   "symbol": "fn_f22a6ac7e5",
+   "host": "monocypher/monocypher/fe_ccopy",
+   "donors": [
+    "musl/math_ceil/ceil"
+   ]
+  },
+  {
+   "task_id": "ec6fdaa0ff8cfcd7d0ea0353",
+   "tier": "Os",
+   "n_insns": 96,
+   "symbol": "fn_1caee9efa0",
+   "host": "bearssl/symcipher_aes_small_dec/gf256red",
+   "donors": [
+    "bearssl/rsa_rsa_i31_keygen_inner/trial_divisions"
+   ]
+  },
+  {
+   "task_id": "e214f13f4d56e34a85131cb8",
+   "tier": "O2",
+   "n_insns": 177,
+   "symbol": "fn_4b7ca25627",
+   "host": "monocypher/monocypher/extended_hash",
+   "donors": [
+    "musl/string_wcpncpy/wcpncpy"
+   ]
+  },
+  {
+   "task_id": "0f7c21d78a40dd3bbc18d7a2",
+   "tier": "O1",
+   "n_insns": 278,
+   "symbol": "fn_f86311f25d",
+   "host": "monocypher/monocypher/crypto_eddsa_sign",
+   "donors": [
+    "musl/math___fpclassifyl/__fpclassifyl",
+    "bearssl/ssl_ssl_hs_server/do_ecdhe_part2"
+   ]
+  },
+  {
+   "task_id": "fcc6b1df36ab6da5f059f23a",
+   "tier": "O2",
+   "n_insns": 197,
+   "symbol": "fn_b51c8acfac",
+   "host": "musl/math_powf/checkint",
+   "donors": [
+    "musl/math_atan2/atan2"
+   ]
+  },
+  {
+   "task_id": "2c69ccf21673584abd0ec0b7",
+   "tier": "O2",
+   "n_insns": 306,
+   "symbol": "fn_7911d64126",
+   "host": "bearssl/int_i15_reduce/br_i15_reduce",
+   "donors": [
+    "bearssl/ec_ec_pubkey/br_ec_compute_pub",
+    "musl/regex_regcomp/tre_ast_new_literal"
+   ]
+  },
+  {
+   "task_id": "e290c0cec0a672f8283708d9",
+   "tier": "O0",
+   "n_insns": 535,
+   "symbol": "fn_03ed8d6566",
+   "host": "musl/string_strcat/strcat",
+   "donors": [
+    "musl/math_pow/log_inline"
+   ]
+  },
+  {
+   "task_id": "5da8c1f58633722bf2ccdad9",
+   "tier": "O2",
+   "n_insns": 143,
+   "symbol": "fn_d8b8ace315",
+   "host": "bearssl/ssl_ssl_ccert_single_ec/cc_do_keyx",
+   "donors": [
+    "musl/math_copysignl/copysignl"
+   ]
+  },
+  {
+   "task_id": "5aec8c22b008dd93869d8fcb",
+   "tier": "Os",
+   "n_insns": 279,
+   "symbol": "fn_b5f3f8f87a",
+   "host": "musl/crypt_crypt_sha512/pad",
+   "donors": [
+    "musl/math_hypot/sq",
+    "musl/regex_regcomp/tre_ast_new_iter"
+   ]
+  },
+  {
+   "task_id": "d7d9f94ff2b78d135a2f3ee9",
+   "tier": "O2",
+   "n_insns": 164,
+   "symbol": "fn_f87dce72b4",
+   "host": "bearssl/ec_ec_c25519_i15/byteswap",
+   "donors": [
+    "bearssl/int_i31_decode/br_i31_decode"
+   ]
+  },
+  {
+   "task_id": "73295fa1705be01c3f11b64e",
+   "tier": "O2",
+   "n_insns": 661,
+   "symbol": "fn_50ddbabf45",
+   "host": "musl/locale___mo_lookup/__mo_lookup",
+   "donors": [
+    "musl/stdlib_qsort/shl",
+    "musl/math_pow/specialcase"
+   ]
+  },
+  {
+   "task_id": "0fc3543e492ada81156a9525",
+   "tier": "O2",
+   "n_insns": 401,
+   "symbol": "fn_cc1ec2ddb9",
+   "host": "bearssl/ssl_ssl_hs_client/verify_SKE_sig",
+   "donors": [
+    "bearssl/ec_ec_p256_m15/le13_to_be8"
+   ]
+  },
+  {
+   "task_id": "48d3fb46e320e3826fefa0f4",
+   "tier": "O0",
+   "n_insns": 555,
+   "symbol": "fn_eb9887f054",
+   "host": "bearssl/ssl_ssl_client/br_ssl_client_reset",
+   "donors": [
+    "musl/regex_glob/expand_tilde"
+   ]
+  },
+  {
+   "task_id": "bca4428a540f19781574de3c",
+   "tier": "O1",
+   "n_insns": 234,
+   "symbol": "fn_071757150c",
+   "host": "zlib/adler32/adler32_combine_",
+   "donors": [
+    "musl/misc_a64l/l64a"
+   ]
+  },
+  {
+   "task_id": "458aa63539ebc29506284728",
+   "tier": "O2",
+   "n_insns": 369,
+   "symbol": "fn_5a8b2e894e",
+   "host": "bearssl/int_i15_moddiv/co_reduce",
+   "donors": [
+    "musl/math_atanhf/atanhf"
+   ]
+  },
+  {
+   "task_id": "6b59123f860682dc7e71f9c9",
+   "tier": "Os",
+   "n_insns": 270,
+   "symbol": "fn_8c1b512dc5",
+   "host": "bearssl/aead_ccm/br_ccm_get_tag",
+   "donors": [
+    "musl/math_sqrt/sqrt"
+   ]
+  },
+  {
+   "task_id": "ca3fd3b732a8766c0e3afeeb",
+   "tier": "O2",
+   "n_insns": 494,
+   "symbol": "fn_b7d3d6c36f",
+   "host": "musl/multibyte_mbsnrtowcs/mbsnrtowcs",
+   "donors": [
+    "zlib/inflate/inflateSyncPoint",
+    "musl/math_asinf/asinf"
+   ]
+  },
+  {
+   "task_id": "da34e1526a4043631ba818dd",
+   "tier": "O2",
+   "n_insns": 212,
+   "symbol": "fn_22737f0d35",
+   "host": "bearssl/ec_ec_p256_m31/le30_to_be8",
+   "donors": [
+    "bearssl/symcipher_aes_ct64/br_aes_ct64_interleave_out"
+   ]
+  },
+  {
+   "task_id": "7031fb6511196323edf4c000",
+   "tier": "O1",
+   "n_insns": 150,
+   "symbol": "fn_5247234026",
+   "host": "monocypher/monocypher/fe_cswap",
+   "donors": [
+    "bearssl/ssl_ssl_rec_ccm/ccm_max_plaintext",
+    "bearssl/int_i31_iszero/br_i31_iszero"
+   ]
+  },
+  {
+   "task_id": "ad1036500469037cbd0520d0",
+   "tier": "O0",
+   "n_insns": 528,
+   "symbol": "fn_0183d4145a",
+   "host": "musl/regex_tre_mem/__tre_mem_destroy",
+   "donors": [
+    "bearssl/int_i15_sub/br_i15_sub"
+   ]
+  },
+  {
+   "task_id": "9f2007a8dd0539dbefc0db53",
+   "tier": "O2",
+   "n_insns": 457,
+   "symbol": "fn_4b1820dddb",
+   "host": "musl/network_res_mkquery/__res_mkquery",
+   "donors": [
+    "monocypher/monocypher/scalar_bit",
+    "musl/network_inet_aton/__inet_aton"
+   ]
+  },
+  {
+   "task_id": "1e5dff3a4fc014549b80bc11",
+   "tier": "Os",
+   "n_insns": 336,
+   "symbol": "fn_12b75d0577",
+   "host": "musl/math_sqrt/mul64",
+   "donors": [
+    "musl/math_pow/log_inline"
+   ]
+  },
+  {
+   "task_id": "cce85f319f4377ed0eb96fb6",
+   "tier": "O0",
+   "n_insns": 579,
+   "symbol": "fn_6da3c25db2",
+   "host": "bearssl/ssl_ssl_hs_client/make_pms_ecdh",
+   "donors": [
+    "bearssl/symcipher_aes_ct_dec/inv_shift_rows"
+   ]
+  },
+  {
+   "task_id": "851aaf013fa4b8ada0da6b7b",
+   "tier": "O2",
+   "n_insns": 261,
+   "symbol": "fn_5d289a93f2",
+   "host": "musl/locale_pleval/parseop",
+   "donors": [
+    "bearssl/int_i31_reduce/br_i31_reduce"
+   ]
+  },
+  {
+   "task_id": "7b23f0bd2bac874ad8646f56",
+   "tier": "O2",
+   "n_insns": 113,
+   "symbol": "fn_8861075218",
+   "host": "musl/math___expo2/__expo2",
+   "donors": [
+    "bearssl/ssl_ssl_lru/find_node",
+    "musl/string_strstr/threebyte_strstr"
+   ]
+  },
+  {
+   "task_id": "445fd1b4132ceafd4d759d95",
+   "tier": "Os",
+   "n_insns": 138,
+   "symbol": "fn_5d034677d5",
+   "host": "musl/regex_tre_mem/__tre_mem_new_impl",
+   "donors": [
+    "bearssl/int_i31_rshift/br_i31_rshift"
+   ]
+  },
+  {
+   "task_id": "94b22e06a1ba81d3d604f158",
+   "tier": "O2",
+   "n_insns": 544,
+   "symbol": "fn_3c9eec96f3",
+   "host": "bearssl/rsa_rsa_i31_keygen_inner/miller_rabin",
+   "donors": [
+    "musl/network_dn_comp/match"
+   ]
+  },
+  {
+   "task_id": "ed961b483f6221a51012d828",
+   "tier": "Os",
+   "n_insns": 100,
+   "symbol": "fn_28e3eb26d4",
+   "host": "bearssl/ec_ec_c25519_i15/c255_mul",
+   "donors": [
+    "musl/math_llrintf/llrintf"
+   ]
+  },
+  {
+   "task_id": "a4cf431b658f55a0f51980c7",
+   "tier": "O1",
+   "n_insns": 155,
+   "symbol": "fn_2beaae1000",
+   "host": "bearssl/rand_aesctr_drbg/br_aesctr_drbg_init",
+   "donors": [
+    "musl/math_fminf/fminf"
+   ]
+  },
+  {
+   "task_id": "b9ef3ead78bc6ba7c5de5a10",
+   "tier": "Os",
+   "n_insns": 145,
+   "symbol": "fn_aef48e2ce1",
+   "host": "musl/misc_getauxval/__getauxval",
+   "donors": [
+    "monocypher/monocypher/hash_reduce"
+   ]
+  }
+ ]
+}

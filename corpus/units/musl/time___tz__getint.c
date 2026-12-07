@@ -1,0 +1,9 @@
+int getint(const char **p)
+{
+  unsigned int x;
+  for (x = 0; ((*(*p)) - '0') < 10U; (*p)++)
+    x = ((*(*p)) - '0') + (10 * x);
+
+  return x;
+}
+

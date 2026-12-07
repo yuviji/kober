@@ -1,0 +1,20 @@
+int getlens(unsigned char *lens, const char *s, int l)
+{
+  int i = 0;
+  int j = 0;
+  int k = 0;
+  for (;;)
+  {
+    for (; (j < l) && (s[j] != '.'); j++)
+      ;
+
+    if (((j - k) - 1u) > 62)
+      return 0;
+    lens[i++] = j - k;
+    if (j == l)
+      return i;
+    k = ++j;
+  }
+
+}
+

@@ -1,0 +1,274 @@
+int isdigit(int);
+typedef unsigned long size_t;
+unsigned long strtoul(const char * restrict, char ** restrict, int);
+int sprintf(char * restrict, const char * restrict, ...);
+void *memcpy(void * restrict, const void * restrict, size_t);
+void *memset(void *, int, size_t);
+int strncmp(const char *, const char *, size_t);
+size_t strnlen(const char *, size_t);
+typedef unsigned char uint8_t;
+typedef unsigned int uint32_t;
+typedef unsigned long uint64_t;
+struct sha256
+{
+  uint64_t len;
+  uint32_t h[8];
+  uint8_t buf[64];
+};
+static uint32_t ror(uint32_t n, int k)
+{
+  return (n >> k) | (n << (32 - k));
+}
+
+static const uint32_t K[64] = {0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2};
+static void processblock(struct sha256 *s, const uint8_t *buf)
+{
+  uint32_t W[64];
+  uint32_t t1;
+  uint32_t t2;
+  uint32_t a;
+  uint32_t b;
+  uint32_t c;
+  uint32_t d;
+  uint32_t e;
+  uint32_t f;
+  uint32_t g;
+  uint32_t h;
+  int i;
+  for (i = 0; i < 16; i++)
+  {
+    W[i] = ((uint32_t) buf[4 * i]) << 24;
+    W[i] |= ((uint32_t) buf[(4 * i) + 1]) << 16;
+    W[i] |= ((uint32_t) buf[(4 * i) + 2]) << 8;
+    W[i] |= buf[(4 * i) + 3];
+  }
+
+  for (; i < 64; i++)
+    W[i] = ((((ror(W[i - 2], 17) ^ ror(W[i - 2], 19)) ^ (W[i - 2] >> 10)) + W[i - 7]) + ((ror(W[i - 15], 7) ^ ror(W[i - 15], 18)) ^ (W[i - 15] >> 3))) + W[i - 16];
+
+  a = s->h[0];
+  b = s->h[1];
+  c = s->h[2];
+  d = s->h[3];
+  e = s->h[4];
+  f = s->h[5];
+  g = s->h[6];
+  h = s->h[7];
+  for (i = 0; i < 64; i++)
+  {
+    t1 = (((h + ((ror(e, 6) ^ ror(e, 11)) ^ ror(e, 25))) + (g ^ (e & (f ^ g)))) + K[i]) + W[i];
+    t2 = ((ror(a, 2) ^ ror(a, 13)) ^ ror(a, 22)) + ((a & b) | (c & (a | b)));
+    h = g;
+    g = f;
+    f = e;
+    e = d + t1;
+    d = c;
+    c = b;
+    b = a;
+    a = t1 + t2;
+  }
+
+  s->h[0] += a;
+  s->h[1] += b;
+  s->h[2] += c;
+  s->h[3] += d;
+  s->h[4] += e;
+  s->h[5] += f;
+  s->h[6] += g;
+  s->h[7] += h;
+}
+
+static void pad(struct sha256 *s)
+{
+  unsigned int r = s->len % 64;
+  s->buf[r++] = 0x80;
+  if (r > 56)
+  {
+    memset(s->buf + r, 0, 64 - r);
+    r = 0;
+    processblock(s, s->buf);
+  }
+  memset(s->buf + r, 0, 56 - r);
+  s->len *= 8;
+  s->buf[56] = s->len >> 56;
+  s->buf[57] = s->len >> 48;
+  s->buf[58] = s->len >> 40;
+  s->buf[59] = s->len >> 32;
+  s->buf[60] = s->len >> 24;
+  s->buf[61] = s->len >> 16;
+  s->buf[62] = s->len >> 8;
+  s->buf[63] = s->len;
+  processblock(s, s->buf);
+}
+
+static void sha256_init(struct sha256 *s)
+{
+  s->len = 0;
+  s->h[0] = 0x6a09e667;
+  s->h[1] = 0xbb67ae85;
+  s->h[2] = 0x3c6ef372;
+  s->h[3] = 0xa54ff53a;
+  s->h[4] = 0x510e527f;
+  s->h[5] = 0x9b05688c;
+  s->h[6] = 0x1f83d9ab;
+  s->h[7] = 0x5be0cd19;
+}
+
+static void sha256_sum(struct sha256 *s, uint8_t *md)
+{
+  int i;
+  pad(s);
+  for (i = 0; i < 8; i++)
+  {
+    md[4 * i] = s->h[i] >> 24;
+    md[(4 * i) + 1] = s->h[i] >> 16;
+    md[(4 * i) + 2] = s->h[i] >> 8;
+    md[(4 * i) + 3] = s->h[i];
+  }
+
+}
+
+static void sha256_update(struct sha256 *s, const void *m, unsigned long len)
+{
+  const uint8_t *p = m;
+  unsigned int r = s->len % 64;
+  s->len += len;
+  if (r)
+  {
+    if (len < (64 - r))
+    {
+      memcpy(s->buf + r, p, len);
+      return;
+    }
+    memcpy(s->buf + r, p, 64 - r);
+    len -= 64 - r;
+    p += 64 - r;
+    processblock(s, s->buf);
+  }
+  for (; len >= 64; len -= 64, p += 64)
+    processblock(s, p);
+
+  memcpy(s->buf, p, len);
+}
+
+static const unsigned char b64[] = "./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+static char *to64(char *s, unsigned int u, int n)
+{
+  while ((--n) >= 0)
+  {
+    *(s++) = b64[u % 64];
+    u /= 64;
+  }
+
+  return s;
+}
+
+static void hashmd(struct sha256 *s, unsigned int n, const void *md)
+{
+  unsigned int i;
+  for (i = n; i > 32; i -= 32)
+    sha256_update(s, md, 32);
+
+  sha256_update(s, md, i);
+}
+
+char *sha256crypt(const char *key, const char *setting, char *output)
+{
+  struct sha256 ctx;
+  unsigned char md[32];
+  unsigned char kmd[32];
+  unsigned char smd[32];
+  unsigned int i;
+  unsigned int r;
+  unsigned int klen;
+  unsigned int slen;
+  char rounds[20] = "";
+  const char *salt;
+  char *p;
+  klen = strnlen(key, 256 + 1);
+  if (klen > 256)
+    return 0;
+  if (strncmp(setting, "$5$", 3) != 0)
+    return 0;
+  salt = setting + 3;
+  r = 5000;
+  if (strncmp(salt, "rounds=", (sizeof("rounds=")) - 1) == 0)
+  {
+    unsigned long u;
+    char *end;
+    salt += (sizeof("rounds=")) - 1;
+    if (!((0) ? (isdigit(*salt)) : ((((unsigned int) (*salt)) - '0') < 10)))
+      return 0;
+    u = strtoul(salt, &end, 10);
+    if ((*end) != '$')
+      return 0;
+    salt = end + 1;
+    if (u < 1000)
+      r = 1000;
+    else
+      if (u > 9999999)
+      return 0;
+    else
+      r = u;
+    sprintf(rounds, "rounds=%u$", r);
+  }
+  for (i = 0; ((i < 16) && salt[i]) && (salt[i] != '$'); i++)
+    if ((salt[i] == '\n') || (salt[i] == ':'))
+    return 0;
+
+  slen = i;
+  sha256_init(&ctx);
+  sha256_update(&ctx, key, klen);
+  sha256_update(&ctx, salt, slen);
+  sha256_update(&ctx, key, klen);
+  sha256_sum(&ctx, md);
+  sha256_init(&ctx);
+  sha256_update(&ctx, key, klen);
+  sha256_update(&ctx, salt, slen);
+  hashmd(&ctx, klen, md);
+  for (i = klen; i > 0; i >>= 1)
+    if (i & 1)
+    sha256_update(&ctx, md, sizeof(md));
+  else
+    sha256_update(&ctx, key, klen);
+
+  sha256_sum(&ctx, md);
+  sha256_init(&ctx);
+  for (i = 0; i < klen; i++)
+    sha256_update(&ctx, key, klen);
+
+  sha256_sum(&ctx, kmd);
+  sha256_init(&ctx);
+  for (i = 0; i < (16 + md[0]); i++)
+    sha256_update(&ctx, salt, slen);
+
+  sha256_sum(&ctx, smd);
+  for (i = 0; i < r; i++)
+  {
+    sha256_init(&ctx);
+    if (i % 2)
+      hashmd(&ctx, klen, kmd);
+    else
+      sha256_update(&ctx, md, sizeof(md));
+    if (i % 3)
+      sha256_update(&ctx, smd, slen);
+    if (i % 7)
+      hashmd(&ctx, klen, kmd);
+    if (i % 2)
+      sha256_update(&ctx, md, sizeof(md));
+    else
+      hashmd(&ctx, klen, kmd);
+    sha256_sum(&ctx, md);
+  }
+
+  p = output;
+  p += sprintf(p, "$5$%s%.*s$", rounds, slen, salt);
+  static const unsigned char perm[][3] = {0, 10, 20, 21, 1, 11, 12, 22, 2, 3, 13, 23, 24, 4, 14, 15, 25, 5, 6, 16, 26, 27, 7, 17, 18, 28, 8, 9, 19, 29};
+  for (i = 0; i < 10; i++)
+    p = to64(p, ((md[perm[i][0]] << 16) | (md[perm[i][1]] << 8)) | md[perm[i][2]], 4);
+
+  p = to64(p, (md[31] << 8) | md[30], 3);
+  *p = 0;
+  return output;
+}
+

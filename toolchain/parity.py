@@ -48,10 +48,15 @@ from kober.checker.flags import CONTEXT_HEADER_NAME, SOURCE_NAME
 from kober.checker.toolchain import HOST_ARCH, TOOLCHAIN_ID
 
 REPO = Path(__file__).resolve().parent.parent
-# Statuses decided by a CPU or memory rlimit. Where such a source sits near a
-# limit, a faster host can finish where a slower one stops, so a difference
-# here is about speed, not code generation; the diff reports these apart.
+# Statuses decided by an rlimit, or a check the host stopped. Where a source
+# sits near a limit, a faster or less loaded host can finish where another
+# stops, so a difference here is about the machine, not code generation; the
+# diff reports these apart.
 LIMIT_STATUSES = {"limit_cpu", "limit_memory", "limit_output", "limit_killed", "preprocessed_too_large"}
+
+
+def _machine_decided(status: str) -> bool:
+    return status in LIMIT_STATUSES or status.startswith("not_judged:")
 
 
 def corpus_units(ref: str) -> tuple[str, list[tuple[str, str, str | None]]]:
@@ -144,6 +149,10 @@ def _row(name: str, source: str, header: str | None, tier: str) -> str:
     return "\t".join((name, tier, "ok", hashlib.sha256(result.obj).hexdigest(), _function_hashes(result.obj) or "-"))
 
 
+def _log(msg: str) -> None:
+    print(msg, file=sys.stderr, flush=True)
+
+
 def _host_load() -> str:
     """Processes (and zombies) this user owns, threads, fds, /dev/shm and free memory, for the progress log."""
     uid, procs, zombies, threads = os.getuid(), 0, 0, 0
@@ -159,7 +168,7 @@ def _host_load() -> str:
         zombies += fields.get("State", "").startswith("Z")
         threads += int(fields.get("Threads", "0"))
     shm = shutil.disk_usage("/dev/shm").used >> 20 if os.path.isdir("/dev/shm") else -1
-    mem = next((line.split()[1] for line in Path("/proc/meminfo").read_text().splitlines() if line.startswith("MemAvailable")), "?")
+    mem = next((line.split()[1] for line in Path("/proc/meminfo").read_text().splitlines() if line.startswith("MemAvailable")), "0")
     fds = len(os.listdir("/proc/self/fd"))
     return f"procs={procs} zombies={zombies} threads={threads} fds={fds} shm={shm}MiB mem_avail={int(mem) >> 10}MiB"
 
@@ -169,15 +178,14 @@ def table(args: argparse.Namespace) -> int:
     commit, units = corpus_units(args.corpus_ref)
     pytest_code, tests = test_sources() if args.tests else (None, [])
     jobs = [(n, s, h, t) for n, s, h in [*units, *tests] for t in OPT_TIERS]
-    log = lambda msg: print(msg, file=sys.stderr, flush=True)  # noqa: E731
-    log(f"{len(units)} corpus units and {len(tests)} test sources, {len(jobs)} compiles, {args.jobs} workers")
-    log(f"  0/{len(jobs)}  {_host_load()}")
+    _log(f"{len(units)} corpus units and {len(tests)} test sources, {len(jobs)} compiles, {args.jobs} workers")
+    _log(f"  0/{len(jobs)}  {_host_load()}")
     rows = []
     with ThreadPoolExecutor(args.jobs) as pool:
         for i, row in enumerate(pool.map(lambda j: _row(*j), jobs), 1):
             rows.append(row)
             if i % 250 == 0:
-                log(f"  {i}/{len(jobs)}  {time.monotonic() - started:.0f} s  {_host_load()}")
+                _log(f"  {i}/{len(jobs)}  {time.monotonic() - started:.0f} s  {_host_load()}")
     meta = {
         "host": HOST_ARCH,
         "toolchain_id": TOOLCHAIN_ID,
@@ -192,7 +200,7 @@ def table(args: argparse.Namespace) -> int:
     }
     body = "".join(f"# {k}: {v}\n" for k, v in meta.items()) + "".join(r + "\n" for r in sorted(rows))
     Path(args.out).write_text(body)
-    log(json.dumps(meta))
+    _log(json.dumps(meta))
     return 0
 
 
@@ -216,7 +224,7 @@ def diff(args: argparse.Namespace) -> int:
     both = sorted(a.keys() & b.keys())
     same = [k for k in both if a[k] == b[k]]
     differ = [k for k in both if a[k] != b[k]]
-    by_limit = [k for k in differ if {a[k][0], b[k][0]} & LIMIT_STATUSES]
+    by_limit = [k for k in differ if _machine_decided(a[k][0]) or _machine_decided(b[k][0])]
     codegen = [k for k in differ if k not in by_limit]
     ok_rows = [k for k in same if a[k][0] == "ok"]
     functions = sum(len(a[k][2].split(";")) for k in ok_rows if a[k][2] != "-")
@@ -224,7 +232,7 @@ def diff(args: argparse.Namespace) -> int:
     print(f"rows compared     {len(both)}")
     print(f"identical         {len(same)}  ({len(ok_rows)} compiled, {functions} functions; {len(same) - len(ok_rows)} same reject)")
     print(f"differ: codegen   {len(codegen)}")
-    print(f"differ: a limit   {len(by_limit)}")
+    print(f"differ: limit     {len(by_limit)}  (an rlimit or a host fault decided at least one side)")
     print(f"only in {args.a}: {len(a.keys() - b.keys())}")
     print(f"only in {args.b}: {len(b.keys() - a.keys())}")
     for k in [*codegen, *by_limit][: args.show]:

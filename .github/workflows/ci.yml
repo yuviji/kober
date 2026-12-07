@@ -98,6 +98,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Allow unprivileged user namespaces (bubblewrap sandbox)
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: A strict-mode exit 0 in the dev image exits 0
+        run: scripts/dev/linux.sh 'set -euo pipefail; exit 0'
       - name: Tests in the pinned Linux image
         run: |
           if [ ! -f pyproject.toml ]; then echo "no Python package on this ref"; exit 0; fi

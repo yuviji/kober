@@ -325,10 +325,20 @@ def closure_units(ast: c_ast.FileAST, main_file: str) -> list[tuple[str, str, li
                 node = copy.deepcopy(node)
                 cfront.make_external(node)
             out_items.append((j, node))
-        text = cfront.generate(n for _, n in out_items)
+        text = drop_ignored_pragmas(cfront.generate(n for _, n in out_items))
         origins = sorted({n.coord.file for _, n in out_items if n.coord is not None})
         results.append((name, text, origins))
     return results
+
+
+# GCC does not implement this pragma (it compiles the same code with or without it), and the
+# checker's allow-list rejects every #pragma, so it is dropped from units.
+# tests/taskgen/test_corpus.py proves the objects are identical at every tier.
+IGNORED_PRAGMA = "#pragma STDC FENV_ACCESS ON"
+
+
+def drop_ignored_pragmas(text: str) -> str:
+    return "".join(line for line in text.splitlines(keepends=True) if line.strip() != IGNORED_PRAGMA)
 
 
 def scan_file(args: tuple[str, int, str]) -> tuple[list[Candidate], str | None]:

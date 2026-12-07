@@ -3993,7 +3993,7 @@
    "source_file": "src/math/fmaf.c",
    "function": "fmaf",
    "unit": "units/musl/math_fmaf__fmaf.c",
-   "unit_sha256": "c54f1f330472d200fee1b1405736fdf6283024926f3e1223e7649e228a0d77c1",
+   "unit_sha256": "a93b78c473f45a5375fbc95b6c13512b8c0d665885015c1787bed0b1cd71ac02",
    "spdx": "BSD-2-Clause AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
@@ -4091,7 +4091,7 @@
    "source_file": "src/math/fmal.c",
    "function": "fmal",
    "unit": "units/musl/math_fmal__fmal.c",
-   "unit_sha256": "3668623cdea74f13dc49595d495073968e0d48f58212d93f4876a07712503a32",
+   "unit_sha256": "fce61437720d4b75bf067c8b2e02aff1854774b4c71f337240b618a242adb609",
    "spdx": "BSD-2-Clause AND MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
@@ -4444,7 +4444,7 @@
    "source_file": "src/math/ilogb.c",
    "function": "ilogb",
    "unit": "units/musl/math_ilogb__ilogb.c",
-   "unit_sha256": "c03cf9b5550b9d5a2f7848fdc5f7d4dc11c78fb0c2e0cd86df63988d80986072",
+   "unit_sha256": "ee35f845d3a7476d2d16729d87df1d83fceda805d6ba3bdeaecfe457df6419f2",
    "spdx": "MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
@@ -4464,7 +4464,7 @@
    "source_file": "src/math/ilogbf.c",
    "function": "ilogbf",
    "unit": "units/musl/math_ilogbf__ilogbf.c",
-   "unit_sha256": "a2c46959b39d59a71eef109f228fb7ac376409191425ae5a9e844fd03ca855db",
+   "unit_sha256": "b45178b25b6690d8c7894bd9d1997337665f7d68dbe20ba419545c7010e92f71",
    "spdx": "MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
@@ -4484,7 +4484,7 @@
    "source_file": "src/math/ilogbl.c",
    "function": "ilogbl",
    "unit": "units/musl/math_ilogbl__ilogbl.c",
-   "unit_sha256": "abd2acdf44ad4e6297a91dc57c05f6d22c7fd2784436a24c9cf050cbee8d59fb",
+   "unit_sha256": "51c72059da578f33cd7e7c506a4a2c5245c5a49c2753422ac847ac7f2b44d03b",
    "spdx": "MIT",
    "origin_files": [
     "generated:musl/bits/alltypes.h",
@@ -5100,7 +5100,7 @@
    "source_file": "src/math/llrintl.c",
    "function": "llrintl",
    "unit": "units/musl/math_llrintl__llrintl.c",
-   "unit_sha256": "a368d3c877076113e079fbd31329b4d5c29eecd80307c0693dcf9c0236be36f8",
+   "unit_sha256": "e30f1f1b12495bc8bf8cc488e2c88d95ff07549ca5d7d194b01b62aef70ee14d",
    "spdx": "MIT",
    "origin_files": [
     "include/fenv.h",
@@ -5499,7 +5499,7 @@
    "source_file": "src/math/nearbyint.c",
    "function": "nearbyint",
    "unit": "units/musl/math_nearbyint__nearbyint.c",
-   "unit_sha256": "674e40fc6d05d7f3092cc150c663e8dc97b27ffd8e6e291026a645360480cb1f",
+   "unit_sha256": "7dee6aacc20b551bb19dc3a25bb4c8c940a1dde6a513e352c1c890d89dbd2eed",
    "spdx": "MIT",
    "origin_files": [
     "include/fenv.h",
@@ -5519,7 +5519,7 @@
    "source_file": "src/math/nearbyintf.c",
    "function": "nearbyintf",
    "unit": "units/musl/math_nearbyintf__nearbyintf.c",
-   "unit_sha256": "39f18529b90a32b581173cbd77659c8388a78aa0d2b6c884b341cb82c929ee2b",
+   "unit_sha256": "446c97b75cf1cce898ced3c6b671a036624c728115f8ccb1e7382702a6c55b5a",
    "spdx": "MIT",
    "origin_files": [
     "include/fenv.h",
@@ -5539,7 +5539,7 @@
    "source_file": "src/math/nearbyintl.c",
    "function": "nearbyintl",
    "unit": "units/musl/math_nearbyintl__nearbyintl.c",
-   "unit_sha256": "5bf8b25ac3e93f6e1d723676589be0d674e6b42bd17fa7eac68be4bc1b621462",
+   "unit_sha256": "4316b1bea0c331be189d93e75e7f0c045af88140ed33533ddf7d8d0ffd4f0ef5",
    "spdx": "MIT",
    "origin_files": [
     "include/fenv.h",

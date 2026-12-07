@@ -45,10 +45,8 @@ class Generator:
         self._nn: dict[str, NearestNeighbours] = {}
         self._data: CorpusData | None = None
         o2 = {u.id: u.n_insns["O2"] for u in self.corpus.units}
-        self.hosts = [u for u in self.corpus.units
-                      if u.issuable and HOST_INSNS_O2[0] <= o2[u.id] <= HOST_INSNS_O2[1]]
-        self.donors = [u for u in self.corpus.units
-                       if u.issuable and DONOR_INSNS_O2[0] <= o2[u.id] <= DONOR_INSNS_O2[1]]
+        self.hosts = [u for u in self.corpus.units if HOST_INSNS_O2[0] <= o2[u.id] <= HOST_INSNS_O2[1]]
+        self.donors = [u for u in self.corpus.units if DONOR_INSNS_O2[0] <= o2[u.id] <= DONOR_INSNS_O2[1]]
 
     def nn(self, tier: str) -> NearestNeighbours:
         if tier not in self._nn:

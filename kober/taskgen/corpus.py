@@ -15,7 +15,7 @@ from pycparser import c_ast
 
 from kober.checker import FunctionImage, Reloc
 from kober.taskgen import cfront
-from kober.taskgen.toolchain import Image, Toolchain, defined_functions
+from kober.taskgen.toolchain import Image, Toolchain, available_cpus, defined_functions
 
 CORPUS_DIR = Path(__file__).resolve().parents[2] / "corpus"
 CACHE_SCHEMA = "images-v2"
@@ -35,11 +35,6 @@ class Unit:
     @cached_property
     def ast(self) -> c_ast.FileAST:
         return cfront.parse(self.text)
-
-    @property
-    def issuable(self) -> bool:
-        """Units the checker's allow-list would reject (a `#pragma`) never become task material."""
-        return "#pragma" not in self.text
 
 
 @dataclass
@@ -73,7 +68,7 @@ class Corpus:
         else:
             jobs = [(u.id, u.path, u.function, tier) for u in self.units]
             ctx = multiprocessing.get_context("fork")
-            with ProcessPoolExecutor(os.cpu_count() or 4, mp_context=ctx) as pool:
+            with ProcessPoolExecutor(available_cpus(), mp_context=ctx) as pool:
                 rows = list(pool.map(_build_unit, jobs, chunksize=8))
             failed = sorted(uid for uid, main, _, _ in rows if main is None)
             if failed:  # a partial index would make gate decisions depend on this machine's luck

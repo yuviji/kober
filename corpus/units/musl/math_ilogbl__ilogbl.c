@@ -29,7 +29,6 @@ inline static void fp_force_evall(long double x)
 
 int ilogbl(long double x)
 {
-  #pragma STDC FENV_ACCESS ON
   union ldshape u = {x};
   uint64_t m = u.i.m;
   int e = u.i.se & 0x7fff;

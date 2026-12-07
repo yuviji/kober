@@ -3,7 +3,6 @@ int fetestexcept(int);
 long double rintl(long double);
 long long llrintl(long double x)
 {
-  #pragma STDC FENV_ACCESS ON
   int e;
   e = fetestexcept(32);
   x = rintl(x);

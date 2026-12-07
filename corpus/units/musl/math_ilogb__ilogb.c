@@ -19,7 +19,6 @@ inline static void fp_force_evall(long double x)
 
 int ilogb(double x)
 {
-  #pragma STDC FENV_ACCESS ON
   union 
   {
     double f;

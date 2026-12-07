@@ -5,7 +5,6 @@ int fegetround(void);
 typedef unsigned long uint64_t;
 float fmaf(float x, float y, float z)
 {
-  #pragma STDC FENV_ACCESS ON
   double xy;
   double result;
   union 

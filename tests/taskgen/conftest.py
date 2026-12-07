@@ -4,5 +4,7 @@ from kober.taskgen.pipeline import Generator
 
 
 @pytest.fixture(scope="session")
-def gen() -> Generator:
-    return Generator()
+def gen():
+    g = Generator()
+    yield g
+    g.close()

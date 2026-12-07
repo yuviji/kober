@@ -1,35 +1,86 @@
-"""The committed demo sample (corpus/sample-tasks) must reproduce byte for byte."""
+"""The committed demo sample (corpus/sample-tasks) must verify with the checker and regenerate byte for byte."""
 
+import filecmp
 import json
+import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
+from pycparser import c_ast
 
-from kober.taskgen.gate import KEEP_NAMES
-from kober.taskgen.measure import DEMO_SEED
+from kober.checker import check, compile_flags
+from kober.taskgen import cfront
+from kober.taskgen.strip import KEEP_NAMES
 
-SAMPLES = Path(__file__).resolve().parents[2] / "corpus" / "sample-tasks"
+ROOT = Path(__file__).resolve().parents[2]
+SAMPLES = ROOT / "corpus" / "sample-tasks"
 INDEX = json.loads((SAMPLES / "index.json").read_text())
 
 
 @pytest.mark.parametrize("entry", INDEX["tasks"], ids=lambda e: e["task_id"])
-def test_sample_compiles_back_to_its_object(gen, entry):
+def test_sample_verifies_with_the_checker(entry):
     d = SAMPLES / entry["task_id"]
     task = json.loads((d / "task.json").read_text())
     obj = (d / "target.o").read_bytes()
     header = (d / "context.h").read_text()
     source = (d / "secret.c").read_text()
-    assert gen.toolchain.compile(source, task["tier"], header) == obj
-    img = gen.toolchain.image(obj, task["symbol"])
-    assert img is not None and img.n_insns == task["n_insns"] >= 12
+    assert task["flags"] == compile_flags(task["tier"])
+    verdict = check(obj, task["symbol"], source, task["tier"], header)
+    assert verdict.exact and verdict.reject_reason is None
+    assert verdict.checker_version == task["checker_version"]
     assert re.fullmatch(r"fn_[0-9a-f]{10}", task["symbol"])
-    host_fn = entry["host"].rsplit("/", 1)[1]
-    if host_fn not in KEEP_NAMES:
-        assert not re.search(rf"\b{re.escape(host_fn)}\b", header + source)
+    for uid in [entry["host"], *entry["donors"]]:
+        fn = uid.rsplit("/", 1)[1]
+        if fn not in KEEP_NAMES:
+            assert not re.search(rf"\b{re.escape(fn)}\b", header + source)
+    decls = [n for n in cfront.walk(cfront.parse(header)) if isinstance(n, c_ast.Decl)]
+    assert not any(d.init is not None for d in decls)  # types and declarations only, never initial values
 
 
-def test_sample_regenerates_from_the_public_seed(gen):
-    first = gen.batch(DEMO_SEED, INDEX["hotkeys"][0], INDEX["tempo"], n=8)
-    expected = [e["task_id"] for e in INDEX["tasks"][:8]]
-    assert [t.task_id for t in first] == expected
+REGEN = """
+import sys
+from pathlib import Path
+from kober.taskgen.measure import emit, run
+from kober.taskgen.pipeline import Generator
+gen = Generator(workers=4)
+tasks, report = run(gen, 0, {hotkeys}, {tempo})
+gen.close()
+emit(tasks, Path(sys.argv[1]), report["hotkeys"], {tempo})
+"""
+
+
+@pytest.mark.slow
+def test_all_samples_regenerate_identically_under_different_hash_seeds(tmp_path):
+    """Two fresh processes with different PYTHONHASHSEED rebuild every sample file, secret.c included."""
+    code = REGEN.format(hotkeys=len(INDEX["hotkeys"]), tempo=INDEX["tempo"])
+    outs, procs = [], []
+    for seed in ("0", "12345"):
+        out = tmp_path / f"hashseed-{seed}"
+        env = {**os.environ, "PYTHONHASHSEED": seed}
+        procs.append(subprocess.Popen([sys.executable, "-c", code, str(out)], cwd=ROOT, env=env,
+                                      stdout=subprocess.DEVNULL, stderr=subprocess.PIPE))
+        outs.append(out)
+    for p in procs:
+        _, err = p.communicate(timeout=7200)
+        assert p.returncode == 0, err.decode()[-2000:]
+    for out in outs:
+        names = sorted(p.name for p in SAMPLES.iterdir())
+        assert sorted(p.name for p in out.iterdir()) == names
+        for entry in INDEX["tasks"]:
+            files = sorted(p.name for p in (SAMPLES / entry["task_id"]).iterdir())
+            match, mismatch, errors = filecmp.cmpfiles(SAMPLES / entry["task_id"], out / entry["task_id"], files,
+                                                       shallow=False)
+            assert not mismatch and not errors, (entry["task_id"], mismatch, errors)
+        assert (out / "index.json").read_bytes() == (SAMPLES / "index.json").read_bytes()
+
+
+def test_the_notices_bundle_is_current_and_every_sample_points_at_it():
+    from kober.taskgen.notices import BUNDLE, bundle, bundle_sha256
+
+    assert BUNDLE.read_text() == bundle()
+    for entry in INDEX["tasks"]:
+        task = json.loads((SAMPLES / entry["task_id"] / "task.json").read_text())
+        assert task["notices"] == f"corpus/NOTICES.txt sha256:{bundle_sha256()}"

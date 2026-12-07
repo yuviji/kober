@@ -2,19 +2,22 @@
 
 from __future__ import annotations
 
+import dataclasses
 import time
 from collections import Counter
 from dataclasses import dataclass, field
 
 from kober.taskgen.corpus import Corpus, Unit
-from kober.taskgen.gate import NearestNeighbours, Rejected, Task, issue
-from kober.taskgen.mutate import Rng, derive_seed, mutate
-from kober.taskgen.toolchain import TemporaryGcc13, Toolchain
+from kober.taskgen.gate import CorpusData, GateContext, NearestNeighbours, Rejected, Task, issue
+from kober.taskgen.mutate import Mutant, Rng, derive_seed, mutate
+from kober.taskgen.resample import ProcessEvaluator, ResampleGate
+from kober.taskgen.toolchain import TIERS, Toolchain
 
 TIER_WEIGHTS = (("O0", 1), ("O1", 2), ("O2", 3), ("Os", 2))
 HOST_INSNS_O2 = (12, 300)
 DONOR_INSNS_O2 = (6, 120)
 MAX_ATTEMPTS = 64
+SEASON_1_RESAMPLE = ResampleGate()
 
 
 class TaskGenError(Exception):
@@ -24,23 +27,47 @@ class TaskGenError(Exception):
 @dataclass
 class Stats:
     attempts: int = 0
+    evaluations: int = 0  # grammar-resample candidates scored, accepted or not
     rejections: Counter = field(default_factory=Counter)
     seconds: float = 0.0
 
 
 class Generator:
-    def __init__(self, corpus: Corpus | None = None, toolchain: Toolchain | None = None):
+    def __init__(self, corpus: Corpus | None = None, toolchain: Toolchain | None = None,
+                 resample: ResampleGate | None = SEASON_1_RESAMPLE, workers: int | None = None):
+        """`resample=None` switches the grammar-resample gate off (only for measuring what it costs)."""
         self.corpus = corpus or Corpus()
-        self.toolchain = toolchain or TemporaryGcc13()
+        self.toolchain = toolchain or Toolchain()
+        self.evaluator = ProcessEvaluator(self.corpus, workers) if resample is not None and workers != 1 else None
+        if resample is not None and self.evaluator is not None:
+            resample = dataclasses.replace(resample, evaluate=self.evaluator)
+        self.resample = resample
         self._nn: dict[str, NearestNeighbours] = {}
+        self._data: CorpusData | None = None
         o2 = {u.id: u.n_insns["O2"] for u in self.corpus.units}
-        self.hosts = [u for u in self.corpus.units if HOST_INSNS_O2[0] <= o2[u.id] <= HOST_INSNS_O2[1]]
-        self.donors = [u for u in self.corpus.units if DONOR_INSNS_O2[0] <= o2[u.id] <= DONOR_INSNS_O2[1]]
+        self.hosts = [u for u in self.corpus.units
+                      if u.issuable and HOST_INSNS_O2[0] <= o2[u.id] <= HOST_INSNS_O2[1]]
+        self.donors = [u for u in self.corpus.units
+                       if u.issuable and DONOR_INSNS_O2[0] <= o2[u.id] <= DONOR_INSNS_O2[1]]
 
     def nn(self, tier: str) -> NearestNeighbours:
         if tier not in self._nn:
-            self._nn[tier] = NearestNeighbours(self.corpus.images(tier, self.toolchain), self.toolchain)
+            imgs = self.corpus.images(tier, self.toolchain)
+            self._nn[tier] = NearestNeighbours({**imgs.main, **imgs.helpers})
         return self._nn[tier]
+
+    def host_image(self, tier: str, unit_id: str):
+        return self.corpus.images(tier, self.toolchain).main.get(unit_id)
+
+    @property
+    def data(self) -> CorpusData:
+        if self._data is None:
+            self._data = CorpusData(b for t in TIERS for b in self.corpus.images(t, self.toolchain).data.values())
+        return self._data
+
+    def close(self) -> None:
+        if self.evaluator is not None:
+            self.evaluator.close()
 
     def task(self, rng: Rng, avoid_hosts: set[str] = frozenset(), stats: Stats | None = None) -> Task:
         """One task from one task seed. Deterministic: same seed, corpus and toolchain -> same task."""
@@ -52,7 +79,7 @@ class Generator:
             arng = rng.child(f"attempt{attempt}")
             stats.attempts += 1
             host = self._pick(arng.child("host"), self.hosts, avoid_hosts)
-            host_image = nn.images.get(host.id)
+            host_image = self.host_image(tier, host.id)
             if host_image is None:
                 stats.rejections["host_missing"] += 1
                 continue
@@ -65,11 +92,14 @@ class Generator:
             if mutant is None:
                 stats.rejections["fuse"] += 1
                 continue
+            g = GateContext(self.toolchain, host_image, nn, self.data, self.resample)
             try:
-                task = issue(mutant, tier, arng.child("name").seed.hex()[:10], self.toolchain, host_image, nn)
+                task = issue(mutant, tier, arng.child("name").seed.hex()[:10], g, arng.child("header"))
             except Rejected as rej:
                 stats.rejections[rej.reason] += 1
+                stats.evaluations += rej.evaluations
                 continue
+            stats.evaluations += task.secret["resample"].get("evaluations", 0)
             task.secret["attempts"] = attempt + 1
             task.secret["task_seed"] = rng.seed.hex()
             stats.seconds += time.perf_counter() - started
@@ -95,6 +125,13 @@ class Generator:
             used.add(t.secret["host"])
             tasks.append(t)
         return tasks
+
+
+def mutant_for(secret: dict, host: Unit, donors: list[Unit]) -> Mutant | None:
+    """Rebuild an issued task's mutant from its secret record (task seed and attempt number)."""
+    arng = Rng(bytes.fromhex(secret["task_seed"])).child(f"attempt{secret['attempts'] - 1}")
+    return mutate(host.id, (host.ast, host.function), [(d.id, d.ast, d.function) for d in donors],
+                  arng.child("mutate"))
 
 
 _default: Generator | None = None

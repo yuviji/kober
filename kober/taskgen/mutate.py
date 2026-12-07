@@ -1,19 +1,22 @@
 """The Proving Ground mutation grammar.
 
 The grammar is public by design; a validator's secret is only its seed. Every
-operator below rewrites a pycparser AST in place and reports whether it found a
-site to apply to. `mutate` composes them deterministically from a seed:
+operator rewrites a pycparser AST in place and reports whether it found a site.
+`mutate` composes them deterministically from a seed:
 
 1. fuse: splice the bodies of one or two donor corpus functions into the host,
    binding donor parameters to host parameters or constants, and feed the
-   donor's result back into the host (xor/add into its returns, or an early-exit
-   guard) so the fused code stays live;
-2. control-flow rewrites (1 to 4): for->while, while->for, loop inversion,
-   do-while->for(;;), if-chain->switch, switch->if-chain, single exit,
-   if/else swap;
-3. small edits (2 to 6): expression split/merge, compound-assignment
-   expansion/contraction, constant and operator perturbation, integer-width
-   changes of locals and parameters.
+   donor's result back into the host (xor/add into its returns, or an
+   early-exit guard) so the fused code stays live;
+2. visible rewrites (`visible.py`), on every mutant: shuffle struct members,
+   redraw every number in file-scope data, redraw string-literal letters and
+   digits;
+3. 8 to 16 edits spread over every function of the unit (target, fused donor
+   code, helpers), drawn by weight from the control-flow rewrites, the small
+   edits below and the non-local operators in `structural.py`;
+4. synthesised fragments (`synth.py`): seed-generated arithmetic and control
+   flow inserted into the target (more for bigger targets) and, with p = 0.5,
+   into each helper.
 
 Renaming of every identifier happens afterwards, in gate.strip.
 """
@@ -21,257 +24,52 @@ Renaming of every identifier happens afterwards, in gate.strip.
 from __future__ import annotations
 
 import copy
-import hashlib
-import struct
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TypeVar
 
 from pycparser import c_ast
 
 from kober.taskgen import cfront
+from kober.taskgen.core import (  # noqa: F401  (re-exported: the published grammar's plumbing)
+    LOOPS,
+    Rng,
+    Slot,
+    all_names,
+    as_block,
+    block,
+    derive_seed,
+    find_funcdef,
+    fresh_name,
+    has_own_break,
+    has_own_continue,
+    int_const,
+    label_names,
+    local_names,
+    mentions,
+    mk_decl,
+    param_type,
+    params,
+    return_type,
+    set_declname,
+    side_effect_free,
+    stmt_slots,
+    suffix_of,
+    typename,
+    unit_functions,
+    walk_own,
+)
+from kober.taskgen.structural import STRUCTURAL
+from kober.taskgen.synth import synth_fragment
+from kober.taskgen.visible import (
+    adopt_signatures,
+    rewrite_data,
+    rewrite_literals,
+    shuffle_fields,
+    sync_prototypes,
+)
 
 T = TypeVar("T")
-
-SEED_DOMAIN = b"kober/taskgen/v1"
-
-
-def derive_seed(validator_seed: bytes, hotkey: str, tempo: int) -> bytes:
-    """H(seed || hotkey || tempo), length-prefixed so no two inputs share an encoding."""
-    hk = hotkey.encode()
-    msg = SEED_DOMAIN + struct.pack(">I", len(validator_seed)) + validator_seed
-    msg += struct.pack(">I", len(hk)) + hk + struct.pack(">Q", tempo)
-    return hashlib.sha256(msg).digest()
-
-
-class Rng:
-    """Deterministic randomness from SHA-256 in counter mode (stable across Python versions)."""
-
-    def __init__(self, seed: bytes):
-        self.seed = seed
-        self._ctr = 0
-
-    def child(self, label: str | int) -> Rng:
-        return Rng(hashlib.sha256(self.seed + b"/" + str(label).encode()).digest())
-
-    def _u64(self) -> int:
-        self._ctr += 1
-        return int.from_bytes(hashlib.sha256(self.seed + self._ctr.to_bytes(8, "big")).digest()[:8], "big")
-
-    def below(self, n: int) -> int:
-        if n <= 0:
-            raise ValueError("below(n) needs n > 0")
-        limit = (1 << 64) - ((1 << 64) % n)
-        while True:
-            x = self._u64()
-            if x < limit:
-                return x % n
-
-    def random(self) -> float:
-        return (self._u64() >> 11) / float(1 << 53)
-
-    def chance(self, p: float) -> bool:
-        return self.random() < p
-
-    def choice(self, seq: Sequence[T]) -> T:
-        return seq[self.below(len(seq))]
-
-    def weighted(self, items: Sequence[tuple[T, int]]) -> T:
-        total = sum(w for _, w in items)
-        x = self.below(total)
-        for item, w in items:
-            if x < w:
-                return item
-            x -= w
-        raise AssertionError("unreachable")
-
-
-# --------------------------------------------------------------------------- AST plumbing
-
-
-@dataclass
-class Slot:
-    """A place that holds one statement: a list element or a node attribute."""
-
-    owner: object
-    key: int | str
-
-    def get(self) -> c_ast.Node:
-        return self.owner[self.key] if isinstance(self.key, int) else getattr(self.owner, self.key)
-
-    def set(self, node: c_ast.Node) -> None:
-        if isinstance(self.key, int):
-            self.owner[self.key] = node
-        else:
-            setattr(self.owner, self.key, node)
-
-
-def stmt_slots(root: c_ast.Node) -> Iterator[Slot]:
-    for n in cfront.walk(root):
-        if isinstance(n, c_ast.Compound) and n.block_items:
-            for i in range(len(n.block_items)):
-                yield Slot(n.block_items, i)
-        elif isinstance(n, (c_ast.Case, c_ast.Default)) and n.stmts:
-            for i in range(len(n.stmts)):
-                yield Slot(n.stmts, i)
-        if isinstance(n, (c_ast.If, c_ast.For, c_ast.While, c_ast.DoWhile, c_ast.Label, c_ast.Switch)):
-            for attr in ("iftrue", "iffalse", "stmt"):
-                if getattr(n, attr, None) is not None:
-                    yield Slot(n, attr)
-
-
-def block(*stmts: c_ast.Node) -> c_ast.Compound:
-    items: list[c_ast.Node] = []
-    for s in stmts:
-        if isinstance(s, c_ast.Compound):
-            items.extend(s.block_items or [])
-        elif s is not None:
-            items.append(s)
-    return c_ast.Compound(items)
-
-
-def as_block(s: c_ast.Node | None) -> c_ast.Compound:
-    if isinstance(s, c_ast.Compound):
-        return s
-    return c_ast.Compound([s] if s is not None else [])
-
-
-def walk_own(node: c_ast.Node, stop: tuple[type, ...]) -> Iterator[c_ast.Node]:
-    """Walk a subtree but do not descend into nodes of the `stop` types (the root itself is walked)."""
-    stack = [node]
-    while stack:
-        n = stack.pop()
-        yield n
-        for _, child in n.children():
-            if not isinstance(child, stop):
-                stack.append(child)
-
-
-LOOPS = (c_ast.For, c_ast.While, c_ast.DoWhile)
-
-
-def has_own_continue(body: c_ast.Node) -> bool:
-    return any(isinstance(n, c_ast.Continue) for n in walk_own(body, LOOPS))
-
-
-def has_own_break(body: c_ast.Node) -> bool:
-    return any(isinstance(n, c_ast.Break) for n in walk_own(body, (*LOOPS, c_ast.Switch)))
-
-
-def side_effect_free(e: c_ast.Node) -> bool:
-    for n in cfront.walk(e):
-        if isinstance(n, (c_ast.FuncCall, c_ast.Assignment)):
-            return False
-        if isinstance(n, c_ast.UnaryOp) and n.op in ("++", "--", "p++", "p--"):
-            return False
-    return True
-
-
-def mentions(e: c_ast.Node, name: str) -> bool:
-    return any(isinstance(n, c_ast.ID) and n.name == name for n in cfront.walk(e))
-
-
-def int_const(c: c_ast.Node) -> int | None:
-    if not isinstance(c, c_ast.Constant) or c.type == "char" or "." in c.value:
-        return None
-    text = c.value.rstrip("uUlL")
-    try:
-        if text.lower().startswith("0x"):
-            return int(text, 16)
-        if len(text) > 1 and text.startswith("0"):
-            return int(text, 8)
-        return int(text)
-    except ValueError:
-        return None
-
-
-def suffix_of(c: c_ast.Constant) -> str:
-    v = c.value
-    i = len(v)
-    while i and v[i - 1] in "uUlL":
-        i -= 1
-    return v[i:]
-
-
-def mk_decl(name: str, type_node: c_ast.Node, init: c_ast.Node | None) -> c_ast.Decl:
-    t = copy.deepcopy(type_node)
-    set_declname(t, name)
-    return c_ast.Decl(name, [], [], [], [], t, init, None)
-
-
-def set_declname(t: c_ast.Node, name: str | None) -> None:
-    for n in cfront.walk(t):
-        if isinstance(n, c_ast.TypeDecl):
-            n.declname = name
-            return
-        if isinstance(n, c_ast.FuncDecl):
-            set_declname(n.type, name)
-            return
-
-
-def typename(t: c_ast.Node) -> c_ast.Typename:
-    t = copy.deepcopy(t)
-    set_declname(t, None)
-    return c_ast.Typename(None, [], None, t)
-
-
-def param_type(decl: c_ast.Decl) -> c_ast.Node:
-    """Declared type of a parameter with arrays adjusted to pointers (C11 6.7.6.3p7)."""
-    t = decl.type
-    if isinstance(t, c_ast.ArrayDecl):
-        return c_ast.PtrDecl(list(t.dim_quals or []), t.type)
-    return t
-
-
-def return_type(fd: c_ast.FuncDef) -> c_ast.Node:
-    return fd.decl.type.type
-
-
-def params(fd: c_ast.FuncDef) -> list[c_ast.Decl]:
-    args = fd.decl.type.args
-    if args is None:
-        return []
-    return [p for p in args.params if isinstance(p, c_ast.Decl) and p.name]
-
-
-def local_names(fd: c_ast.FuncDef) -> set[str]:
-    names = {p.name for p in params(fd)}
-    for n in walk_own(fd.body, (c_ast.Struct, c_ast.Union)):
-        if isinstance(n, c_ast.Decl) and n.name and not isinstance(n.type, c_ast.FuncDecl):
-            names.add(n.name)
-    return names
-
-
-def label_names(node: c_ast.Node) -> set[str]:
-    return {n.name for n in cfront.walk(node) if isinstance(n, c_ast.Label)}
-
-
-def all_names(node: c_ast.Node) -> set[str]:
-    out: set[str] = set()
-    for n in cfront.walk(node):
-        if isinstance(n, (c_ast.ID, c_ast.Label, c_ast.Goto, c_ast.Enumerator)):
-            out.add(n.name)
-        elif isinstance(n, (c_ast.Decl, c_ast.Typedef)) and n.name:
-            out.add(n.name)
-        elif isinstance(n, c_ast.IdentifierType):
-            out.update(n.names)
-    return out
-
-
-def fresh_name(base: str, taken: set[str]) -> str:
-    name, i = base, 0
-    while name in taken:
-        i += 1
-        name = f"{base}_{i}"
-    taken.add(name)
-    return name
-
-
-def find_funcdef(ast: c_ast.FileAST, name: str) -> c_ast.FuncDef:
-    for e in ast.ext:
-        if isinstance(e, c_ast.FuncDef) and e.decl.name == name:
-            return e
-    raise KeyError(name)
 
 
 # --------------------------------------------------------------------------- fusion
@@ -790,6 +588,14 @@ SMALL_EDITS: dict[str, tuple[Rewrite, int]] = {
 
 # --------------------------------------------------------------------------- composition
 
+EDITS: dict[str, tuple[Rewrite, int]] = {**CONTROL_FLOW, **SMALL_EDITS, **STRUCTURAL}
+EDIT_COUNT = (8, 16)
+# Fragments in the target: 2 or 3, plus one per this many statements of the fused target.
+FRAGMENT_BASE = (2, 3)
+FRAGMENT_PER_STMTS = 12
+FRAGMENT_MAX = 8
+HELPER_FRAGMENT_P = 0.5
+
 
 @dataclass
 class Mutant:
@@ -798,6 +604,7 @@ class Mutant:
     host: str
     donors: list[str]
     ops: list[str] = field(default_factory=list)
+    visible: bytes = b""  # seed of the visible rewrites (see visible.py)
 
 
 def apply_ops(fd: c_ast.FuncDef, table: dict[str, tuple[Rewrite, int]], count: int, rng: Rng,
@@ -812,9 +619,25 @@ def apply_ops(fd: c_ast.FuncDef, table: dict[str, tuple[Rewrite, int]], count: i
                 break
 
 
+def statement_count(node: c_ast.Node) -> int:
+    return sum(1 for s in stmt_slots(node))
+
+
+def edit_once(unit: c_ast.FileAST, symbol: str, rng: Rng, ctx: dict, log: list[str]) -> None:
+    """One grammar edit at a function drawn by size (statements + 1) among all the unit defines."""
+    funcs = unit_functions(unit)
+    fd = rng.weighted([(f, statement_count(f.body) + 1) for f in funcs])
+    apply_ops(fd, EDITS, 1, rng, ctx, log)
+
+
 def mutate(host_id: str, host: tuple[c_ast.FileAST, str], donors: list[tuple[str, c_ast.FileAST, str]],
-           rng: Rng) -> Mutant | None:
-    """Fuse donors into the host and rewrite it. ASTs passed in are not modified."""
+           rng: Rng, visible: bytes | None = None, sigs: dict | None = None) -> Mutant | None:
+    """Fuse donors into the host and rewrite the whole unit. ASTs passed in are not modified.
+
+    `visible` fixes the seed of the visible rewrites and `sigs` the function
+    signatures; the resample gate passes the task's own, because a miner reads
+    both off the task.
+    """
     unit = copy.deepcopy(host[0])
     symbol = host[1]
     log: list[str] = []
@@ -826,18 +649,38 @@ def mutate(host_id: str, host: tuple[c_ast.FileAST, str], donors: list[tuple[str
         if not fusion.splice(donor_fd, cfront.typedef_map(unit), rng.child(f"fuse{k}")):
             return None
         log.append(f"fuse:{donor_id}")
-    fd = find_funcdef(unit, symbol)
-    ctx = {"typedefs": cfront.typedef_map(unit)}
-    apply_ops(fd, CONTROL_FLOW, 1 + rng.below(4), rng.child("cf"), ctx, log)
-    apply_ops(fd, SMALL_EDITS, 2 + rng.below(5), rng.child("small"), ctx, log)
-    return Mutant(unit, symbol, host_id, [d[0] for d in donors], log)
+    vis = Rng(visible) if visible is not None else rng.child("visible")
+    shuffle_fields(unit, vis.child("fields"))
+    rewrite_data(unit, vis.child("data"))
+    rewrite_literals(unit, vis.child("literals"))
+    ctx = {"typedefs": cfront.typedef_map(unit), "unit": unit, "symbol": symbol}
+    erng = rng.child("edits")
+    for _ in range(EDIT_COUNT[0] + erng.below(EDIT_COUNT[1] - EDIT_COUNT[0] + 1)):
+        edit_once(unit, symbol, erng, ctx, log)
+    frng = rng.child("fragments")
+    target = find_funcdef(unit, symbol)
+    n_frag = min(FRAGMENT_MAX, frng.choice(FRAGMENT_BASE) + statement_count(target.body) // FRAGMENT_PER_STMTS)
+    for _ in range(n_frag):
+        if synth_fragment(target, frng, ctx):
+            log.append("synth_fragment")
+    for fd in unit_functions(unit):
+        if fd is not target and frng.chance(HELPER_FRAGMENT_P) and synth_fragment(fd, frng, ctx):
+            log.append("synth_fragment@helper")
+    if sigs is not None:
+        adopt_signatures(unit, sigs)
+    sync_prototypes(unit)
+    return Mutant(unit, symbol, host_id, [d[0] for d in donors], log, vis.seed)
 
 
 def grammar() -> dict:
-    """The published mutation grammar: operator names and their draw weights."""
+    """The published mutation grammar: steps, counts and operator draw weights."""
     return {
         "fusion": {"donors": "1 (p=0.65) or 2 (p=0.35)", "feedback": ["xor/add/sub/or into returns", "guard"]},
-        "control_flow": {"count": "1-4", "operators": {k: w for k, (_, w) in CONTROL_FLOW.items()}},
-        "small_edits": {"count": "2-6", "operators": {k: w for k, (_, w) in SMALL_EDITS.items()}},
+        "visible": ["shuffle_fields", "rewrite_data", "rewrite_literals"],
+        "edits": {"count": f"{EDIT_COUNT[0]}-{EDIT_COUNT[1]}", "site": "any function, weighted by statements + 1",
+                  "operators": {k: w for k, (_, w) in EDITS.items()}},
+        "fragments": {"target": f"{FRAGMENT_BASE[0]}-{FRAGMENT_BASE[1]} + statements // {FRAGMENT_PER_STMTS}, "
+                                f"at most {FRAGMENT_MAX}",
+                      "helpers": f"1 with p={HELPER_FRAGMENT_P}"},
         "strip": ["rename target to fn_<hash>", "rename locals, helpers, globals, typedefs, tags, fields"],
     }

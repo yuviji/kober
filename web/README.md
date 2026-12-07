@@ -66,29 +66,3 @@ bytes, sha256
 
 The page has no server code, so `output: "export"` in `next.config.ts` also
 works if a plain static host is ever needed.
-
-## Review log
-
-Critic revision of 2026-12-06 (section 1 copy, the verify section, the copy
-button, the build guard).
-
-- **deslop** on the diff: nothing to cut. No restating comments, dead code or
-  type escapes. The one remaining comment in `lib/data.ts` says why the guard
-  exists.
-- **impeccable audit**, scoped to the changed parts. The bundled detector found
-  nothing in `CopyLine.module.css`, `page.tsx` or `page.module.css`. Checked by
-  hand at 320, 390, 600 and 1440 px in headless Chrome:
-  - Responsive: the page never scrolls sideways. Below 480 px the Copy button
-    stacks under the command at full width. At 320 px the command scrolls
-    inside its box (`-fno-asynchronous-unwind-tables` is wider than the box).
-  - Accessibility: tabbing to Copy shows a 2 px ink ring on all four sides at
-    390 and 1440 px. The button is at least 44 px tall. Grey note text on white
-    is about 6.9:1, and paper on ink is about 17:1.
-  - Open, P2: the expected hash is the evidence a judge compares against, but
-    it sits in 13 px grey note text. This waits for the hero type pass.
-  - Open, P3: "Debian gcc-13 13.3.0-16" is written in `page.tsx` as well as in
-    `make-pair.sh`. When the pinned image lands, read it from `toolchain_id`.
-  - Open, P3: while it reads "Copied", the button's accessible name is still
-    "Copy verify command". The polite live region announces the copy.
-  - Skipped: impeccable's `init` step, because it writes a `PRODUCT.md` and this
-    pass touches `web/` only. The product brief lives in the repo root.

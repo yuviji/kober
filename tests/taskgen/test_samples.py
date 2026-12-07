@@ -43,6 +43,25 @@ def test_sample_verifies_with_the_checker(entry):
     assert not any(d.init is not None for d in decls)  # types and declarations only, never initial values
 
 
+C_KEYWORDS = frozenset(
+    """auto break case char const continue default do double else enum extern float for goto if inline int long
+    register restrict return short signed sizeof static struct switch typedef union unsigned void volatile while
+    _Bool _Complex __restrict __inline __inline__ __volatile__ __signed__ __attribute__ __extension__ __asm__ asm
+    __int128 __typeof__ typeof _Alignas _Alignof _Atomic _Noreturn _Static_assert _Thread_local""".split())
+STRIPPED_NAME = re.compile(r"fn_[0-9a-f]{10}(_\d+)?|d_[0-9a-f]{10}_\d+|t\d+|s\d+|f\d+|E\d+|v\d+|L\d+")
+
+
+def unstripped_identifiers(header: str) -> set[str]:
+    """Identifiers in a context header that are neither C keywords, standard names nor stripped names."""
+    words = set(re.findall(r"[A-Za-z_]\w*", header))
+    return {w for w in words if w not in C_KEYWORDS and w not in KEEP_NAMES and not STRIPPED_NAME.fullmatch(w)}
+
+
+@pytest.mark.parametrize("entry", INDEX["tasks"], ids=lambda e: e["task_id"])
+def test_every_identifier_in_a_shipped_header_is_stripped_or_standard(entry):
+    assert not unstripped_identifiers((SAMPLES / entry["task_id"] / "context.h").read_text())
+
+
 REGEN = """
 import sys
 from pathlib import Path

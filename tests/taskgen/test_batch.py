@@ -49,3 +49,10 @@ def test_batch_never_reuses_a_host(quick):
     tasks = quick.batch(SEED, "hotkey-d", 2, n=6)
     hosts = [t.secret["host"] for t in tasks]
     assert len(set(hosts)) == len(hosts)
+
+
+def test_batch_headers_carry_only_stripped_or_standard_identifiers(quick):
+    from test_samples import unstripped_identifiers
+
+    for t in quick.batch(SEED, "hotkey-e", 3, n=4):
+        assert not unstripped_identifiers(t.context_header)

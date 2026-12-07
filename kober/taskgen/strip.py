@@ -2,8 +2,11 @@
 
 - Locals and parameters become `v0, v1, ...` and labels `L0, ...`, per function.
 - The target becomes `fn_<hash>`, other functions `fn_<hash>_<k>`, file-scope
-  data `d_<hash>_<k>`, typedefs `t<k>`, tags `s<k>`, enumeration constants
-  `E<k>`, struct and union members `f<k>`. C standard types and libc entry
+  data `d_<hash>_<k>`, typedefs `t<k>`, tags `s<k>` (every tag, including ones
+  only referenced or forward-declared), enumeration constants `E<k>`, struct
+  and union members `f<k>`. Each namespace is numbered densely in a
+  seed-drawn order. Members are numbered by original name across all structs,
+  so two members that shared an upstream name share a number. C standard types and libc entry
   points keep their names, because a real binary shows them anyway.
 - Only what the target reaches survives: the closure of the target's
   references over functions, data, prototypes and types. Everything else the
@@ -134,42 +137,58 @@ def strip(mutant, task_hash: str) -> Stripped:
                       labels={n: f"L{i}" for i, n in enumerate(labs)})
 
     symbol = f"fn_{task_hash}"
-    ids: dict[str, str] = {}
-    tags: dict[str, str] = {}
-    counters = {"fn": 0, "d": 0, "t": 0, "e": 0, "s": 0}
-
-    def fresh(kind: str) -> str:
-        counters[kind] += 1
-        prefix = {"fn": f"fn_{task_hash}_", "d": f"d_{task_hash}_", "t": "t", "e": "E", "s": "s"}[kind]
-        return f"{prefix}{counters[kind]}"
-
     defined_funcs = {e.decl.name for e in ast.ext if isinstance(e, c_ast.FuncDef)}
+    # Collect every name to rename, by namespace, in unit order.
+    kinds: dict[str, list[str]] = {k: [] for k in ("fn", "d", "t", "e", "s", "f")}
+
+    def add(kind: str, name: str) -> None:
+        if name not in kinds[kind]:
+            kinds[kind].append(name)
+
+    kind_of: dict[str, str] = {}
     for item in ast.ext:
         is_func = isinstance(item, c_ast.FuncDef) or (
             isinstance(item, c_ast.Decl) and isinstance(item.type, c_ast.FuncDecl))
         for name in sorted(cfront.defines(item)):
-            if name in ids or name.startswith("__builtin") or (name in KEEP_NAMES and name not in defined_funcs):
+            if name in kind_of or name.startswith("__builtin") or (name in KEEP_NAMES and name not in defined_funcs):
                 continue
             if " " in name:
-                tag = name.split(" ", 1)[1]
-                if tag not in tags:
-                    tags[tag] = fresh("s")
-            elif name == mutant.symbol:
-                ids[name] = symbol
+                continue  # tags are collected by the walk below
+            if name == mutant.symbol:
+                kind_of[name] = "target"
             elif is_func:
-                ids[name] = fresh("fn")
+                kind_of[name] = "fn"
             elif getattr(item, "name", None) != name:
-                ids[name] = fresh("e")  # enumeration constant
+                kind_of[name] = "e"  # enumeration constant
             elif isinstance(item, c_ast.Typedef):
-                ids[name] = fresh("t")
+                kind_of[name] = "t"
             else:
-                ids[name] = fresh("d")
-    fields: dict[str, str] = {}
-    for n in cfront.walk(ast):
+                kind_of[name] = "d"
+            if kind_of[name] != "target":
+                add(kind_of[name], name)
+    for n in cfront.walk(ast):  # every tag, defined, forward-declared or only referenced
+        if isinstance(n, (c_ast.Struct, c_ast.Union, c_ast.Enum)) and n.name:
+            add("s", n.name)
         if isinstance(n, (c_ast.Struct, c_ast.Union)) and n.decls:
             for d in n.decls:
-                if d.name and d.name not in fields:
-                    fields[d.name] = f"f{len(fields)}"
+                if d.name:
+                    add("f", d.name)
+    # Number each namespace densely in a seed-drawn order, so neither the numbers nor their gaps
+    # say anything about the order or the number of items in the unit.
+    names_rng = Rng(mutant.visible).child("names")
+    prefix = {"fn": f"fn_{task_hash}_", "d": f"d_{task_hash}_", "t": "t", "e": "E", "s": "s", "f": "f"}
+    new_names: dict[str, dict[str, str]] = {}
+    for kind, olds in kinds.items():
+        order = list(range(1, len(olds) + 1))
+        r = names_rng.child(kind)
+        for i in range(len(order) - 1, 0, -1):
+            j = r.below(i + 1)
+            order[i], order[j] = order[j], order[i]
+        new_names[kind] = {old: f"{prefix[kind]}{k}" for old, k in zip(olds, order)}
+    ids = {name: new_names[k][name] for name, k in kind_of.items() if k != "target"}
+    ids[mutant.symbol] = symbol
+    tags = new_names["s"]
+    fields = new_names["f"]
     cfront.rename(ast, ids=ids, tags=tags, fields=fields)
 
     items = ast.ext

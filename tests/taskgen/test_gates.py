@@ -1,4 +1,5 @@
 import copy
+import re
 
 import pytest
 
@@ -107,3 +108,53 @@ def test_resample_gate_rejects_a_target_that_a_grammar_draw_reproduces(gen):
     target = gen.toolchain.image(gen.toolchain.compile(s.source, "O2", s.header()), s.symbol)
     verdict, stats = gate.run(m, "O2", "0123456789", target)
     assert verdict == "resample_exact" and stats["evaluations"] == 3
+
+
+def test_resample_gate_rejects_a_search_that_could_not_score_candidates(gen):
+    host = gen.corpus.by_id["zlib/adler32/adler32_z"]
+    donor = gen.corpus.by_id["musl/string_strlen/strlen"]
+    m = mutate(host.id, (host.ast, host.function), [(donor.id, donor.ast, donor.function)], Rng(b"task"))
+    gate = ResampleGate(draws=8, rounds=1, batch=4, chunk=8, evaluate=lambda jobs: [None] * len(jobs))
+    verdict, stats = gate.run(m, "O2", "0123456789", None)
+    assert verdict == "resample_incomplete" and stats["scored"] == 0
+
+
+def test_resample_gate_rejects_when_the_climb_scores_too_little(gen):
+    host = gen.corpus.by_id["zlib/adler32/adler32_z"]
+    donor = gen.corpus.by_id["musl/string_strlen/strlen"]
+    m = mutate(host.id, (host.ast, host.function), [(donor.id, donor.ast, donor.function)], Rng(b"task"))
+    fine = (False, 0.2, 0.3, 0.9)
+    calls = []
+
+    def evaluate(jobs):
+        calls.append(len(jobs))
+        return [fine] * len(jobs) if len(calls) <= 1 else [None] * len(jobs)
+
+    gate = ResampleGate(draws=8, rounds=2, batch=4, chunk=8, evaluate=evaluate)
+    assert gate.run(m, "O2", "0123456789", None)[0] == "resample_incomplete"
+    full = ResampleGate(draws=8, rounds=2, batch=4, chunk=8, evaluate=lambda jobs: [fine] * len(jobs))
+    assert full.run(m, "O2", "0123456789", None)[0] is None
+
+
+def _numbers(text, prefix):
+    return [int(x) for x in re.findall(rf"\b{prefix}(\d+)\b", text)]
+
+
+def test_stripped_names_are_dense_and_not_in_unit_order(gen):
+    u = gen.corpus.by_id["musl/crypt_crypt_sha512/sha512crypt"]
+    unordered = set()
+    for i in range(6):
+        m = Mutant(copy.deepcopy(u.ast), u.function, u.id, [])
+        m.visible = bytes([i])
+        s = strip(m, "abc123")
+        again = strip(m, "abc123")
+        assert again.source == s.source and again.header({s.symbol}) == s.header({s.symbol})  # deterministic
+        text = s.header({s.symbol}) + s.source
+        for prefix in ("t", "s", "E", "f", "fn_abc123_", "d_abc123_"):
+            nums = sorted(set(_numbers(text, prefix)))
+            assert nums == list(range(1, len(nums) + 1)), prefix  # dense: gaps reveal nothing
+        for prefix in ("t", "s", "E", "fn_abc123_", "d_abc123_"):
+            seq = list(dict.fromkeys(_numbers(text, prefix)))  # numbers in order of first appearance, unit order
+            if len(seq) >= 4:
+                unordered.add(seq != sorted(seq))
+    assert unordered == {True}  # numbering in unit order would give sorted sequences

@@ -6,7 +6,10 @@
 #          tools that call gcc-13 get the same x86-64 compiler)
 # The checker itself never uses these: it compiles with its own sha256-pinned
 # copy (toolchain/packages.lock), selected by host architecture.
-FROM debian:trixie-slim
+# PLATFORM defaults to the build's own platform; scripts/localnet/container.sh
+# passes it explicitly (always the Docker host's own architecture).
+ARG PLATFORM=$TARGETPLATFORM
+FROM --platform=$PLATFORM debian:trixie-slim
 RUN arch=$(dpkg --print-architecture) \
  && case "$arch" in \
       amd64) gcc="gcc-13=13.3.0-16 binutils" ;; \

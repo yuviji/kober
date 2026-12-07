@@ -1,20 +1,22 @@
 # Proving Ground task generation
 
-This is the first half of the Proving Ground (proposal section 4.3). It covers the public corpus, the private per-miner mutation pipeline, the issue gates and the strip step. The reference (floor) miner and the retrieval-inversion attacker come next and are not part of this document.
+This is the task half of the Proving Ground (proposal section 4.3): the public corpus, the private per-miner mutation pipeline, the strip step and the issue gates, plus the attackers that test them. The reference (floor) miner is a separate work item.
 
 Code lives in `kober/taskgen/`, data in `corpus/`, tests in `tests/taskgen/`.
 
 ## What a miner receives
 
-For each task a miner gets:
+For each task a miner gets (`task.json`):
 
-- `target.o`: an x86-64 ELF relocatable object compiled with the pinned gcc-13;
+- `target.o`: an x86-64 ELF relocatable object built by the pinned checker toolchain;
 - `symbol`: the target function, always `fn_<10 hex>`;
-- `flags`: the exact compile flags (one tier of `-O0`, `-O1`, `-O2`, `-Os`);
-- `context.h`: every type, global and prototype the function needs, with names stripped (below);
-- `helpers`: other functions the secret source defines (usually inlined away; when one survives in the object, the miner has to write it too).
+- `tier` and `flags`: the full Season 1 compile command from `kober.checker.compile_flags(tier)`, `-fno-pie -nostdinc` included (see `docs/checker.md`);
+- `toolchain_id` and `checker_version`: the exact toolchain and checker build that made and verifies the task;
+- `context.h`: the types the code uses and the prototypes of the target, of every helper that survives in the object and of every external symbol the object refers to. Names are stripped, items come in a seed-shuffled order, and there is no data and no initial value in it;
+- `helpers`: the other functions defined in `target.o`. A miner must write them too, because the checker compares every function the target reaches by content;
+- `notices`: `corpus/NOTICES.txt` and its sha256.
 
-The validator keeps the secret mutated source. `compile(secret.c, tier, context.h)` reproduces `target.o` byte for byte; the tests check this for every committed sample task.
+The validator keeps the secret source, which starts with `#include "context.h"`. Every task is issued only after the checker's own `compile_source`, allow-list included, compiles that source to the identical object, and the tests run `kober.checker.check` on every committed sample.
 
 ## The corpus
 
@@ -22,13 +24,15 @@ The validator keeps the secret mutated source. `compile(secret.c, tier, context.
 
 | Source | Version | Upstream | Licence (SPDX) | Units |
 | --- | --- | --- | --- | --- |
-| musl | 1.2.5 (commit `0784374d`) | `github.com/kraj/musl` tag `v1.2.5` (mirror; `git.musl-libc.org` did not answer from this box) | MIT, with per-file SunPro, BSD-2-Clause, BSD-3-Clause, ISC and public-domain notices | 581 |
+| musl | 1.2.5 (commit `0784374d`) | `github.com/kraj/musl` tag `v1.2.5` (mirror), cross-checked against the official `musl-1.2.5.tar.gz` | MIT, with per-file SunPro, BSD-2-Clause, BSD-3-Clause, ISC and public-domain notices | 581 |
 | BearSSL | 0.6 | `bearssl.org/bearssl-0.6.tar.gz` | MIT | 523 |
-| Monocypher | 4.0.2 (commit `0d85f98c`) | `github.com/LoupVaillant/Monocypher` | BSD-2-Clause OR CC0-1.0 | 103 |
+| Monocypher | 4.0.2 (commit `0d85f98c`) | `github.com/LoupVaillant/Monocypher` | BSD-2-Clause OR CC0-1.0 (units that also use musl headers: `(BSD-2-Clause OR CC0-1.0) AND MIT`) | 103 |
 | zlib | 1.3.1 (commit `51b7f2ab`) | `github.com/madler/zlib` | Zlib | 83 |
 
 - `corpus/manifest.json` has the archive URL and sha256, the upstream commit, and the path, sha256 and SPDX id of every upstream file that contributed to a unit, 692 files in all.
 - `corpus/licenses/` has each project's licence text; `corpus/notices/` has the copyright notice of every contributing file, verbatim (unit files carry no comments, so the notices live here).
+- `corpus/NOTICES.txt` is both folders in one file (`python -m kober.taskgen.notices` rebuilds it). Task objects are binaries built from BSD-2-Clause, BSD-3-Clause, SunPro, ISC, MIT and Zlib code, and the BSD licences require their notices to travel with binary redistributions, so every task's `notices` field names this bundle and its sha256, and the miner package ships it. The bundle is global on purpose: a per-task attribution list would name the task's host.
+- **musl provenance.** `musl.libc.org` did not answer from the build box, so musl came from the `kraj/musl` mirror. `corpus/manifest.json` records the official `musl-1.2.5.tar.gz` sha256 (`a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4`, fetched as Debian's byte-identical `musl_1.2.5.orig.tar.gz`), and every one of the 465 upstream musl files the corpus uses has the same sha256 in the official tarball.
 - `corpus/index.json` lists each unit: id, source file, function, SPDX expression, origin files, and its instruction count at each tier.
 - `corpus/units/<lib>/<file>__<function>.c` holds the units themselves.
 
@@ -39,8 +43,8 @@ Instruction counts at `-O2`: median 57, 10th percentile 18, 90th percentile 298,
 `kober/taskgen/corpus_build.py` does it in two steps:
 
 ```
-uv run --no-project --with pycparser==3.12 --with rapidfuzz==3.14.7 python -I kober/taskgen/corpus_build.py fetch --dir /tmp/kober-src
-uv run --no-project --with pycparser==3.12 --with rapidfuzz==3.14.7 python -I kober/taskgen/corpus_build.py build --dir /tmp/kober-src --out corpus
+uv run python -I kober/taskgen/corpus_build.py fetch --dir /tmp/kober-src
+uv run python -I kober/taskgen/corpus_build.py build --dir /tmp/kober-src --out corpus
 ```
 
 1. **Fetch.** Download each pinned archive into its own new directory, check the sha256, unpack it with tarfile's `data` filter. Nothing from the upstream trees is ever executed: no configure, no make, no build scripts. musl's generated `bits/alltypes.h` is produced by a Python port of its `mkalltypes.sed` that only reads the `.h.in` files.
@@ -59,113 +63,176 @@ derive_seed(validator_seed, hotkey, tempo) =
     SHA-256("kober/taskgen/v1" || u32(len seed) || seed || u32(len hotkey) || hotkey || u64(tempo))
 ```
 
-Inputs are length-prefixed so no two inputs share an encoding. All randomness after that comes from `Rng`, which is SHA-256 in counter mode with labelled child streams (`task0`, `attempt3`, `donor1` and so on). It does not depend on Python's `random` module, so it is stable across Python versions and processes. `batch(validator_seed, hotkey, tempo, n=8)` derives task `i` from the child stream `task{i}`, never reuses a host function within a batch, and returns `Task` objects. The same seed, corpus and toolchain always give the same tasks; `tests/taskgen/test_samples.py` regenerates the committed sample in a fresh process to prove it.
+Inputs are length-prefixed so no two inputs share an encoding. All randomness after that comes from `Rng`, which is SHA-256 in counter mode with labelled child streams (`task0`, `attempt3`, `donor1` and so on). It does not depend on Python's `random` module, so it is stable across Python versions and processes. `batch(validator_seed, hotkey, tempo, n=8)` derives task `i` from the child stream `task{i}`, never reuses a host function within a batch, and returns `Task` objects. The same seed, corpus and toolchain always give the same tasks; `tests/taskgen/test_samples.py` regenerates all 32 committed samples, `secret.c` included, in two fresh processes with different `PYTHONHASHSEED` values and compares every byte.
 
 ## The mutation grammar (public)
 
-The grammar is public by design. The only secret is the validator's seed. Per attempt:
+The grammar is public by design; the only secret is the validator's seed. `mutate.grammar()` returns the table below for publication. Per attempt:
 
 1. **Tier**, drawn once per task: `O0`:1, `O1`:2, `O2`:3, `Os`:2.
-2. **Host**: a corpus unit with 12 to 300 instructions at `-O2`. **Donors**: one (p = 0.65) or two (p = 0.35) corpus units with 6 to 120 instructions.
-3. **Fusion** (`fuse`). Each donor's top-level items are merged into the host's unit; identical items are shared and clashing names are renamed. The donor's body is spliced into the host at a random top-level position. Donor parameters become locals bound to a host parameter of the same kind (pointer to pointer, arithmetic to arithmetic, through a cast), to a small constant, or to a zeroed scratch buffer when the host has no pointer. Donor returns become an assignment plus a `goto` to the block's end. The donor's result is fed back so the optimiser cannot drop it: either it is xored, added, subtracted or or'ed into every host return, or it guards an early exit.
-4. **Control-flow rewrites**, 1 to 4, operators drawn by weight among those with an applicable site: `for_to_while` 3, `while_to_for` 1, `invert_loop` (while into if + do-while) 3, `dowhile_to_for` (do-while into `for(;;)` with a break) 2, `ifchain_to_switch` 3, `switch_to_ifchain` 3, `single_exit` (every return becomes assign plus goto) 2, `if_swap` (negate the condition, swap the branches) 2.
-5. **Small edits**, 2 to 6: `split_expr` 2, `merge_expr` 2, `compound_assign` (`x op= e` to and from `x = x op e`) 2, `perturb_const` 4, `perturb_op` 3, `retype_local` (integer width and signedness of a local or parameter) 3.
+2. **Host**: a corpus unit with 12 to 300 instructions at `-O2`. **Donors**: one (p = 0.65) or two (p = 0.35) units with 6 to 120 instructions. Units the checker's allow-list would reject (nine musl math units carry a `#pragma`) are never drawn.
+3. **Fusion** (`fuse`). Each donor's top-level items are merged into the host's unit and the donor's body is spliced into the host at a random top-level position. Donor parameters become locals bound to a host parameter of the same kind, to a small constant, or to a zeroed scratch buffer. The donor's result is fed back into every host return, or guards an early exit, so the optimiser cannot drop it.
+4. **Visible rewrites** (`visible.py`), on every mutant, from the task's own "visible" seed:
+   - `shuffle_fields` permutes the members of every struct no initializer lists by position;
+   - `rewrite_data` redraws every number in every file-scope initializer (integers keep their byte width, floats are scaled by a drawn factor in [0.5, 1.5));
+   - `rewrite_literals` redraws the letters and digits of every string literal. Escapes, punctuation and printf conversions keep their shape, so `"rounds=%u$"` becomes something like `"qwhtzc=%u$"`.
+5. **Edits**, 8 to 16, each at a function drawn by size (statements + 1) among *every* function in the unit: the host with its fused donor code, and every helper. Operators are drawn by weight among those with a site:
 
-Rewrites that preserve meaning check their preconditions: no `continue` that would skip a `for` step, no `break` that would change target, side-effect-free conditions where a condition is duplicated, and no fallthrough when a switch is unrolled. Perturbations stay well defined where it matters: shift counts stay in 1 to 30, case labels and array sizes are never touched, and divisors are never perturbed. Anything that still fails to compile is caught by the first gate. `mutate.grammar()` returns this table for publication.
+   | Family | Operators (weight) |
+   | --- | --- |
+   | control flow | `for_to_while` 3, `while_to_for` 1, `invert_loop` 3, `dowhile_to_for` 2, `ifchain_to_switch` 3, `switch_to_ifchain` 3, `single_exit` 2, `if_swap` 2 |
+   | small edits | `split_expr` 2, `merge_expr` 2, `compound_assign` 2, `perturb_const` 4, `perturb_op` 3, `retype_local` 3 |
+   | non-local | `reorder_stmts` 2 (swap independent assignments), `loop_fission` 2, `loop_fusion` 1, `outline_block` 2 (1 to 3 statements into a new static helper taking its variables by pointer, `noinline` with p = 0.5), `inline_call` 2 (inline a call to a helper the unit defines), `predicate_rewrite` 2 (mirror, negate, De Morgan, `e` to `e != 0`, `&&` into nested ifs), `reassociate` 2, `strength_form` 1 (`x * 2^k` to and from `x << k`), `introduce_temp` 3 (hoist an integer subexpression into a fresh local of a drawn width) |
 
-## Gates
+6. **Synthesised fragments** (`synth.py`): seed-generated blocks of unsigned arithmetic and control flow (mixing steps, rotations, xorshifts, odd multipliers, selects, a data-dependent branch, a short counted loop, byte loads through pointer parameters) with seed-drawn constants. Their inputs are the function's parameters and the earlier fragments' accumulators, and each result is folded into the return value or an early exit, so the optimiser keeps them. The target gets 2 or 3 fragments plus one per 12 statements, at most 8; each helper gets one with p = 0.5. Unsigned arithmetic, in-range shifts and counted loops keep the fragments free of undefined behaviour. This is the part of every task that no corpus or code search can supply.
 
-A mutant is issued only if, at its tier, all of these hold (`kober/taskgen/gate.py`):
+Semantics-preserving rewrites check their preconditions (no `continue` that would skip a `for` step, no `break` that would change target, side-effect-free duplicated conditions, no switch fallthrough). Perturbations stay well defined where it matters. Anything that still does not compile is caught by the first gate.
 
-| Gate | Rule | Why |
-| --- | --- | --- |
-| `compile` | the stripped source compiles and defines the symbol | the task must be solvable from C |
-| `too_short` / `too_long` | 12 <= instructions <= 1,000 | proposal 4.3 floor; the cap keeps regular tasks out of the long-horizon tier |
-| `bytes_equal` | masked bytes differ from the unmutated host's | otherwise the original is the answer |
-| `close_to_original` | m(mutant, host) <= 0.6 | proposal 4.3 |
-| `close_to_corpus` | m(mutant, nearest corpus function) < 0.6 | proposal 4.3 |
+### Why literals and data are rewritten rather than gated
 
-Here m = 1 - Levenshtein / max(length) over normalised instructions (proposal 4.2 step 4).
-
-**Why 0.6 for the nearest-neighbour threshold.** Near-miss pay starts at m = 0.9. A corpus function below 0.6 means at least 40% of the instruction sequence still has to change before near-miss pay even starts. The measured baseline also shows that 0.6 is not loose. For 181 sampled corpus functions at `-O2`, the nearest *other* corpus function has median m = 0.31, and 18% of real functions already have a corpus neighbour at 0.6 or above. So an issued mutant is at least as far from the corpus as about four in five genuine library functions are from each other. It uses the same threshold as the own-original gate, so there is one published number.
-
-**Nearest-neighbour search.** Edit similarity obeys m <= min(len)/max(len), so corpus functions whose length ratio is below the threshold are skipped exactly; every other function of the same tier gets the exact score. The gate decision therefore equals an exhaustive search, at about a quarter of the cost (median 2.9 ms against 11.7 ms over 1,290 functions). For a slower similarity backend, `query(..., shortlist=k)` ranks the survivors by a bottom-k MinHash sketch (k = 64) over instruction 3-grams and scores only the top k plus the host and donors. With k = 32 it flipped no gate decision on the 256 measured tasks, but with the fast backend it is not faster than the exact path, so the exact path is the default.
+String literals and constant tables are data the miner must reproduce exactly, and the checker compares read-only data by content. Rewriting them is therefore fair: the miner reads the new values off the object, exactly as for any other binary. Gating tasks whose literals match the corpus instead would reject most hosts that print or parse anything, and the remaining tasks would still carry recognisable tables. With the rewrite, the `corpus_data` gate below is a backstop: no varied 16-byte run of any corpus data object, at any tier, may appear in a task.
 
 ## Strip
 
-`gate.strip` runs before the gates, so the gates judge exactly what is shipped:
+`strip.py` runs before the gates, so the gates judge exactly what is shipped:
 
-- locals and parameters become `v0, v1, ...` and labels become `L0, ...`, per function;
-- the target becomes `fn_<hash>`; every other function becomes `fn_<hash>_<k>` and file-scope data becomes `d_<hash>_<k>`. Typedefs become `t<k>`, tags `s<k>`, enumeration constants `E<k>` and struct and union members `f<k>`. C standard types and libc entry points keep their names (`size_t`, `uint32_t`, `memcpy`, `sin`, ...) because a real binary shows them anyway;
-- parameter names are removed from every declaration in the context header;
-- the context header is the unit's top-level items in their original order, with each function definition replaced by its prototype. The secret source is the function definitions.
+- locals and parameters become `v0, v1, ...` and labels `L0, ...`, per function;
+- the target becomes `fn_<hash>`, other functions `fn_<hash>_<k>`, file-scope data `d_<hash>_<k>`, typedefs `t<k>`, tags `s<k>`, enumeration constants `E<k>`, struct and union members `f<k>`. C standard types and libc entry points keep their names (`size_t`, `memcpy`, `sin`, ...) because a real binary shows them anyway;
+- only what the target reaches survives: the transitive closure of its references over functions, data, prototypes and types. Everything else the fused units carried is dropped;
+- **the secret source** is `#include "context.h"` followed by the surviving data (with its initial values), prototypes and function definitions;
+- **the context header** holds only types (typedefs, struct, union and enum definitions) and the prototypes of the target, of the helpers that survive in the compiled object, and of the external symbols the object refers to, with parameter names removed. It never holds data or an initial value. Its items come in a seed-drawn topological order (an item follows the items whose names it uses, with typedefs expanded).
 
-Debug info is off (`-g0`) and the object holds only what the unit defines. String literals and constant tables survive, because they are in the object's data anyway.
+Debug info is off and the object holds only what the source defines.
+
+## Gates
+
+A mutant is issued only if, at its tier, all of these hold (`gate.py`, cheapest first):
+
+| Gate | Rule | Why |
+| --- | --- | --- |
+| `header_needs_data` | no header type refers to a data object | the header never carries data |
+| `compile` | the stripped source compiles and defines the target | the task must be solvable from C |
+| `too_short` / `too_long` | 12 <= instructions <= 1,000 | proposal 4.3 floor; the cap keeps regular tasks out of the long-horizon tier |
+| `bytes_equal` | not the checker's exact match to the unmutated host | otherwise the original is the answer |
+| `close_to_original` | m(target, host) <= 0.6 | proposal 4.3 |
+| `close_to_corpus` | m(target, nearest corpus function or corpus helper) < 0.6 | proposal 4.3 |
+| `helper_in_corpus` | no surviving helper is an exact match to any function the corpus compiles to | a pasted corpus helper is free credit, and its hash names the host |
+| `helper_close_to_corpus` | each surviving helper of 12 or more instructions has m < 0.6 to every corpus function | the same bar as the target |
+| `corpus_data` | no data object the target reaches shares a 16-byte run (with at least 8 distinct byte values) with any corpus data object, at any tier | a recognisable table names its source |
+| `allowlist:*`, `header_changes_code` | the checker's own `compile_source`, allow-list included, accepts the secret source with the shipped header and gives the identical object | every task is solvable by a submission the checker accepts |
+| `resample_*` | the grammar-resample gate below | the grammar is public |
+
+m is the checker's fuzzy score: 1 - Levenshtein / max(length) over its instruction tokens (bytes with relocation sites zeroed, plus normalised relocations). The generator always computes it exactly; `kober.checker.similarity` returns the same value whenever the instruction counts are within 10% of each other.
+
+**Helpers: mutate and gate, not reject.** Every surviving helper is mutated (edits land on any function, and helpers draw fragments) and gated like the target. Rejecting every task with a surviving helper was the alternative; GCC inlines nothing at `-O0`, so that would have removed nearly every `-O0` task whose host or donor calls a static helper. How many tasks the helper gates reject is in the rejection counts of the measurement, once it is rerun.
+
+**Why 0.6 for the nearest-neighbour threshold.** Near-miss pay starts at m = 0.9, so a corpus function below 0.6 leaves at least 40% of the instruction sequence to change before near-miss pay even starts. For 181 sampled corpus functions at `-O2`, the nearest *other* corpus function has median m = 0.31, and 18% of real functions already have a neighbour at 0.6 or above (measured with the earlier objdump-based score, which tokenises the same instructions). It is the same number as the own-original gate, so there is one published threshold.
+
+**Nearest-neighbour search.** m <= min(len)/max(len), so corpus functions whose length ratio is below the threshold are skipped exactly and every other one gets the exact score. The decision equals an exhaustive search; the measurement below re-checks every issued task exhaustively.
+
+## The grammar-resample gate
+
+The grammar is public and the host is usually easy to find, so the cheapest attack is to redraw the grammar on the same host and donors and keep whatever lands closest. `resample.py` runs that attack before a task is issued, from a stronger position than a real attacker has: every draw gets the task's own host, donors, visible seed (struct layouts, data values and literals, all of which a miner reads off the task) and function signatures.
+
+1. `draws` = 64 fresh draws of the grammar.
+2. A greedy climb from the `starts` = 3 best draws by m: `rounds` = 12 rounds, each trying `batch` = 8 single grammar edits on each chain and keeping the best if it raises m (288 climb evaluations, about the critic's 300-step climb).
+
+A task is rejected if any candidate
+
+- is an exact match (`resample_exact`),
+- reaches m >= 0.6 (`resample_m`; the same published number as the other gates),
+- reaches mnemonic-only similarity >= 0.8 (`resample_mnemonic`), or
+- leaves less than 30% of the target's instructions, by mnemonic, outside a longest common subsequence with it (`resample_aligned`). The synthesised fragments are what keeps this share up: it is the decompilation work Kober actually buys.
+
+A candidate whose compile keeps hitting a sandbox limit (three tries) rejects the task (`resample_incomplete`): an unknown score cannot pass the gate.
+
+**Cost and why these numbers.** At most 64 + 288 = 352 evaluations per issued mutant (mutate, strip, compile, extract, score). Each costs about 0.2 CPU-seconds on a native x86-64 core (mean over 25 mutants on the 8-vCPU Linux build box: 77 ms mutate, 49 ms strip, 70 ms compile, 5 ms extract), so about 70 CPU-seconds per accepted mutant, plus what rejected attempts spend before they stop (draws run in chunks of 16 and a rejection stops at the end of its chunk). That fits proposal 4.3 step 4, where expensive gating runs offline when a season's base pool is built. It is too expensive to run per tempo for every miner on a CPU-only validator; the split into an offline base pool plus cheap private final mutations is not built yet (see Known limits). 64 draws is the critic's measured setting, under which 4 of the 32 old samples fell to an exact match; doubling either number roughly doubles cost per task.
 
 ## Measurements
 
-The measurement uses the public demo seed `kober-public-demo-seed-v1`: 16 hotkeys times 2 tempos times 8 tasks, 256 tasks. It is not a validator secret. The command and its raw output:
+**Status: not yet re-measured for this pipeline.** The committed 32 sample tasks in `corpus/sample-tasks/` and `docs/taskgen-measurements.json` are still the previous generator's output, made with the old flags and without the gates above, so `tests/taskgen/test_samples.py` fails on them until they are regenerated. Regenerating needs the pinned x86-64 toolchain. On the build box available now, amd64 containers are removed by the host's CPU policy, so nothing could be regenerated or attacked there. No number below is extrapolated.
+
+**Baseline: what the attackers did to the old samples.** Recorded in the review of the previous generator, with the same attack scripts now in `kober/taskgen/attacks/`:
+
+| Attack on the old 32 samples | Result |
+| --- | --- |
+| Grammar resample (64 draws) | 4 exact byte matches (`26178a1b`, `4e6f810a`, `a532d6dc`, `b1ae808e`); 9 of 32 at m >= 0.9; 26 of 32 at m >= 0.6; 23 of 32 at mnemonic similarity >= 0.9 |
+| Resample plus climb plus constant solver, by hand | 1 more exact match (`16c57264`) |
+| Header-only retrieval | host ranked #1 for 26 of 32, top 3 for 29 of 32 |
+| Surviving helpers | 29 of 29 byte-identical to an unmutated corpus helper |
+
+**What was measured with the new pipeline before the move,** on the 8-vCPU native x86-64 Linux build box, as spot checks only:
+
+- 6 tasks from a smoke seed with the full resample gate: 13 attempts (rejections: `fuse` 3, `too_short` 2, `resample_aligned` 1, `helper_in_corpus` 1), 402 s wall in all. The best resample candidate per issued task reached m 0.09 to 0.39, mnemonic similarity 0.36 to 0.56, and left 31% to 50% of the target unaligned.
+- Without the resample gate, 8 tasks took 31 attempts and 8.4 s.
+- The first sample tasks of `demo-hotkey-0` and `demo-hotkey-1`: 1 to 23 attempts and 313 to 551 resample evaluations per issued task, 10 to 57 s each.
+- Determinism: 64 tasks (8 hotkeys) generated under `PYTHONHASHSEED=1` and `=3`, with a reduced resample budget, gave the same sha256 over every task id, object, header and secret source.
+- Under x86-64 emulation (qemu) on the 10-core Mac, the first sample task took 456 s against 57 s natively, with the same task id and the same 551 evaluations.
+
+### How to produce the numbers
+
+On an x86-64 Linux host (or a container the host allows) with the checker toolchain fetched (`./toolchain/fetch.sh`):
 
 ```
-uv run --no-project --with pycparser==3.12 --with rapidfuzz==3.14.7 \
-    python -m kober.taskgen.measure --hotkeys 16 --tempos 2 --report docs/taskgen-measurements.json
+# the 32 public samples (hotkeys 0-3, tempo 0) and their cost report
+uv run python -m kober.taskgen.measure --hotkeys 4 --emit corpus/sample-tasks \
+    --progress /tmp/kober-sample.progress --report /tmp/kober-sample-report.json
+# a fresh 128-task batch (hotkeys 4-19)
+uv run python -m kober.taskgen.measure --first-hotkey 4 --hotkeys 16 --emit /tmp/kober-batch128 \
+    --report /tmp/kober-batch128-report.json
+# the attacks, on both sets
+for d in corpus/sample-tasks /tmp/kober-batch128; do
+  uv run python -m kober.taskgen.attacks.invert --tasks $d --draws 64 --climb 300 --out $d-invert.json
+  uv run python -m kober.taskgen.attacks.header --tasks $d --out $d-header.json
+  uv run python -m kober.taskgen.attacks.helpers --tasks $d --out $d-helpers.json
+done
 ```
 
-Results are in `docs/taskgen-measurements.json`. They were measured on the shared 8-vCPU build box (gcc-13 13.3.0-16, Python 3.13.5) while other jobs were running, so timings are noisy.
+`measure` writes each hotkey's tasks as soon as they exist and resumes a killed run. The reports and attack summaries go into `docs/taskgen-measurements.json` and the tables here, exact matches included if there are any.
 
-| Tier | Tasks | Attempts | Acceptance per attempt | Attempts per task (mean, max) | Seconds per task (median / p90 / max) | Instructions (min / median / p90 / max) |
-| --- | --- | --- | --- | --- | --- | --- |
-| O0 | 29 | 30 | 96.7% | 1.03, 2 | 0.13 / 0.40 / 1.39 | 48 / 190 / 427 / 455 |
-| O1 | 68 | 103 | 66.0% | 1.51, 5 | 0.19 / 0.67 / 1.23 | 18 / 106 / 211 / 712 |
-| O2 | 97 | 140 | 69.3% | 1.44, 6 | 0.18 / 0.67 / 1.31 | 14 / 99 / 231 / 831 |
-| Os | 62 | 89 | 69.7% | 1.44, 4 | 0.20 / 0.77 / 12.08 | 17 / 74.5 / 175 / 268 |
-| All | 256 | 362 | 70.7% | 1.41 | | |
+## Attackers
 
-Rejections across all attempts: `close_to_original` 32, `fuse` 32 (no compatible parameter binding, or a struct-valued donor), `too_short` 21, `compile` 14, `bytes_equal` 6, `close_to_corpus` 1. No task failed after its 64 allowed attempts. Corpus images are compiled once per tier and cached in `~/.cache/kober/taskgen/`; that one-off step takes about 45 s for all four tiers on 8 threads and is excluded from the per-task times.
+`kober/taskgen/attacks/` holds the attacks every generator change must be measured against. They use only what a miner receives plus the public corpus and grammar.
 
-Similarity of the 256 issued tasks:
-
-| Measure | min | p10 | median | p90 | max |
-| --- | --- | --- | --- | --- | --- |
-| m to own host | 0.00 | 0.05 | 0.19 | 0.45 | 0.60 |
-| m to nearest corpus function (exhaustive) | 0.07 | 0.16 | 0.29 | 0.50 | 0.60 |
-| mnemonic-only similarity to own host | 0.00 | 0.16 | 0.39 | 0.68 | 0.93 |
-
-The last row is the important caveat. m compares whole instructions, operands included, so a change in register allocation alone lowers it a lot. On mnemonics alone, one in ten issued tasks keeps at least 68% of its host's instruction skeleton, and the worst keeps 93%. The gates say "not retrievable by byte similarity"; they do not say "structurally unrelated to the corpus". The retrieval-inversion attacker (next work item) is the real test of whether that matters. If it does, the cheapest fix is a second gate on mnemonic-only similarity to the host and donors.
+- `invert`: assumes the host and donors were retrieved, draws the grammar `--draws` times, climbs `--climb` single-edit steps from the best draw, then runs a greedy constant solver over every integer constant of the target (by default on every task; `--solver-min-m` limits it to tasks whose climb reached that m). `--mode oracle` (default) also hands every draw the task's visible seed and signatures, which a miner reads off the task; `--mode blind` re-randomises them as the original review script did.
+- `header`: ranks corpus units by IDF-weighted containment of their stripped header items in the task's `context.h`, ties counted against the attacker.
+- `helpers`: checks every helper in `target.o` against every function the unmutated host and donor units compile to.
 
 ## Sample tasks
 
-`corpus/sample-tasks/` holds 32 tasks from the demo seed: hotkeys `demo-hotkey-0` to `demo-hotkey-3`, tempo 0. Tiers: 16 `O2`, 7 `Os`, 5 `O0`, 4 `O1`. Instructions range from 14 to 321. Each task directory has `task.json` (exactly what a miner would get, minus the inline bytes), `target.o`, `context.h`, and, because the seed is public, `secret.c` and `secret.json` (host, donors, operator log, similarities). Regenerate with:
+`corpus/sample-tasks/` holds 32 tasks from the public demo seed `kober-public-demo-seed-v1`: hotkeys `demo-hotkey-0` to `demo-hotkey-3`, tempo 0. Each task directory has `task.json` (exactly what a miner gets, minus the inline bytes), `target.o`, `context.h` and, because the seed is public, `secret.c` and `secret.json` (host, donors, operator log, similarities, resample statistics, task seed). See Measurements for their current state.
 
-```
-uv run --no-project --with pycparser==3.12 --with rapidfuzz==3.14.7 \
-    python -m kober.taskgen.measure --hotkeys 4 --tempos 1 --emit corpus/sample-tasks
-```
+## Toolchain
 
-## Toolchain seam
+Task generation compiles, extracts and compares only through `kober.checker` (`kober/taskgen/toolchain.py`):
 
-Task generation talks to the compiler only through the `Toolchain` protocol in `kober/taskgen/toolchain.py`: `compile(source, tier, context_header)`, `image(obj, symbol)` and `similarity(a, b)`. The `TemporaryGcc13` adapter there shells out to `/usr/bin/gcc-13` with the flags above and parses `objdump -d -r` output. It is temporary; `kober.checker` (pinned ELF reader, relocation masking, Capstone fuzzy score) replaces it. The corpus image cache is keyed by the corpus index digest and an adapter name, so a new backend gets a fresh cache.
+- `Toolchain.compile` runs the pinned GCC in the checker's sandbox with `compile_flags(tier)` and the checker's file names, skipping the allow-list scans (the generator compiles its own mutants hundreds of times per task). A compile stopped by a sandbox limit is retried three times and then raises `CompileLimit`; a mutant whose own compile does that is rejected (`compile_limit`).
+- `Toolchain.compile_checked` is `kober.checker.compile_source`, allow-list included; every issued task passes it.
+- `Toolchain.image` is `kober.checker.extract`, plus the checker's instruction tokens and the Capstone mnemonics.
+
+The corpus image cache (`~/.cache/kober/taskgen/`) is keyed by the corpus digest and the full `checker_version`, so any change to the toolchain, headers, flags or checker code rebuilds it. It holds every function each unit compiles to (unit functions and their helpers) and every data object they reach.
 
 ## Tests
 
 ```
-uv run --no-project --with pycparser==3.12 --with rapidfuzz==3.14.7 --with pytest python -m pytest tests/taskgen -q
+uv run pytest tests/taskgen -m "not slow"      # fast tests
+uv run pytest tests/taskgen -m slow            # regenerates all 32 samples twice (long)
 ```
 
-The tests cover:
+They cover:
 
 - seed derivation and `Rng` determinism;
-- every operator applying and still compiling;
-- fusion;
-- batch determinism, and different hotkeys and tempos getting different tasks;
-- each gate rejecting what it should (identical, does not compile, too short, one edit from the original, another corpus function);
-- strip removing searchable names;
-- every committed sample compiling back to its exact object and regenerating from the public seed.
+- every operator (control flow, small edits, non-local) applying and still compiling; synthesised fragments surviving `-O2`; the visible rewrites, including literal escapes and printf conversions;
+- fusion, and the visible seed pinning what a miner can read;
+- batch determinism, different hotkeys and tempos getting different tasks, and every issued task carrying the Season 1 flags and verifying with `kober.checker.check`;
+- each gate rejecting what it should: identical, does not compile, too short, one edit from the original, another corpus function, an unmutated surviving helper, a corpus table, a target a grammar draw reproduces;
+- strip removing searchable names, and the header holding no initial values and following the seed's order;
+- every committed sample verifying with the checker, and all 32 regenerating byte for byte, `secret.c` included, in two processes with different `PYTHONHASHSEED` values;
+- the notices bundle being current and named by every sample.
 
 ## Known limits
 
+- **Not yet measured** (see Measurements). Until the samples are regenerated and attacked, there is no evidence yet that the new gates hold against the inversion attack. The resample gate stops what a draw-plus-climb finds; a smarter search, such as a solver over the synthesised fragments' constants, is not modelled.
+- **Cost.** About 70 CPU-seconds per issued task natively, and more with rejected attempts. That suits an offline base pool built once per season (proposal 4.3 step 4). The cheap per-validator final mutation layered on that pool is not built yet, so today every task pays the full gate.
 - The corpus leans on crypto and libm code (BearSSL 41%, musl math 18%). More general-purpose sources (sqlite, lua, stb) would widen it.
-- `helpers` lists every other function in the secret source, including ones the optimiser inlined away.
-- At `-O2` and `-Os`, GCC can split a cold part of a function into `<symbol>.cold`. The temporary adapter reads only `.text.<symbol>`; the checker should define how cold parts count.
-- Musl was fetched from a GitHub mirror. The tarball's embedded commit id is the v1.2.5 tag commit, but it should be cross-checked against `git.musl-libc.org` once that host answers.
-- Debian's gcc-13 builds PIE code by default. Season 1's pinned flags should state `-fPIE` or `-fno-pie` explicitly, because the choice changes how globals are addressed.
+- A validator whose compiles keep hitting sandbox limits rejects more mutants and so may issue different tasks from a faster one. That changes which tasks are issued, never whether a gate is skipped.

@@ -1,4 +1,5 @@
 {
+ "status": "superseded: measured on the previous generator (objdump-based adapter, no resample, helper or data gates); see docs/taskgen.md, Measurements",
  "seed": "kober-public-demo-seed-v1",
  "hotkeys": 16,
  "tempos": 2,

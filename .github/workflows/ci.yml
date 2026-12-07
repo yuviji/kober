@@ -257,7 +257,7 @@ jobs:
             uv run python -m kober.taskgen.report --results results --out docs/taskgen-measurements.json --samples-only --run-id '"$RUN_ID"'
             cp out/*.log results/
             echo "determinism status DET=$DET"
-            exit $DET
+            [ "$DET" -eq 0 ]
           '
           else
           scripts/dev/linux.sh '
@@ -283,7 +283,7 @@ jobs:
             uv run python -m kober.taskgen.report --results results --out docs/taskgen-measurements.json --run-id '"$RUN_ID"'
             cp out/*.log results/
             echo "determinism status DET=$DET"
-            exit $DET
+            [ "$DET" -eq 0 ]
           '
           fi
       - uses: actions/upload-artifact@v4

@@ -363,6 +363,8 @@ class Validator:
         dev = [type(c).__name__ for c in (self.task_source, self.checker) if getattr(c, "dev_only", False)]
         if self.checker.version != self.cfg.checker_version:
             dev.append(f"checker {self.checker.version!r} (the Season pins {self.cfg.checker_version!r})")
+        if getattr(self.args, "allow_private_axons", False):
+            dev.append("--allow-private-axons")
         if dev:
             await require_dev_chain(client, self.args.network, ", ".join(dev))
             log.warning("dev-only parts allowed on this dev chain (sudo //Alice, not testnet or finney): %s", dev)

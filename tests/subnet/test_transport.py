@@ -628,7 +628,7 @@ def test_public_axons_are_allowed(axon):
 @pytest.mark.parametrize("axon", [
     "127.0.0.1:8101", "10.0.0.3:8101", "172.16.0.1:8101", "192.168.1.5:8101", "169.254.169.254:80",
     "100.64.0.1:8101", "224.0.0.1:8101", "240.0.0.1:8101", "0.0.0.0:8101", "255.255.255.255:8101",
-    "[::1]:8101", "[fe80::1]:8101", "[fc00::1]:8101", "[ff02::1]:8101", "[::]:8101", "[::ffff:127.0.0.1]:8101",
+    "[::1]:8101", "[fe80::1]:8101", "[fec0::1]:8101", "[fc00::1]:8101", "[ff02::1]:8101", "[::]:8101", "[::ffff:127.0.0.1]:8101",
     "localhost:8101", "example.com:8101", "8.8.8.8", "8.8.8.8:0", "8.8.8.8:x", "",
 ])
 def test_non_public_axons_are_refused(axon):
@@ -645,6 +645,7 @@ def test_validator_skips_private_axons_unless_localnet_allows_them(tmp_path, all
 
 
 def test_a_replayed_signed_request_is_rejected():
+    # Guards the bittensor pin: 11.3.8's verify already defaults to a module-level nonce store.
     async def go():
         _, server, axon = await start_miner()
         async with aiohttp.ClientSession() as session:

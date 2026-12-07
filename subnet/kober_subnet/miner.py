@@ -6,10 +6,17 @@
 Only requests signed by an active validator are served (`trusted_validators`):
 a permit holder that serves no axon, has set weights within the last
 --active-tempos tempos, and is among the --top-validators largest such
-stakes, holding at least --min-validator-share of their total and at least
---min-validator-stake alpha. A permit alone is not enough: on a small subnet
-every staked neuron, miners included, holds one, and a miner could relay its
-own private tasks to other miners.
+stakes (default: the subnet's MaxAllowedValidators), holding at least
+--min-validator-share of their total and at least --min-validator-stake
+alpha. A permit alone is not enough: on a small subnet every staked neuron,
+miners included, holds one, and a miner could relay its own private tasks to
+other miners.
+
+Each validator gets at most one batch per epoch, of at most the Season's batch
+size plus its long-horizon tasks, and only with the current epoch's deadline
+(LastEpochBlock + deadline_blocks). Re-sending the same batch is a no-op;
+any other batch that epoch is refused with 409. Jobs are kept per validator
+for its last JOB_EPOCHS batches, so no caller can evict another's answers.
 
 The solving itself is a pluggable strategy (kober_subnet.miners.*).
 """
@@ -29,11 +36,12 @@ from dataclasses import dataclass
 import bittensor as bt
 from aiohttp import web
 
+from .config import SEASON_1, SeasonConfig
 from .protocol import ANSWERS_PATH, RESPONSE_METHOD, TASKS_PATH, AnswerQuery, AnswerSet, TaskBatch, TaskRequest
 
 log = logging.getLogger("kober.miner")
 VALIDATOR_REFRESH_S = 30
-MAX_JOBS = 1024  # remembered (validator, task_id) answers; oldest dropped first
+JOB_EPOCHS = 2  # batches kept per validator: this epoch's, and the last one's for its late polls
 SOLVE_CONCURRENCY = 4
 
 
@@ -48,7 +56,7 @@ class CallerPolicy:
 
     min_stake: float = 10.0  # alpha; an absolute floor the operator sets per network
     min_share: float = 0.01  # of the stake held by all eligible callers
-    top_k: int = 16
+    top_k: int | None = None  # None: the subnet's MaxAllowedValidators, read from chain
     # A validator sets weights about once per tempo, at the end of its round
     # (epoch start + 225 + grace). Three tempos is the window that still
     # covers one skipped round (a restart mid-epoch); two cut our own
@@ -60,16 +68,22 @@ def serves_axon(n) -> bool:
     return bool(n.axon) and not str(n.axon).startswith("0.0.0.0")
 
 
-def trusted_validators(neurons: Iterable, block: int, tempo: int, policy: CallerPolicy) -> set[str]:
+def trusted_validators(
+    neurons: Iterable, block: int, tempo: int, policy: CallerPolicy, max_validators: int | None = None
+) -> set[str]:
     """Hotkeys allowed to send tasks.
 
     Eligible: a validator permit, no published axon (a miner needs one to
     receive its own tasks, so a relaying miner is refused whatever its
     stake), and a weight set within policy.active_tempos tempos. Trusted: the
-    top_k eligible by alpha stake that also hold min_share of the eligible
-    total and min_stake alpha. The bar is relative, so it rises with the
-    subnet instead of being outgrown by a miner's accumulating stake.
+    top_k eligible by alpha stake (top_k None: max_validators, the chain's
+    MaxAllowedValidators) that also hold min_share of the eligible total and
+    min_stake alpha. The bar is relative, so it rises with the subnet instead
+    of being outgrown by a miner's accumulating stake.
     """
+    top_k = policy.top_k if policy.top_k is not None else max_validators
+    if top_k is None:
+        raise ValueError("top_k is unset: pass the chain's MaxAllowedValidators")
     window = policy.active_tempos * tempo
     eligible = [
         n for n in neurons
@@ -77,18 +91,30 @@ def trusted_validators(neurons: Iterable, block: int, tempo: int, policy: Caller
     ]
     total = sum(n.alpha_stake.alpha for n in eligible)
     bar = max(policy.min_stake, policy.min_share * total)
-    ranked = sorted(eligible, key=lambda n: (-n.alpha_stake.alpha, n.hotkey))[: policy.top_k]
+    ranked = sorted(eligible, key=lambda n: (-n.alpha_stake.alpha, n.hotkey))[:top_k]
     return {n.hotkey for n in ranked if n.alpha_stake.alpha >= bar}
+
+
+async def max_validators(client, netuid: int) -> int:
+    return int(await client.query(("SubtensorModule", "MaxAllowedValidators"), [netuid]))
 
 
 def parse_offsets(text: str) -> tuple[int, ...]:
     return tuple(int(x) for x in text.split(",") if x.strip()) if text else ()
 
 
+@dataclass
+class Batch:
+    """One validator's batch for one epoch: its task ids and a solving job per task."""
+
+    task_ids: frozenset[str]
+    jobs: dict[str, asyncio.Task]
+
+
 class Miner:
     def __init__(
         self, signer, netuid: int, strategy, strategy_name: str,
-        policy: CallerPolicy = CallerPolicy(), answer_offsets: tuple[int, ...] = (),
+        policy: CallerPolicy = CallerPolicy(), answer_offsets: tuple[int, ...] = (), cfg: SeasonConfig = SEASON_1,
     ):
         """`signer` is anything bt.resolve_signer accepts; `strategy` has solve(TaskRequest, hotkey) -> str.
 
@@ -103,11 +129,17 @@ class Miner:
         self.strategy_name = strategy_name
         self.policy = policy
         self.answer_offsets = answer_offsets
+        self.cfg = cfg
+        self.max_tasks = cfg.batch_size + cfg.long_horizon_max_tasks
         self.validators: set[str] = set()
         self.validators_at = float("-inf")
         self.client = None
-        self.jobs: OrderedDict[tuple[str, str], asyncio.Task] = OrderedDict()
+        # validator hotkey -> deadline_block -> its batch for that epoch, oldest first
+        self.batches: dict[str, OrderedDict[int, Batch]] = {}
         self.solving = asyncio.Semaphore(SOLVE_CONCURRENCY)
+
+    def jobs(self) -> list[asyncio.Task]:
+        return [j for per in self.batches.values() for b in per.values() for j in b.jobs.values()]
 
     async def refresh_validators(self) -> None:
         """Re-read the metagraph at most every VALIDATOR_REFRESH_S; keep the last set if the chain is away."""
@@ -116,10 +148,11 @@ class Miner:
         try:
             mg = await self.client.subnets.metagraph(self.netuid, commitments=False)
             status = await self.client.read("epoch_status", netuid=self.netuid)
+            cap = None if self.policy.top_k is not None else await max_validators(self.client, self.netuid)
         except Exception as e:
             log.warning("metagraph refresh failed (%s); keeping %d known validators", type(e).__name__, len(self.validators))
             return
-        self.validators = trusted_validators(mg.neurons, status["block"], status["tempo"], self.policy)
+        self.validators = trusted_validators(mg.neurons, status["block"], status["tempo"], self.policy, cap)
         self.validators_at = time.monotonic()
 
     async def authenticate(self, request: web.Request, path: str) -> tuple[str | None, bytes, web.Response | None]:
@@ -164,15 +197,35 @@ class Miner:
             batch = TaskBatch.from_json(body)
         except (ValueError, KeyError, TypeError) as e:
             return web.json_response({"error": f"bad batch: {e}"}, status=400)
+        if len(batch.tasks) > self.max_tasks:
+            return web.json_response({"error": f"a batch holds at most {self.max_tasks} tasks"}, status=409)
+        try:
+            status = await self.client.read("epoch_status", netuid=self.netuid)
+        except Exception as e:
+            log.warning("epoch status unavailable (%s); refusing the batch for now", type(e).__name__)
+            return web.json_response({"error": "miner cannot read the chain; send again"}, status=503)
+        deadline = status["last_epoch_block"] + self.cfg.deadline_blocks
+        if {t.deadline_block for t in batch.tasks} != {deadline}:
+            return web.json_response({"error": f"this epoch's deadline is block {deadline}"}, status=409)
+        ids = frozenset(t.task_id for t in batch.tasks)
+        if len(ids) != len(batch.tasks):
+            return web.json_response({"error": "duplicate task ids"}, status=400)
+        mine = self.batches.setdefault(validator, OrderedDict())
+        held = mine.get(deadline)
+        if held is not None:
+            if held.task_ids != ids:
+                return web.json_response({"error": "one batch per validator per epoch; this epoch's is taken"}, status=409)
+            return web.json_response({"accepted": len(ids)}, status=202)  # a re-send
+        jobs = {}
         for position, task in enumerate(batch.tasks):
-            key = (validator, task.task_id)
-            if key not in self.jobs:
-                hold = task.deadline_block + self.answer_offsets[position] if position < len(self.answer_offsets) else None
-                self.jobs[key] = asyncio.create_task(self._solve(task, validator, hold))
-        while len(self.jobs) > MAX_JOBS:
-            _, oldest = self.jobs.popitem(last=False)
-            oldest.cancel()
-        return web.json_response({"accepted": len(batch.tasks)}, status=202)
+            hold = task.deadline_block + self.answer_offsets[position] if position < len(self.answer_offsets) else None
+            jobs[task.task_id] = asyncio.create_task(self._solve(task, validator, hold))
+        mine[deadline] = Batch(ids, jobs)
+        while len(mine) > JOB_EPOCHS:
+            _, oldest = mine.popitem(last=False)
+            for job in oldest.jobs.values():
+                job.cancel()
+        return web.json_response({"accepted": len(ids)}, status=202)
 
     async def handle_answers(self, request: web.Request) -> web.Response:
         validator, body, error = await self.authenticate(request, ANSWERS_PATH)
@@ -182,9 +235,10 @@ class Miner:
             query = AnswerQuery.from_json(body)
         except (ValueError, KeyError, TypeError) as e:
             return web.json_response({"error": f"bad query: {e}"}, status=400)
+        jobs = {tid: j for b in self.batches.get(validator, {}).values() for tid, j in b.jobs.items()}
         ready = {}
         for task_id in query.task_ids:
-            job = self.jobs.get((validator, task_id))
+            job = jobs.get(task_id)
             if job is not None and job.done() and not job.cancelled() and job.exception() is None:
                 ready[task_id] = job.result()
         out = AnswerSet(ready, {"strategy": self.strategy_name}).to_json()
@@ -253,7 +307,7 @@ def main() -> None:
     p.add_argument("--min-validator-share", type=float, default=default.min_share,
                    help="a caller's minimum share of the stake held by all eligible callers")
     p.add_argument("--top-validators", type=int, default=default.top_k,
-                   help="serve only the N largest eligible callers by stake")
+                   help="serve only the N largest eligible callers by stake (default: the subnet's MaxAllowedValidators)")
     p.add_argument("--active-tempos", type=int, default=default.active_tempos,
                    help="a caller must have set weights within this many tempos")
     p.add_argument("--answer-offsets", default="",

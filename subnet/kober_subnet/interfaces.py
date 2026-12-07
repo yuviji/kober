@@ -54,6 +54,10 @@ class Verdict:
     reject_reason: Optional[str]
     checker_version: str
     status: str = JUDGED
+    # How a not-judged first check was settled: "retried" (judged on the quiet
+    # retry), "fault_follows_submission" (the task's own source still judged
+    # exact, so the answer scores 0), "over_cap" (past max_unjudged_tasks).
+    settled: Optional[str] = None
 
     @property
     def judged(self) -> bool:

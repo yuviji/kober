@@ -53,6 +53,11 @@ class SeasonConfig:
     # Running score S <- (1 - ema_alpha) * S + ema_alpha * B (4.4)
     ema_alpha: float = 0.1
 
+    # A task the checker could not judge (a validator-side fault) is left out
+    # of B. At most this many per miner per round; beyond it they score 0, so
+    # a miner cannot turn unsolved tasks into exclusions by loading the host.
+    max_unjudged_tasks: int = 1
+
     # Floor and utilisation (4.5). Q_target = target_miners * (1 - floor): the
     # sum of q when target_miners miners each match every task, so each has
     # B = 1 every tempo and its running score has converged to S = 1.

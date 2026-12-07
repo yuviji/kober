@@ -25,7 +25,7 @@ from kober_subnet.interfaces import Task, Verdict
 from kober_subnet.link import MinerLink, audit_response, new_session
 from kober_subnet.miner import CallerPolicy, Miner, trusted_validators
 from kober_subnet.protocol import ANSWERS_PATH, MAX_SOURCE_BYTES, RESPONSE_METHOD, TASKS_PATH, AnswerSet, TaskRequest
-from kober_subnet.validator import Validator, load_components
+from kober_subnet.validator import Validator, chain_key, load_components
 
 VALIDATOR = Keypair.create_from_uri("//Alice")
 MINER = Keypair.create_from_uri("//Bob")
@@ -36,6 +36,9 @@ STALE_VALIDATOR = Keypair.create_from_uri("//Dave")  # permit and stake, no weig
 TINY_VALIDATOR = Keypair.create_from_uri("//Two")  # permit, active, under 1% of the eligible stake
 HEAD = 10_000
 TEMPO = 360
+EPOCH = HEAD - 100  # the current epoch's start block (LastEpochBlock)
+DEADLINE = EPOCH + SEASON_1.deadline_blocks
+MAX_VALIDATORS = 64
 POLICY = CallerPolicy(min_stake=10.0, min_share=0.01, top_k=16, active_tempos=2)  # 720 blocks
 
 
@@ -60,20 +63,26 @@ NEURONS = [
 class FakeChain:
     """Metagraph and epoch status for the miner's caller gate; a scripted block counter for the validator.
 
-    block() returns the scripted blocks in order, then counts up by one per call.
+    block() returns the scripted blocks in order, then counts up by one per call. The epoch
+    starts at `epoch_start`, so the miner expects deadline_block = epoch_start + 225.
     """
 
-    def __init__(self, blocks=None):
+    def __init__(self, blocks=None, epoch_start=EPOCH):
         self.subnets = SimpleNamespace(metagraph=self._metagraph)
         self.blocks = list(blocks or [])
         self.last = HEAD
+        self.epoch_start = epoch_start
 
     async def _metagraph(self, netuid, commitments=False):
         return SimpleNamespace(neurons=NEURONS)
 
     async def read(self, what, netuid=None):
         assert what == "epoch_status"
-        return {"block": HEAD, "tempo": TEMPO}
+        return {"block": HEAD, "tempo": TEMPO, "epoch_index": 1, "last_epoch_block": self.epoch_start}
+
+    async def query(self, key, params):
+        assert key == ("SubtensorModule", "MaxAllowedValidators")
+        return MAX_VALIDATORS
 
     async def block(self):
         self.last = self.blocks.pop(0) if self.blocks else self.last + 1
@@ -86,8 +95,8 @@ class FakeChain:
 class ClockChain(FakeChain):
     """Blocks follow the wall clock: one every `block_time` seconds from `start`."""
 
-    def __init__(self, start: int, block_time: float = 0.05):
-        super().__init__()
+    def __init__(self, start: int, block_time: float = 0.05, epoch_start=EPOCH):
+        super().__init__(epoch_start=epoch_start)
         self.start, self.t0, self.bt = start, time.monotonic(), block_time
 
     async def block(self):
@@ -97,10 +106,10 @@ class ClockChain(FakeChain):
         return self.bt
 
 
-def task(i: int) -> Task:
+def task(i: int, deadline: int = DEADLINE) -> Task:
     req = TaskRequest(
         task_id=f"t{i}", round=1, object_b64=base64.b64encode(b"\x7fELF").decode(), symbol=f"fn_{i}",
-        tier="O2", flags=("-O2",), context_header="", deadline_block=0,
+        tier="O2", flags=("-O2",), context_header="", deadline_block=deadline,
     )
     return Task(request=req, instruction_count=16, source="")
 
@@ -115,15 +124,15 @@ async def serve(app: web.Application):
     return server, f"127.0.0.1:{server.port}"
 
 
-async def start_miner(strat=None, chain=None, offsets=(), signer=MINER):
-    miner = Miner(signer, 2, strat or strategy(), "test", POLICY, offsets)
+async def start_miner(strat=None, chain=None, offsets=(), signer=MINER, cfg=SEASON_1):
+    miner = Miner(signer, 2, strat or strategy(), "test", POLICY, offsets, cfg)
     miner.client = chain or FakeChain()
     server, axon = await serve(miner.app())
     return miner, server, axon
 
 
 async def until_done(miner):
-    while not all(j.done() for j in miner.jobs.values()):
+    while not all(j.done() for j in miner.jobs()):
         await asyncio.sleep(0.01)
 
 
@@ -148,6 +157,16 @@ def test_the_stake_bar_is_relative_to_the_eligible_stake():
     assert TINY_VALIDATOR.ss58_address in trusted_validators(NEURONS, HEAD, TEMPO, replace(POLICY, min_share=0.005))
     assert trusted_validators(NEURONS, HEAD, TEMPO, replace(POLICY, top_k=1)) == {OTHER_VALIDATOR.ss58_address}
     assert trusted_validators(NEURONS, HEAD, TEMPO, replace(POLICY, min_stake=3000.0)) == {OTHER_VALIDATOR.ss58_address}
+
+
+def test_top_k_defaults_to_the_chains_max_validators():
+    default = replace(POLICY, top_k=None)
+    assert trusted_validators(NEURONS, HEAD, TEMPO, default, max_validators=1) == {OTHER_VALIDATOR.ss58_address}
+    assert trusted_validators(NEURONS, HEAD, TEMPO, default, max_validators=MAX_VALIDATORS) == trusted_validators(
+        NEURONS, HEAD, TEMPO, POLICY
+    )
+    with pytest.raises(ValueError):
+        trusted_validators(NEURONS, HEAD, TEMPO, default)
 
 
 def test_issue_then_poll_returns_signed_answers():
@@ -176,7 +195,7 @@ def test_staked_permit_holder_serving_an_axon_gets_403():
                 status = resp.status
             relayed = await MinerLink(STAKED_MINER, session).issue(axon, MINER.ss58_address, [task(1).request])
         await server.close()
-        return status, relayed, miner.jobs
+        return status, relayed, miner.jobs()
 
     status, relayed, jobs = asyncio.run(go())
     assert status == 403
@@ -208,6 +227,72 @@ def test_answers_are_kept_per_validator():
         return other
 
     assert asyncio.run(go()).answers == {}
+
+
+def test_a_validator_gets_one_batch_per_epoch_with_this_epochs_deadline():
+    cap = SEASON_1.batch_size + SEASON_1.long_horizon_max_tasks
+
+    async def go():
+        miner, server, axon = await start_miner()
+        async with new_session() as session:
+            mine, other = MinerLink(VALIDATOR, session), MinerLink(OTHER_VALIDATOR, session)
+            sent = {
+                "first": await mine.issue(axon, MINER.ss58_address, [task(1).request, task(2).request]),
+                "re-sent": await mine.issue(axon, MINER.ss58_address, [task(1).request, task(2).request]),
+                "second batch": await mine.issue(axon, MINER.ss58_address, [task(3).request]),
+                "wrong deadline": await other.issue(axon, MINER.ss58_address, [task(4, DEADLINE + 1).request]),
+                "too many": await other.issue(axon, MINER.ss58_address, [task(10 + i).request for i in range(cap + 1)]),
+                "other validator": await other.issue(axon, MINER.ss58_address, [task(5).request]),
+            }
+        await server.close()
+        return sent, len(miner.jobs())
+
+    sent, jobs = asyncio.run(go())
+    assert sent == {"first": True, "re-sent": True, "second batch": False, "wrong deadline": False,
+                    "too many": False, "other validator": True}
+    assert jobs == 3
+
+
+def test_a_flood_from_one_validator_leaves_anothers_answers_intact():
+    """64 batches from one trusted caller: one is taken, the rest refused, and nothing of another validator's is evicted."""
+
+    async def go():
+        miner, server, axon = await start_miner()
+        async with new_session() as session:
+            honest, flooder = MinerLink(VALIDATOR, session), MinerLink(OTHER_VALIDATOR, session)
+            assert await honest.issue(axon, MINER.ss58_address, [task(1).request, task(2).request])
+            await until_done(miner)
+            before = await honest.poll(axon, MINER.ss58_address, ["t1", "t2"])
+            taken = 0
+            for b in range(64):
+                reqs = [replace(task(1000 + 8 * b + i).request, task_id=f"flood-{b}-{i}") for i in range(8)]
+                taken += await flooder.issue(axon, MINER.ss58_address, reqs)
+            after = await honest.poll(axon, MINER.ss58_address, ["t1", "t2"])
+        await server.close()
+        return sorted(before.answers), taken, len(miner.jobs()), sorted(after.answers)
+
+    before, taken, jobs, after = asyncio.run(go())
+    assert before == after == ["t1", "t2"]
+    assert taken == 1 and jobs == 2 + 8
+
+
+def test_old_batches_are_dropped_per_validator_only():
+    async def go():
+        chain = FakeChain()
+        miner, server, axon = await start_miner(chain=chain)
+        async with new_session() as session:
+            mine, other = MinerLink(VALIDATOR, session), MinerLink(OTHER_VALIDATOR, session)
+            assert await other.issue(axon, MINER.ss58_address, [task(0).request])
+            for epoch in range(4):
+                chain.epoch_start = EPOCH + epoch * TEMPO
+                deadline = chain.epoch_start + SEASON_1.deadline_blocks
+                assert await mine.issue(axon, MINER.ss58_address, [task(epoch + 1, deadline).request])
+        await server.close()
+        return {h[:4]: list(b) for h, b in miner.batches.items()}
+
+    kept = asyncio.run(go())
+    assert kept[VALIDATOR.ss58_address[:4]] == [DEADLINE + 2 * TEMPO, DEADLINE + 3 * TEMPO]
+    assert kept[OTHER_VALIDATOR.ss58_address[:4]] == [DEADLINE]
 
 
 def test_oversized_answer_body_is_dropped_unread():
@@ -294,26 +379,32 @@ def test_hanging_axons_do_not_starve_an_honest_miner():
     assert accepted and took < 2.0
 
 
-def make_validator(tmp_path, checker, cfg=SEASON_1, task_source=None, **overrides):
+TEST_CHAIN = {"genesis": "0x2c747cf1842e9b0a", "netuid": 2, "subnet_registered_at": 1}
+CHAIN_DIR = chain_key(TEST_CHAIN)
+
+
+def make_validator(tmp_path, checker, cfg=SEASON_1, task_source=None, chain=TEST_CHAIN, **overrides):
     args = argparse.Namespace(
         state_dir=str(tmp_path), workers=2, poll_blocks=2, netuid=2, late_grace_blocks=0,
-        max_issue_lag=50, keep_source_rounds=24, network="ws://127.0.0.1:9944",
+        max_issue_lag=50, keep_source_rounds=24, network="ws://127.0.0.1:9944", watchdog_seconds=0.01,
     )
     for k, v in overrides.items():
         setattr(args, k, v)
-    return Validator(args, task_source=task_source, checker=checker, cfg=cfg, wallet=VALIDATOR)
+    v = Validator(args, task_source=task_source, checker=checker, cfg=cfg, wallet=VALIDATOR)
+    v.bind_chain(chain)
+    return v
 
 
 STUB_CHECKER = SimpleNamespace(version="stub", check=lambda t, src: Verdict(True, 1.0, None, "stub"))
 
 
-def collect(tmp_path, blocks, deadline, strat=None, wait=True):
+def collect(tmp_path, blocks, deadline, strat=None, wait=True, **overrides):
     async def go():
-        miner, server, axon = await start_miner(strat)
-        validator = make_validator(tmp_path, STUB_CHECKER)
+        miner, server, axon = await start_miner(strat, chain=FakeChain(epoch_start=deadline - SEASON_1.deadline_blocks))
+        validator = make_validator(tmp_path, STUB_CHECKER, **overrides)
         async with aiohttp.ClientSession() as session:
             link = MinerLink(VALIDATOR, session)
-            tasks = [task(1), task(2)]
+            tasks = [task(1, deadline), task(2, deadline)]
             if wait:  # issue first so the answers are ready by the first poll
                 await link.issue(axon, MINER.ss58_address, [t.request for t in tasks])
                 await until_done(miner)
@@ -331,16 +422,22 @@ def summary(out):
 def test_answers_held_by_the_deadline_block_are_checked(tmp_path):
     out = collect(tmp_path, blocks=[149, 151, 151], deadline=151)
     assert summary(out) == {"t1": (True, None, 151), "t2": (True, None, 151)}
-    stored = sorted(p.name for p in (tmp_path / "sources" / "r1").iterdir())
+    stored = sorted(p.name for p in (tmp_path / CHAIN_DIR / "sources" / "r1").iterdir())
     assert len([n for n in stored if n.endswith(".c")]) == 2  # content-addressed
     assert len([n for n in stored if n.startswith("resp-")]) == 1  # the signed response they came in
     assert {o.response_sha256 for o in out.values()} == {stored[-1][5:-5]}
 
 
-def test_answers_received_after_the_deadline_block_are_late(tmp_path):
+def test_a_poll_sent_on_the_deadline_block_is_on_time_whenever_its_reply_lands(tmp_path):
+    """The poll goes out at block 151 = deadline; the chain is at 152 by the time the reply is read."""
     out = collect(tmp_path, blocks=[149, 151, 152], deadline=151)
-    assert summary(out) == {"t1": (False, "late", 152), "t2": (False, "late", 152)}
-    assert len(list((tmp_path / "sources" / "r1").glob("*.c"))) == 2  # late sources are kept too
+    assert summary(out) == {"t1": (True, None, 151), "t2": (True, None, 151)}
+
+
+def test_answers_polled_after_the_deadline_block_are_late(tmp_path):
+    out = collect(tmp_path, blocks=[149, 153], deadline=151, late_grace_blocks=5)
+    assert summary(out) == {"t1": (False, "late", 153), "t2": (False, "late", 153)}
+    assert len(list((tmp_path / CHAIN_DIR / "sources" / "r1").glob("*.c"))) == 2  # late sources are kept too
 
 
 def test_no_poll_once_the_chain_is_past_the_deadline(tmp_path):
@@ -409,7 +506,7 @@ def test_slow_miner_one_answer_on_time_one_late(tmp_path):
     """Answers released on the chain's clock: 30 blocks before the deadline at 1040, 15 after it, and at once."""
 
     async def go():
-        chain = ClockChain(start=1000, block_time=0.05)
+        chain = ClockChain(start=1000, block_time=0.05, epoch_start=1040 - SEASON_1.deadline_blocks)
         miner, server, axon = await start_miner(chain=chain, offsets=(-30, 15))
         validator = make_validator(tmp_path, STUB_CHECKER, poll_blocks=4, late_grace_blocks=30)
         async with new_session() as session:

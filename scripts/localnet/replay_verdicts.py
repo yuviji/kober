@@ -10,13 +10,20 @@ Every stored answer is also checked against the miner-signed response it came
 in (`link.audit_response`): the signature must verify for the line's hotkey
 and the response must carry exactly that source for that task.
 
+Lines a not-judged first check settled ("settled": retried, over_cap,
+fault_follows_submission) are tallied by how they were settled; a retried one
+is re-checked like any other.
+
 Localnet only. Usage (from subnet/):
   .venv/bin/python ../scripts/localnet/replay_verdicts.py [round ...]
-With no rounds, replays every round whose sources are still stored.
+With no rounds, replays every round whose sources are still stored. The state
+is the validator's per-chain directory (<state>/<genesis>-<netuid>-<registered
+block>), the most recently written one unless KOBER_CHAIN_STATE names it.
 """
 
 import hashlib
 import json
+import os
 import sys
 from collections import Counter
 from pathlib import Path
@@ -28,7 +35,12 @@ from kober_subnet.validator import SourceStore, verdict_record
 
 LOCAL = "ws://127.0.0.1:9944"
 
-state = Path.home() / ".kober-localnet/validator"
+root = Path.home() / ".kober-localnet/validator"
+if os.environ.get("KOBER_CHAIN_STATE"):
+    state = Path(os.environ["KOBER_CHAIN_STATE"])
+else:
+    state = max((p.parent for p in root.glob("*/verdicts.jsonl")), key=lambda d: (d / "verdicts.jsonl").stat().st_mtime)
+print(f"state: {state}")
 store = SourceStore(state / "sources", keep_rounds=0)
 if sys.argv[1:]:
     rounds = {int(r) for r in sys.argv[1:]}
@@ -74,7 +86,7 @@ def audit(line: dict, source: str) -> None:
 
 
 for line in lines:
-    reason, status = line["reject_reason"], line.get("status", "judged")
+    reason, status, settled = line["reject_reason"], line.get("status", "judged"), line.get("settled")
     if reason == "no_answer":
         if line["source_sha256"] is None:
             tally["no_answer"] += 1
@@ -96,10 +108,12 @@ for line in lines:
         batches[key] = {t.task_id: t for t in src.batch(*key)}
     task = batches[key][line["task_id"]]
     rec = verdict_record(task, line["hotkey"], chk.check(task, source), source)
-    logged = {**line, "status": status}
+    logged = {**line, "status": status, "settled": None}
     diff = {k: (logged.get(k), rec[k]) for k in rec if logged.get(k) != rec[k]}
     if status == "not_judged":
         tally["not_judged, re-checked now as " + rec["status"]] += 1
+    elif settled in ("over_cap", "fault_follows_submission"):
+        tally[f"settled {settled}, re-checked now as {rec['status']} exact={rec['exact']}"] += 1
     elif diff:
         problem("verdict", line, diff)
     else:

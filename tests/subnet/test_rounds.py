@@ -7,17 +7,20 @@ Real Miner apps run in-process; a fake client stands in for the chain.
 import asyncio
 import base64
 import json
+import threading
+import time
 from collections import Counter
 from types import SimpleNamespace
 
 import pytest
+from bittensor.balance import Balance
 from kober_subnet.config import SeasonConfig
 from kober_subnet.dev import NotLocalnet, PUBLIC_GENESIS, alice_ss58, require_dev_chain
 from kober_subnet.interfaces import NOT_JUDGED, Task, Verdict
 from kober_subnet.link import MinerLink, new_session
 from kober_subnet.protocol import TaskRequest
-from kober_subnet.validator import ScoreBook, SourceStore, VerdictLog
-from test_transport import MINER, OUTSIDER, VALIDATOR, FakeChain, make_validator, start_miner
+from kober_subnet.validator import SourceStore, VerdictLog, chain_key
+from test_transport import MINER, OUTSIDER, TEST_CHAIN, VALIDATOR, FakeChain, make_validator, start_miner, strategy
 
 CFG = SeasonConfig(deadline_blocks=400)
 EPOCH_START = 5000
@@ -52,10 +55,22 @@ def exact(task, src):
     return Verdict(True, 1.0, None, "stub")
 
 
+def node(uid, hotkey, axon=None, permit=False, alpha=0.0, last_update=1):
+    return SimpleNamespace(
+        uid=uid, hotkey=hotkey, axon=axon, block_at_registration=1, validator_permit=permit,
+        alpha_stake=Balance.from_alpha(alpha, netuid=2), last_update=last_update,
+    )
+
+
+def validator_node(last_update=EPOCH_START - 10):
+    """This validator: a permit, no axon, the only stake, weights set last_update."""
+    return node(9, VALIDATOR.ss58_address, permit=True, alpha=1000.0, last_update=last_update)
+
+
 class RoundChain(FakeChain):
     def __init__(self, neurons, start=EPOCH_START, round_=ROUND, epoch_start=EPOCH_START):
-        super().__init__([start])
-        self.round, self.epoch_start = round_, epoch_start
+        super().__init__([start], epoch_start=epoch_start)
+        self.round, self.last = round_, start
         mg = SimpleNamespace(neurons=neurons, owner_hotkey=OWNER, by_hotkey=lambda h: next((n for n in neurons if n.hotkey == h), None))
         self.subnets = SimpleNamespace(metagraph=self._mg(mg))
 
@@ -69,19 +84,25 @@ class RoundChain(FakeChain):
         return {"epoch_index": self.round, "last_epoch_block": self.epoch_start, "tempo": 360, "block": self.last}
 
 
-def run_round(tmp_path, judge, rounds=1, start=EPOCH_START):
+def miner_chain():
+    return FakeChain(epoch_start=EPOCH_START)
+
+
+def run_round(tmp_path, judge, rounds=1, start=EPOCH_START, me=None, task_source=None, cfg=CFG, seed=None):
     """Score ROUND `rounds` times (a retry repeats it) against two real miners; returns (results, verdict lines)."""
 
     async def go():
-        m1, s1, a1 = await start_miner()
-        m2, s2, a2 = await start_miner(signer=OUTSIDER)
+        m1, s1, a1 = await start_miner(chain=miner_chain(), cfg=cfg)
+        m2, s2, a2 = await start_miner(signer=OUTSIDER, chain=miner_chain(), cfg=cfg)
         neurons = [
-            SimpleNamespace(uid=0, hotkey=OWNER, axon=None, block_at_registration=1),
-            SimpleNamespace(uid=1, hotkey=MINER.ss58_address, axon=a1, block_at_registration=1),
-            SimpleNamespace(uid=2, hotkey=OUTSIDER.ss58_address, axon=a2, block_at_registration=1),
+            node(0, OWNER),
+            node(1, MINER.ss58_address, axon=a1),
+            node(2, OUTSIDER.ss58_address, axon=a2),
+            me or validator_node(),
         ]
-        v = make_validator(tmp_path, checker(judge), cfg=CFG, task_source=TwoTasks())
-        v.scores = ScoreBook(tmp_path / "scores.json", {"genesis": "x", "netuid": 2, "subnet_registered_at": 1})
+        v = make_validator(tmp_path, checker(judge), cfg=cfg, task_source=task_source or TwoTasks())
+        if seed:
+            v.scores.commit(ROUND - 1, {uid: (n.hotkey, 1, S) for uid, S in seed.items() for n in neurons if n.uid == uid})
         results = []
         async with new_session() as session:
             link = MinerLink(VALIDATOR, session)
@@ -92,7 +113,7 @@ def run_round(tmp_path, judge, rounds=1, start=EPOCH_START):
         return v, results
 
     v, results = asyncio.run(go())
-    path = tmp_path / "verdicts.jsonl"
+    path = v.verdicts.path
     lines = [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
     return v, results, lines
 
@@ -135,20 +156,118 @@ def test_a_validator_side_fault_is_not_judged_and_not_scored(tmp_path):
     assert record["batch"] == {"1": 1.0, "2": 1.0}  # B over the judged task only
 
 
-def test_not_judged_verdicts_are_skipped_and_an_unjudged_batch_keeps_its_score(tmp_path):
-    """The real checker's contract: status not_judged for host-side failures. Such tasks are not counted;
-    a miner none of whose tasks was judged keeps its running score instead of decaying toward 0."""
+def unjudged_on(*symbols):
+    """The real checker's contract: status not_judged for host-side failures, here on the given symbols."""
 
     def judge(task, src):
-        if task.request.symbol.startswith("bad") or task.request.symbol == "fn_1":
+        if task.request.symbol.startswith(symbols):
             return Verdict(False, 0.0, "toolchain_error", "stub", NOT_JUDGED)
         return Verdict(task.request.symbol == "fn_0", 0.5, None, "stub")
 
-    v, [(wv, record)], lines = run_round(tmp_path, judge)
-    assert record["batch"] == {"1": 1.0, "2": None}  # MINER: fn_0 exact, fn_1 not counted; OUTSIDER: nothing judged
+    return judge
+
+
+def test_one_unjudged_task_per_miner_is_left_out_and_the_next_scores_zero(tmp_path):
+    """MINER: fn_0 exact, fn_1 not judged (left out of B). OUTSIDER: both not judged; the first is
+    left out, the second is past the cap of one and scores 0."""
+    v, [(wv, record)], lines = run_round(tmp_path, unjudged_on("bad", "fn_1"))
+    assert record["batch"] == {"1": 1.0, "2": 0.0}
     assert record["running"] == {"1": 0.1, "2": 0.0}
-    assert {l["status"] for l in by_uid(lines)[2]} == {"not_judged"}
-    assert all(l["s"] is None for l in by_uid(lines)[2])
+    outsider = sorted((l["status"], l["settled"], l["s"]) for l in by_uid(lines)[2])
+    assert outsider == [("judged", "over_cap", 0.0), ("not_judged", None, None)]
+
+
+def test_an_unjudged_batch_keeps_its_running_score(tmp_path):
+    """With room for two exclusions, a miner none of whose tasks was judged keeps S instead of decaying."""
+    cfg = SeasonConfig(deadline_blocks=400, max_unjudged_tasks=2)
+    v, [(wv, record)], lines = run_round(tmp_path, unjudged_on("bad"), cfg=cfg, seed={2: 0.5})
+    assert record["batch"] == {"1": 0.5, "2": None}  # MINER: fn_0 exact, fn_1 judged a miss
+    assert record["running"]["2"] == 0.5
+    assert {(l["status"], l["s"]) for l in by_uid(lines)[2]} == {("not_judged", None)}
+
+
+def test_a_checker_that_breaks_mid_round_voids_the_round(tmp_path):
+    """The checker passes the pre-issue self-check, then fails everything, its own sources included:
+    the post-round self-check fails too and the round is not scored."""
+    calls = []
+
+    def judge(task, src):
+        calls.append(src)
+        if len(calls) == 1:
+            return exact(task, src)
+        raise OSError("toolchain gone")
+
+    with pytest.raises(RuntimeError, match="self-check failed"):
+        run_round(tmp_path, judge)
+    assert not (tmp_path / chain_key(TEST_CHAIN) / "verdicts.jsonl").exists()
+
+
+N_TASKS = 8
+
+
+class EightTasks:
+    def batch(self, hotkey, round_):
+        return [
+            Task(
+                TaskRequest(
+                    task_id=f"{hotkey[:6]}-{i}", round=round_, object_b64=base64.b64encode(b"x").decode(),
+                    symbol=f"fn_{i}", tier="O2", flags=("-O2",), context_header="", deadline_block=0,
+                ),
+                16,
+                f"REF {i}",
+            )
+            for i in range(N_TASKS)
+        ]
+
+
+def overload_judge():
+    """A host-load fault model: a 'BOMB' answer holds a worker 0.4 s and comes back not_judged (the real
+    checker's host_wallclock); any check started while 2+ bombs are in flight is not judged either."""
+    inflight, lock = [0], threading.Lock()
+
+    def judge(task, src):
+        if src == "BOMB":
+            with lock:
+                inflight[0] += 1
+            try:
+                time.sleep(0.4)
+                return Verdict(False, 0.0, "host_wallclock", "stub", NOT_JUDGED)
+            finally:
+                with lock:
+                    inflight[0] -= 1
+        with lock:
+            overloaded = inflight[0] >= 2
+        time.sleep(0.05)
+        if overloaded:
+            return Verdict(False, 0.0, "host_wallclock", "stub", NOT_JUDGED)
+        if src in (task.source, "SOLVED"):
+            return Verdict(True, 1.0, None, "stub")
+        return Verdict(False, 0.5, None, "stub")
+
+    return judge
+
+
+def solve_one_and(rest):
+    return strategy(lambda t: "SOLVED" if t.symbol == "fn_0" else rest)
+
+
+@pytest.mark.parametrize("rest", ["WRONG", "BOMB"])
+def test_overloading_the_checker_does_not_raise_the_batch_score(tmp_path, rest):
+    """A miner solves 1 of 8 tasks. Answering the other 7 with checker bombs must score no better than
+    answering them wrong: settle checks run after the miner's own checks drain, one at a time."""
+
+    async def go():
+        m, srv, axon = await start_miner(strat=solve_one_and(rest), signer=OUTSIDER, chain=miner_chain(), cfg=CFG)
+        neurons = [node(0, OWNER), node(2, OUTSIDER.ss58_address, axon=axon), validator_node()]
+        v = make_validator(tmp_path, checker(overload_judge()), cfg=CFG, task_source=EightTasks(), workers=4)
+        async with new_session() as session:
+            _, record = await v.score_round(RoundChain(neurons), MinerLink(VALIDATOR, session), ROUND)
+        await srv.close()
+        return record, [json.loads(l) for l in v.verdicts.path.read_text().splitlines()]
+
+    record, lines = asyncio.run(go())
+    assert record["batch"] == {"2": 0.125}
+    assert sum(l["status"] == "not_judged" for l in lines) == 0
 
 
 def test_a_retried_round_keeps_its_deadline_and_writes_each_line_once(tmp_path):
@@ -165,9 +284,86 @@ def test_the_deadline_comes_from_the_epoch_start_not_the_issue_block(tmp_path):
     assert {l["deadline_block"] for l in lines} == {EPOCH_START + CFG.deadline_blocks}
 
 
-def test_a_round_joined_too_late_is_skipped(tmp_path):
-    _, results, lines = run_round(tmp_path, exact, start=EPOCH_START + 51)
-    assert results == [None] and lines == []
+def test_a_round_joined_too_late_holds_the_weights(tmp_path):
+    """Nothing is issued or scored, and the weights are set from the running scores as they stand."""
+    _, [(wv, record)], lines = run_round(tmp_path, exact, start=EPOCH_START + 51, seed={1: 0.5})
+    assert lines == [] and not record["scored"] and record["reason"] == "joined too late"
+    assert record["running"] == {"1": 0.5, "2": 0.0} and wv.weights[1] > 0
+
+
+def test_a_validator_miners_would_refuse_holds_the_weights_instead_of_zeroing_everyone(tmp_path):
+    """Back after an outage longer than the miners' active window: it must not score every miner no_answer."""
+    stale = validator_node(last_update=EPOCH_START - 3 * 360 - 1)
+    _, [(wv, record)], lines = run_round(tmp_path, exact, me=stale, seed={1: 0.81, 2: 0.69})
+    assert lines == [] and not record["scored"] and record["reason"].startswith("not an active validator")
+    assert record["running"] == {"1": 0.81, "2": 0.69}
+    assert set(wv.weights) == {0, 1, 2}
+
+
+def test_a_retried_round_reuses_its_tasks(tmp_path):
+    made = Counter()
+
+    class Counting(TwoTasks):
+        def batch(self, hotkey, round_):
+            made[hotkey] += 1
+            return super().batch(hotkey, round_)
+
+    _, results, lines = run_round(tmp_path, exact, rounds=2, task_source=Counting())
+    assert set(made.values()) == {1}
+    assert all(l["s"] == 1.0 for l in lines)
+
+
+def test_verdicts_of_a_purged_chain_do_not_swallow_the_new_chains(tmp_path):
+    """Same genesis (a purged dev chain), new subnet registration block: a separate directory, so the new
+    chain's round 9 is written in full even though its dev task ids equal the old chain's."""
+    rec = lambda r, t: {"round": r, "hotkey": "hk", "task_id": t}
+    old = make_validator(tmp_path, checker(exact))
+    for r in range(9, 30):
+        old.verdicts.append_round(r, [rec(r, f"t{i}") for i in range(8)])
+    purged = make_validator(tmp_path, checker(exact), chain={**TEST_CHAIN, "subnet_registered_at": 77})
+    assert purged.verdicts.path != old.verdicts.path
+    assert purged.verdicts.append_round(9, [rec(9, f"t{i}") for i in range(8)]) == 8
+
+
+def test_verdict_lines_carry_the_chain(tmp_path):
+    _, _, lines = run_round(tmp_path, exact)
+    assert {l["chain"] for l in lines} == {chain_key(TEST_CHAIN)}
+
+
+def test_state_from_before_chain_directories_is_adopted_only_by_its_own_chain(tmp_path):
+    (tmp_path / "scores.json").write_text(json.dumps({"chain": TEST_CHAIN, "last_round": 5, "entries": {}}))
+    (tmp_path / "verdicts.jsonl").write_text('{"round": 5}\n')
+    other = make_validator(tmp_path, checker(exact), chain={**TEST_CHAIN, "subnet_registered_at": 77})
+    assert other.scores.last_round is None and (tmp_path / "scores.json").exists()
+    same = make_validator(tmp_path, checker(exact))
+    assert same.scores.last_round == 5 and same.verdicts.path.read_text() == '{"round": 5}\n'
+    assert not (tmp_path / "scores.json").exists()
+
+
+class EpochClock:
+    def __init__(self, epochs):
+        self.epochs = list(epochs)
+
+    async def read(self, what, netuid=None):
+        return {"epoch_index": self.epochs.pop(0) if len(self.epochs) > 1 else self.epochs[0]}
+
+
+def test_the_watchdog_exits_once_two_epochs_pass_without_a_round(tmp_path):
+    exits = []
+    v = make_validator(tmp_path, checker(exact))
+    v.exit = exits.append
+    v.progress_epoch = 7
+    asyncio.run(asyncio.wait_for(v.watchdog(EpochClock([7, 8, 8, 9])), 5))
+    assert exits == [1]
+
+
+def test_the_loop_monitor_exits_when_the_event_loop_stops_running(tmp_path):
+    exits = []
+    v = make_validator(tmp_path, checker(exact))
+    v.exit = exits.append
+    v.heartbeat = time.monotonic() - 10
+    v.loop_monitor(0.2)
+    assert exits == [1]
 
 
 def test_verdict_log_dedupes_across_restarts(tmp_path):

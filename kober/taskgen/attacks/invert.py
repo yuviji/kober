@@ -30,19 +30,19 @@ import copy
 import hashlib
 import json
 import multiprocessing
-import os
 import time
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 from pycparser import c_ast
 
+from kober.checker import check
 from kober.taskgen import cfront
 from kober.taskgen.corpus import Corpus
 from kober.taskgen.gate import strip
 from kober.taskgen.mutate import Rng, edit_once, find_funcdef, int_const, mutate, suffix_of
 from kober.taskgen.pipeline import mutant_for
-from kober.taskgen.toolchain import Toolchain, mnemonic_similarity, similarity
+from kober.taskgen.toolchain import Toolchain, available_cpus, mnemonic_similarity, similarity
 from kober.taskgen.visible import adopt_signatures, signatures, sync_prototypes
 
 CORPUS: Corpus | None = None
@@ -144,7 +144,22 @@ def attack(job: tuple) -> dict:
             break
     out.update(exact=bool(cur_r[0]), best_m=round(cur_r[1], 4), best_mnemonic=round(cur_r[2], 4),
                seconds=round(time.perf_counter() - started, 1))
+    if cur_r[0]:
+        out.update(verify(cur, h, Path(td), pub))
     return out
+
+
+def verify(m, task_hash: str, td: Path, pub: dict) -> dict:
+    """Submit the attacker's source as a miner would and let the checker judge it.
+
+    The submission is self-contained (its own type definitions and prototypes
+    first), compiled with the task's context.h available, exactly like a miner's.
+    """
+    s = strip(m, task_hash)
+    body = s.source.split("\n", 1)[1]  # drop the attacker's own #include "context.h"
+    submission = s.header(set(s.protos)) + "\n" + body
+    v = check((td / "target.o").read_bytes(), pub["symbol"], submission, pub["tier"], (td / "context.h").read_text())
+    return {"verified_exact": v.exact, "verdict": json.loads(v.to_json()), "submission": submission}
 
 
 def main() -> None:
@@ -156,7 +171,7 @@ def main() -> None:
     ap.add_argument("--mode", choices=("oracle", "blind"), default="oracle")
     ap.add_argument("--solver-min-m", type=float, default=0.0,
                     help="run the constant solver only from this climb m up (default: always, as the critic did)")
-    ap.add_argument("--workers", type=int, default=os.cpu_count() or 4)
+    ap.add_argument("--workers", type=int, default=available_cpus())
     ap.add_argument("--out", type=Path)
     args = ap.parse_args()
     CORPUS = Corpus()

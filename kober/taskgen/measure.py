@@ -17,14 +17,17 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import platform
 import statistics
 from collections import Counter
 from pathlib import Path
 
+from kober.checker import TOOLCHAIN_ID
 from kober.taskgen.gate import NN_THRESHOLD, Task
 from kober.taskgen.mutate import Rng, derive_seed
 from kober.taskgen.pipeline import TIER_WEIGHTS, Generator, Stats, TaskGenError
-from kober.taskgen.toolchain import TIERS, mnemonic_similarity
+from kober.taskgen.toolchain import TIERS, available_cpus, mnemonic_similarity
 
 DEMO_SEED = b"kober-public-demo-seed-v1"
 
@@ -179,6 +182,14 @@ def write_index(tasks: list[Task], out: Path, hotkeys: list[str], tempo: int) ->
     }, indent=1) + "\n")
 
 
+def machine() -> dict:
+    """The host the cost numbers come from."""
+    cpu = next((line.split(":", 1)[1].strip() for line in Path("/proc/cpuinfo").read_text().splitlines()
+                if line.startswith("model name")), platform.machine())
+    return {"cpus": os.cpu_count(), "usable_cpus": available_cpus(), "cpu": cpu, "arch": platform.machine(), "toolchain_id": TOOLCHAIN_ID,
+            "mem_gib": round(os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30, 1)}
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--first-hotkey", type=int, default=0)
@@ -209,14 +220,15 @@ def main() -> None:
     tasks = [load_task(args.emit / r["task_id"]) for r in rows if r["task_id"]]
     write_index(tasks, args.emit, [hotkey(h) for h in keys], args.tempo)
     report = {"seed": DEMO_SEED.decode(), "hotkeys": [hotkey(h) for h in keys], "tempo": args.tempo,
+              "machine": machine(),
               "workers": gen.evaluator.workers if gen.evaluator else 1,
               "resample_gate": {k: getattr(gen.resample, k) for k in
                                 ("draws", "starts", "rounds", "batch", "max_m", "max_mnemonic", "min_unaligned")},
-              **report_from_rows(rows), "similarity": similarity_report(gen, tasks)}
+              **report_from_rows(rows), "similarity": similarity_report(gen, tasks), "rows": rows}
     if args.report:
         args.report.parent.mkdir(parents=True, exist_ok=True)
         args.report.write_text(json.dumps(report, indent=1) + "\n")
-    print(json.dumps({k: v for k, v in report.items() if k != "tiers"}, indent=1))
+    print(json.dumps({k: v for k, v in report.items() if k not in ("tiers", "rows")}, indent=1))
 
 
 if __name__ == "__main__":

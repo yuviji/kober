@@ -1,6 +1,5 @@
 """The committed demo sample (corpus/sample-tasks) must verify with the checker and regenerate byte for byte."""
 
-import filecmp
 import json
 import os
 import re
@@ -11,7 +10,8 @@ from pathlib import Path
 import pytest
 from pycparser import c_ast
 
-from kober.checker import check, compile_flags
+from kober.checker import TOOLCHAIN_ID, check, compile_flags
+from kober.checker.toolchain import SEASON_TOOLCHAIN_ID
 from kober.taskgen import cfront
 from kober.taskgen.strip import KEEP_NAMES
 
@@ -30,7 +30,10 @@ def test_sample_verifies_with_the_checker(entry):
     assert task["flags"] == compile_flags(task["tier"])
     verdict = check(obj, task["symbol"], source, task["tier"], header)
     assert verdict.exact and verdict.reject_reason is None
-    assert verdict.checker_version == task["checker_version"]
+    # The committed samples come from the Season toolchain; another host verifies them under its own id.
+    assert task["toolchain_id"] == SEASON_TOOLCHAIN_ID
+    if TOOLCHAIN_ID == SEASON_TOOLCHAIN_ID:
+        assert verdict.checker_version == task["checker_version"]
     assert re.fullmatch(r"fn_[0-9a-f]{10}", task["symbol"])
     for uid in [entry["host"], *entry["donors"]]:
         fn = uid.rsplit("/", 1)[1]
@@ -73,11 +76,22 @@ def test_all_samples_regenerate_identically_under_different_hash_seeds(tmp_path)
         names = sorted(p.name for p in SAMPLES.iterdir())
         assert sorted(p.name for p in out.iterdir()) == names
         for entry in INDEX["tasks"]:
-            files = sorted(p.name for p in (SAMPLES / entry["task_id"]).iterdir())
-            match, mismatch, errors = filecmp.cmpfiles(SAMPLES / entry["task_id"], out / entry["task_id"], files,
-                                                       shallow=False)
-            assert not mismatch and not errors, (entry["task_id"], mismatch, errors)
+            assert_same_task(SAMPLES / entry["task_id"], out / entry["task_id"])
         assert (out / "index.json").read_bytes() == (SAMPLES / "index.json").read_bytes()
+
+
+# A task records the toolchain that built it; every other byte must match on any host.
+TOOLCHAIN_FIELDS = ("toolchain_id", "checker_version")
+
+
+def assert_same_task(a: Path, b: Path) -> None:
+    files = sorted(p.name for p in a.iterdir())
+    assert sorted(p.name for p in b.iterdir()) == files, a.name
+    for name in files:
+        x, y = (a / name).read_bytes(), (b / name).read_bytes()
+        if name == "task.json" and TOOLCHAIN_ID != SEASON_TOOLCHAIN_ID:
+            x, y = (json.dumps({k: v for k, v in json.loads(t).items() if k not in TOOLCHAIN_FIELDS}) for t in (x, y))
+        assert x == y, (a.name, name)
 
 
 def test_the_notices_bundle_is_current_and_every_sample_points_at_it():

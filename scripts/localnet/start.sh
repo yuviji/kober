@@ -49,6 +49,7 @@ mkdir -p "$KOBER_LOCALNET_DATA"
 # keystore rotates on every own block and drifts ahead of the on-chain key, so
 # shielded extrinsics (burned_register and stake AMM fills require the shield)
 # are never decrypted. The node's manual-seal path uses a fixed dev keystore.
+# Caches are capped (defaults are 1 GiB each) because this box is shared.
 kober_spawn node "$NODE" \
   --chain dev \
   --base-path "$KOBER_LOCALNET_DATA" \
@@ -61,7 +62,9 @@ kober_spawn node "$NODE" \
   --rpc-methods=unsafe \
   --no-mdns \
   --no-prometheus \
-  --no-telemetry
+  --no-telemetry \
+  --db-cache 128 \
+  --trie-cache-size 67108864
 log="$KOBER_LOCALNET_LOGS/node.log"
 echo "$KOBER_LOCALNET_ENDPOINT" >"$KOBER_LOCALNET_HOME/endpoint"
 

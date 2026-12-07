@@ -98,6 +98,17 @@ if [ "$current_tempo" != "$TEMPO" ]; then
   "$PY" "$KOBER_LOCALNET_SCRIPTS/sudo.py" "$BT_NETWORK" sudo_set_admin_freeze_window window=10
 fi
 
+# Commit-reveal needs fresh drand pulses on chain. This localnet's drand
+# offchain worker stalls (see docs/localnet.md), so timelocked commits expire
+# unrevealed and no weights land. Off by default here; testnet keeps it on.
+want_cr="${KOBER_LOCALNET_COMMIT_REVEAL:-false}"
+have_cr="$("$BTCLI" query commit-reveal-enabled --netuid "$netuid" --json)"
+if [ "$have_cr" != "$want_cr" ]; then
+  tx set-hyperparameter --netuid "$netuid" --name commit_reveal_weights_enabled \
+    --value "$([ "$want_cr" = true ] && echo 1 || echo 0)" -w kober-local-owner
+fi
+echo "  commit-reveal enabled: $want_cr"
+
 echo "== registrations"
 for w in kober-local-validator "${MINERS[@]}"; do
   hk="$(hotkey_of "$w")"

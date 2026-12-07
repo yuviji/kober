@@ -20,8 +20,7 @@ WALLETS="$HOME/.bittensor/wallets"
 TEMPO="${KOBER_LOCALNET_TEMPO:-360}"
 MINERS=(kober-local-miner1 kober-local-miner2 kober-local-miner3)
 
-# Public Substrate dev seed for //Alice; only funded on a dev chain.
-ALICE_SEED=0xe5be9a5092b81bca64be81d212e7f2f9eba183bb7a90954f7b76361f6edb5c0a
+ALICE=("$PY" "$KOBER_LOCALNET_SCRIPTS/alice.py" "$BT_NETWORK")
 
 json() { "$PY" -c "import json,sys; d=json.load(sys.stdin); print($1)"; }
 hotkey_of() { "$BTCLI" wallet show -w "$1" --json | json 'd["hotkey_ss58"]'; }
@@ -43,9 +42,6 @@ if ! "$BTCLI" query is-fast-blocks >/dev/null 2>&1; then
 fi
 
 echo "== wallets"
-if [ ! -f "$WALLETS/kober-local-alice/coldkeypub.txt" ]; then
-  "$BTCLI" wallet regen-coldkey -w kober-local-alice --no-password --seed "$ALICE_SEED" >/dev/null
-fi
 for w in kober-local-owner kober-local-validator "${MINERS[@]}"; do
   if [ ! -f "$WALLETS/$w/hotkeys/default" ]; then
     "$BTCLI" wallet create -w "$w" -H default --no-password >/dev/null
@@ -54,12 +50,12 @@ for w in kober-local-owner kober-local-validator "${MINERS[@]}"; do
   echo "  $w coldkey $(coldkey_of "$w") hotkey $(hotkey_of "$w")"
 done
 
-echo "== funding from Alice"
+echo "== funding from //Alice (dev account, derived from its URI at runtime)"
 fund() {
   local w="$1" want="$2" have
   have="$(free_tao "$w")"
   if "$PY" -c "import sys; sys.exit(0 if float('$have') < $want / 2 else 1)"; then
-    tx transfer --dest "$w" --amount-tao "$want" -w kober-local-alice
+    "${ALICE[@]}" transfer "$(coldkey_of "$w")" "$want"
   else
     echo "  $w has τ$have, skip"
   fi
@@ -93,9 +89,9 @@ current_tempo="$("$BTCLI" subnets show "$netuid" --json | json 'd["tempo"]')"
 if [ "$current_tempo" != "$TEMPO" ]; then
   # A fresh localnet subnet runs tempo 10, which sits permanently inside the
   # 10-block admin freeze window, so open the window, set tempo as sudo, close it.
-  "$PY" "$KOBER_LOCALNET_SCRIPTS/sudo.py" "$BT_NETWORK" sudo_set_admin_freeze_window window=0
-  "$PY" "$KOBER_LOCALNET_SCRIPTS/sudo.py" "$BT_NETWORK" sudo_set_tempo netuid="$netuid" tempo="$TEMPO"
-  "$PY" "$KOBER_LOCALNET_SCRIPTS/sudo.py" "$BT_NETWORK" sudo_set_admin_freeze_window window=10
+  "${ALICE[@]}" sudo sudo_set_admin_freeze_window window=0
+  "${ALICE[@]}" sudo sudo_set_tempo netuid="$netuid" tempo="$TEMPO"
+  "${ALICE[@]}" sudo sudo_set_admin_freeze_window window=10
 fi
 
 # Commit-reveal needs fresh drand pulses on chain. This localnet's drand

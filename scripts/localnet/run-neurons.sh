@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
-# Start the three dev miners and the validator against the localnet, detached.
-#   miner1 echo_oracle (perfect answers), miner2 llm_stub (near misses), miner3 null (garbage)
+# Start the three dev miners and the validator against the localnet, detached
+# and supervised (each restarts 5 s after it exits).
+#   miner1 echo_oracle: DEV ORACLE, reads the public dev seed (perfect answers, decompiles nothing)
+#   miner2 llm_stub:    reads the dev seed too, then changes one constant (near misses)
+#   miner3 null:        answers with text that is not C
 # Logs: $KOBER_LOCALNET_HOME/logs/{validator,miner1,miner2,miner3}.log
 # Verdicts and weights: $KOBER_LOCALNET_HOME/validator/{verdicts,weights}.jsonl
 # Stop with: scripts/localnet/stop.sh neurons
@@ -25,7 +28,7 @@ for i in 1 2 3; do
     echo "port $port busy; set KOBER_MINER_BASE_PORT" >&2
     exit 1
   fi
-  kober_spawn "$name" "$PY" -m kober_subnet.miner \
+  kober_supervise "$name" "$PY" -m kober_subnet.miner \
     --strategy "${strategies[$((i - 1))]}" --wallet "kober-local-miner$i" \
     --netuid "$netuid" --network "$KOBER_LOCALNET_ENDPOINT" --ip "$ip" --port "$port"
   echo "$name (${strategies[$((i - 1))]}) pid $(cat "$KOBER_LOCALNET_PIDS/$name.pid") on $ip:$port"
@@ -34,8 +37,8 @@ done
 if kober_pid_alive validator; then
   echo "validator already running"
 else
-  kober_spawn validator "$PY" -m kober_subnet.validator \
+  kober_supervise validator "$PY" -m kober_subnet.validator \
     --wallet kober-local-validator --netuid "$netuid" --network "$KOBER_LOCALNET_ENDPOINT" \
-    --state-dir "$KOBER_LOCALNET_HOME/validator"
+    --task-source dev --checker dev --state-dir "$KOBER_LOCALNET_HOME/validator"
   echo "validator pid $(cat "$KOBER_LOCALNET_PIDS/validator.pid")"
 fi

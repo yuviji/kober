@@ -31,7 +31,7 @@ for port in "$KOBER_LOCALNET_PORT" "$KOBER_LOCALNET_P2P"; do
   fi
 done
 
-install_dir="$(python3 -I "$KOBER_LOCALNET_SCRIPTS/fetch_node.py" "$KOBER_LOCALNET_TAG" "$KOBER_LOCALNET_HOME/node")"
+install_dir="$(python3 -I "$KOBER_LOCALNET_SCRIPTS/fetch_node.py" "$KOBER_LOCALNET_TAG" "$KOBER_LOCALNET_DIGEST" "$KOBER_LOCALNET_HOME/node")"
 NODE="$install_dir/target/$KOBER_LOCALNET_FLAVOUR/release/node-subtensor"
 echo "node binary: $NODE ($(cat "$install_dir/MANIFEST_DIGEST"))"
 

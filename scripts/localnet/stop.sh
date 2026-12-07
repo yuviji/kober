@@ -10,12 +10,14 @@ stop_one() {
   [ -f "$f" ] || return 0
   pid="$(cat "$f")"
   if kill -0 "$pid" 2>/dev/null; then
-    kill -TERM "$pid"
+    # Each process was started with setsid, so its pid is also its process
+    # group: signal the group to take a supervisor loop and its child together.
+    kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid"
     for _ in $(seq 1 30); do
       kill -0 "$pid" 2>/dev/null || break
       sleep 1
     done
-    kill -0 "$pid" 2>/dev/null && kill -KILL "$pid"
+    kill -0 "$pid" 2>/dev/null && kill -KILL -- "-$pid" 2>/dev/null
     echo "stopped $name (pid $pid)"
   fi
   rm -f "$f"

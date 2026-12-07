@@ -3,7 +3,8 @@
 # KOBER_LOCALNET_PORT   RPC/WebSocket port (default 9944)
 # KOBER_LOCALNET_P2P    libp2p port (default 30334)
 # KOBER_LOCALNET_HOME   state, logs, binaries (default ~/.kober-localnet)
-# KOBER_LOCALNET_TAG    localnet image tag to take node binaries from (default testnet)
+# KOBER_LOCALNET_TAG    label for the node install dir: the tag the digest was read from (default testnet)
+# KOBER_LOCALNET_DIGEST linux/amd64 manifest digest of the localnet image; the fetch is pinned to it
 # KOBER_LOCALNET_FAST   True = fast-runtime binary (default), False = mainnet timing constants
 # KOBER_LOCALNET_SEAL_MS  block interval in ms (default 250 with fast runtime, 12000 without)
 
@@ -11,6 +12,7 @@
 : "${KOBER_LOCALNET_P2P:=30334}"
 : "${KOBER_LOCALNET_HOME:=$HOME/.kober-localnet}"
 : "${KOBER_LOCALNET_TAG:=testnet}"
+: "${KOBER_LOCALNET_DIGEST:=sha256:2f52022563f13a0e3912dc0c1b7f4588e353923e029e89acbaf3fcbd889faed6}"
 : "${KOBER_LOCALNET_FAST:=True}"
 
 KOBER_LOCALNET_SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -37,12 +39,25 @@ kober_pid_alive() {
 }
 
 # Start a detached process in its own session (survives the calling shell),
-# append its output to logs/<name>.log and record its real pid in pids/<name>.pid.
+# append its output to logs/<name>.log and record the session leader's pid in
+# pids/<name>.pid. stop.sh signals the whole session (process group).
 kober_spawn() {
   local name="$1"; shift
+  _kober_detach "$name" 'echo $$ >"$0"; exec "$@"' "$@"
+}
+
+# Like kober_spawn, but restart the command 5 s after it exits, for neurons
+# that must outlive a crash or a chain restart.
+kober_supervise() {
+  local name="$1"; shift
+  _kober_detach "$name" 'echo $$ >"$0"; while true; do "$@"; echo "[supervisor] exited with $?; restarting in 5 s"; sleep 5; done' "$@"
+}
+
+_kober_detach() {
+  local name="$1" script="$2"; shift 2
   local pidf="$KOBER_LOCALNET_PIDS/$name.pid"
   rm -f "$pidf"
-  setsid nohup bash -c 'echo $$ >"$0"; exec "$@"' "$pidf" "$@" \
+  setsid nohup bash -c "$script" "$pidf" "$@" \
     >>"$KOBER_LOCALNET_LOGS/$name.log" 2>&1 </dev/null &
   for _ in $(seq 1 50); do
     [ -s "$pidf" ] && return 0

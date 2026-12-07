@@ -1,11 +1,13 @@
 """Fetch the prebuilt node-subtensor binaries from the official localnet image.
 
-No Docker needed: talks to the ghcr.io registry API directly, verifies each
-layer's sha256 against the manifest, and extracts only the files we need
-(the fast and non-fast node binaries, their runtime wasm, the upstream
-localnet.sh for reference).
+No Docker needed: talks to the ghcr.io registry API directly, fetches the
+linux/amd64 image manifest BY DIGEST (never by a mutable tag), checks that the
+manifest bytes hash to that digest and every layer to its manifest digest,
+and extracts only the files we need (the fast and non-fast node binaries,
+their runtime wasm, the upstream localnet.sh for reference).
 
-Usage: python -I fetch_node.py <tag> <dest_root>
+Usage: python -I fetch_node.py <label> <sha256:manifest-digest> <dest_root>
+<label> only names the install directory (e.g. the tag the digest came from).
 Prints the install directory on success.
 """
 
@@ -55,30 +57,24 @@ def _safe_member(name: str) -> PurePosixPath | None:
     return path
 
 
-def fetch(tag: str, dest_root: Path) -> Path:
-    token = _token()
-    index = json.loads(_get(f"{REGISTRY}/v2/{REPO}/manifests/{tag}", token, INDEX_TYPES))
-    if "manifests" in index:
-        amd64 = [
-            m
-            for m in index["manifests"]
-            if m.get("platform", {}).get("architecture") == "amd64"
-            and m.get("platform", {}).get("os") == "linux"
-        ]
-        if not amd64:
-            raise SystemExit(f"no linux/amd64 manifest under tag {tag}")
-        digest = amd64[0]["digest"]
-        manifest = json.loads(
-            _get(f"{REGISTRY}/v2/{REPO}/manifests/{digest}", token, INDEX_TYPES)
-        )
-    else:
-        digest = "sha256:" + hashlib.sha256(json.dumps(index).encode()).hexdigest()
-        manifest = index
-
-    install = dest_root / f"{tag}-{digest.split(':', 1)[1][:12]}"
+def fetch(label: str, digest: str, dest_root: Path) -> Path:
+    algo, _, hexdigest = digest.partition(":")
+    if algo != "sha256" or len(hexdigest) != 64:
+        raise SystemExit(f"expected a sha256:<64 hex> manifest digest, got {digest!r}")
+    install = dest_root / f"{label}-{hexdigest[:12]}"
     marker = install / "MANIFEST_DIGEST"
-    if marker.exists():
+    if marker.exists() and marker.read_text().strip().endswith(f"@{digest}"):
         return install
+
+    token = _token()
+    raw = _get(f"{REGISTRY}/v2/{REPO}/manifests/{digest}", token, INDEX_TYPES)
+    actual = "sha256:" + hashlib.sha256(raw).hexdigest()
+    if actual != digest:
+        raise SystemExit(f"manifest digest mismatch: asked for {digest}, registry served {actual}")
+    manifest = json.loads(raw)
+    if "layers" not in manifest:
+        raise SystemExit(f"{digest} is an index, not an image manifest; pin the linux/amd64 manifest digest")
+
     install.mkdir(parents=True, exist_ok=True)
 
     for layer in manifest["layers"]:
@@ -104,12 +100,12 @@ def fetch(tag: str, dest_root: Path) -> Path:
     for flavour in ("fast-runtime", "non-fast-runtime"):
         node = install / "target" / flavour / "release" / "node-subtensor"
         if not node.is_file():
-            raise SystemExit(f"image {tag} did not contain {node}")
-    marker.write_text(f"{REPO}:{tag}@{digest}\n")
+            raise SystemExit(f"image {digest} did not contain {node}")
+    marker.write_text(f"{REPO}:{label}@{digest}\n")
     return install
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3:
+    if len(sys.argv) != 4:
         raise SystemExit(__doc__)
-    print(fetch(sys.argv[1], Path(sys.argv[2]).expanduser()))
+    print(fetch(sys.argv[1], sys.argv[2], Path(sys.argv[3]).expanduser()))

@@ -10,7 +10,8 @@ for f in "$KOBER_LOCALNET_PIDS"/*.pid; do
   name="$(basename "$f" .pid)"
   pid="$(cat "$f")"
   if kill -0 "$pid" 2>/dev/null; then
-    rss_mb=$(( $(ps -o rss= -p "$pid") / 1024 ))
+    # RSS of the whole process group: a supervisor loop plus its neuron.
+    rss_mb=$(( $(ps -o rss= -g "$pid" | awk '{s += $1} END {print s + 0}') / 1024 ))
     printf '  %-12s pid %-8s running  rss %s MB\n' "$name" "$pid" "$rss_mb"
   else
     printf '  %-12s pid %-8s DEAD (stale pid file)\n' "$name" "$pid"

@@ -71,7 +71,10 @@ int op(int x, int y)
     return 0;
 }
 """
-SWITCH_SWAPPED = SWITCH_A.replace("case 0: return y + 1;\n    case 1: return y * 3;", "case 0: return y * 3;\n    case 1: return y + 1;")
+SWITCH_SWAPPED = SWITCH_A.replace(
+    "case 0: return y + 1;\n    case 1: return y * 3;",
+    "case 0: return y * 3;\n    case 1: return y + 1;",
+)
 
 HASH = """
 unsigned mix(const unsigned char *s, int n)
@@ -173,7 +176,7 @@ def test_wrong_tier_is_not_a_match():
 
 def test_context_header_is_usable():
     header = "struct pt { int x; int y; };\n"
-    src = '#include "context.h"\nint dot(const struct pt *a, const struct pt *b) { return a->x * b->x + a->y * b->y; }\n'
+    src = '#include "context.h"\nint dot(const struct pt *a, const struct pt *b)\n{ return a->x * b->x + a->y * b->y; }\n'
     target = build(src, header=header)
     assert check(target, "dot", src, "O2", context_header=header).exact
     # Without the header the include is not allowed.

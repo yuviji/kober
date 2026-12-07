@@ -21,6 +21,8 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
+from kober.checker.flags import FIXED_FLAGS, OPT_TIERS
+
 TOOLCHAIN_ID = "gcc-13.3.0-16-x86_64-linux-gnu"
 
 # Paths inside the unpacked root, and the sha256 each must have.
@@ -76,8 +78,6 @@ def load_packages() -> list[Package]:
 
 def manifest_hash() -> str:
     """Hash of everything that defines a compile: package pins, headers, flags."""
-    from kober.checker.flags import FIXED_FLAGS, OPT_TIERS
-
     h = hashlib.sha256()
     h.update(TOOLCHAIN_ID.encode() + b"\0")
     h.update((toolchain_source_dir() / "packages.lock").read_bytes())

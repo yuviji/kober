@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from elftools.elf.elffile import ELFFile
 import io
+
+from elftools.elf.elffile import ELFFile
 
 from kober.checker import FunctionImage, compile_source, extract
 

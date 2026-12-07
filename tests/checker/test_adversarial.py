@@ -30,7 +30,10 @@ TARGET_SRC = "int f(int x) { return x * 3 + 1; }\n"
         ('int f(int x) __attribute__((section(".text.f"))); int f(int x) { return x; }', "banned_attribute:section"),
         ("int g(int x) { return x; } int f(int) __attribute__((alias(\"g\")));", "banned_attribute:alias"),
         ("__attribute__((naked)) int f(int x) { return x; }", "banned_attribute:naked"),
-        ("static int (*r(void))(int) { return 0; } int f(int) __attribute__((ifunc(\"r\")));", "banned_attribute:ifunc"),
+        (
+            "static int (*r(void))(int) { return 0; } int f(int) __attribute__((ifunc(\"r\")));",
+            "banned_attribute:ifunc",
+        ),
         ("__attribute__((used)) int f(int x) { return x; }", "banned_attribute:used"),
         ("__attribute__((constructor)) int f(int x) { return x; }", "banned_attribute:constructor"),
         ('__attribute__((optimize("O0"))) int f(int x) { return x * 3 + 1; }', "banned_attribute:optimize"),
@@ -76,10 +79,8 @@ int f(int x __attribute__((unused)), const struct hdr *h)
 
 
 def test_bytes_in_a_data_array_are_not_a_function():
-    target = build(TARGET_SRC)
-    code = target  # any bytes will do; the point is where they live
     as_data = "const unsigned char f[] = {0x8d, 0x44, 0x7f, 0x01, 0xc3};\n"
-    assert check(code, "f", as_data, "O2").reject_reason == "symbol_not_function"
+    assert check(build(TARGET_SRC), "f", as_data, "O2").reject_reason == "symbol_not_function"
 
 
 def test_function_pointer_to_embedded_bytes_does_not_match():

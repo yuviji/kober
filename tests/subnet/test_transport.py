@@ -106,10 +106,10 @@ class ClockChain(FakeChain):
         return self.bt
 
 
-def task(i: int, deadline: int = DEADLINE) -> Task:
+def task(i: int, deadline: int = DEADLINE, tier: str = "O2") -> Task:
     req = TaskRequest(
         task_id=f"t{i}", round=1, object_b64=base64.b64encode(b"\x7fELF").decode(), symbol=f"fn_{i}",
-        tier="O2", flags=("-O2",), context_header="", deadline_block=deadline,
+        tier=tier, flags=("-O2",), context_header="", deadline_block=deadline,
     )
     return Task(request=req, instruction_count=16, source="")
 
@@ -230,7 +230,7 @@ def test_answers_are_kept_per_validator():
 
 
 def test_a_validator_gets_one_batch_per_epoch_with_this_epochs_deadline():
-    cap = SEASON_1.batch_size + SEASON_1.long_horizon_max_tasks
+    cap = SEASON_1.batch_size
 
     async def go():
         miner, server, axon = await start_miner()
@@ -251,6 +251,59 @@ def test_a_validator_gets_one_batch_per_epoch_with_this_epochs_deadline():
     assert sent == {"first": True, "re-sent": True, "second batch": False, "wrong deadline": False,
                     "too many": False, "other validator": True}
     assert jobs == 3
+
+
+LONG_DEADLINE = EPOCH + SEASON_1.long_horizon_deadline_tempos * TEMPO
+
+
+def test_a_validator_also_gets_one_long_horizon_batch_per_epoch():
+    """Besides its regular batch, a validator may send up to long_horizon_max_tasks tasks of tier long,
+    due three tempos after the epoch start; that slot is one batch per epoch too."""
+    long_ = lambda i: task(i, LONG_DEADLINE, tier="long").request
+
+    async def go():
+        miner, server, axon = await start_miner()
+        async with new_session() as session:
+            mine = MinerLink(VALIDATOR, session)
+            sent = {
+                "regular": await mine.issue(axon, MINER.ss58_address, [task(1).request]),
+                "long, tier O2": await mine.issue(axon, MINER.ss58_address, [task(2, LONG_DEADLINE).request]),
+                "long, too many": await mine.issue(axon, MINER.ss58_address, [long_(3), long_(4), long_(5)]),
+                "long": await mine.issue(axon, MINER.ss58_address, [long_(3), long_(4)]),
+                "long, re-sent": await mine.issue(axon, MINER.ss58_address, [long_(3), long_(4)]),
+                "second long": await mine.issue(axon, MINER.ss58_address, [long_(6)]),
+                "mixed deadlines": await mine.issue(axon, MINER.ss58_address, [task(7).request, long_(8)]),
+            }
+            await until_done(miner)
+            got = await mine.poll(axon, MINER.ss58_address, ["t1", "t3", "t4"])
+        await server.close()
+        return sent, sorted(got.answers)
+
+    sent, answered = asyncio.run(go())
+    assert sent == {"regular": True, "long, tier O2": False, "long, too many": False, "long": True,
+                    "long, re-sent": True, "second long": False, "mixed deadlines": False}
+    assert answered == ["t1", "t3", "t4"]
+
+
+def test_a_long_horizon_batch_outlives_the_regular_ones():
+    """Kept until one tempo after its own deadline, so it is still answerable when it falls due."""
+
+    async def go():
+        chain = FakeChain()
+        miner, server, axon = await start_miner(chain=chain)
+        async with new_session() as session:
+            mine = MinerLink(VALIDATOR, session)
+            assert await mine.issue(axon, MINER.ss58_address, [task(0, LONG_DEADLINE, tier="long").request])
+            kept = []
+            for epoch in range(1, 6):
+                chain.epoch_start = EPOCH + epoch * TEMPO
+                deadline = chain.epoch_start + SEASON_1.deadline_blocks
+                assert await mine.issue(axon, MINER.ss58_address, [task(epoch, deadline).request])
+                kept.append(LONG_DEADLINE in miner.batches[VALIDATOR.ss58_address])
+        await server.close()
+        return kept
+
+    assert asyncio.run(go()) == [True, True, True, True, False]
 
 
 def test_a_flood_from_one_validator_leaves_anothers_answers_intact():
@@ -387,7 +440,7 @@ def make_validator(tmp_path, checker, cfg=SEASON_1, task_source=None, chain=TEST
     args = argparse.Namespace(
         state_dir=str(tmp_path), workers=2, poll_blocks=2, netuid=2, late_grace_blocks=0,
         max_issue_lag=50, keep_source_rounds=24, network="ws://127.0.0.1:9944", watchdog_seconds=0.01,
-        min_validator_stake=10.0,
+        min_validator_stake=10.0, settle_margin_blocks=20,
     )
     for k, v in overrides.items():
         setattr(args, k, v)

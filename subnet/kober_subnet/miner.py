@@ -12,11 +12,14 @@ alpha. A permit alone is not enough: on a small subnet every staked neuron,
 miners included, holds one, and a miner could relay its own private tasks to
 other miners.
 
-Each validator gets at most one batch per epoch, of at most the Season's batch
-size plus its long-horizon tasks, and only with the current epoch's deadline
-(LastEpochBlock + deadline_blocks). Re-sending the same batch is a no-op;
-any other batch that epoch is refused with 409. Jobs are kept per validator
-for its last JOB_EPOCHS batches, so no caller can evict another's answers.
+Each validator gets at most two batches per epoch, each with one of this
+epoch's two deadlines: a regular batch of at most batch_size tasks due at
+LastEpochBlock + deadline_blocks, and a long-horizon batch of at most
+long_horizon_max_tasks tasks of tier "long" due at LastEpochBlock +
+long_horizon_deadline_tempos * tempo. Re-sending the same batch is a no-op;
+any other batch for a slot already taken, or with any other deadline, is
+refused with 409. A batch's jobs are kept until one tempo after its deadline
+(for late polls), per validator, so no caller can evict another's answers.
 
 The solving itself is a pluggable strategy (kober_subnet.miners.*).
 """
@@ -29,7 +32,6 @@ import importlib
 import logging
 import subprocess
 import time
-from collections import OrderedDict
 from collections.abc import Iterable
 from dataclasses import dataclass
 
@@ -41,7 +43,7 @@ from .protocol import ANSWERS_PATH, RESPONSE_METHOD, TASKS_PATH, AnswerQuery, An
 
 log = logging.getLogger("kober.miner")
 VALIDATOR_REFRESH_S = 30
-JOB_EPOCHS = 2  # batches kept per validator: this epoch's, and the last one's for its late polls
+LONG_TIER = "long"
 SOLVE_CONCURRENCY = 4
 
 
@@ -130,12 +132,11 @@ class Miner:
         self.policy = policy
         self.answer_offsets = answer_offsets
         self.cfg = cfg
-        self.max_tasks = cfg.batch_size + cfg.long_horizon_max_tasks
         self.validators: set[str] = set()
         self.validators_at = float("-inf")
         self.client = None
-        # validator hotkey -> deadline_block -> its batch for that epoch, oldest first
-        self.batches: dict[str, OrderedDict[int, Batch]] = {}
+        # validator hotkey -> deadline_block -> its batch due then (a regular and a long-horizon deadline per epoch)
+        self.batches: dict[str, dict[int, Batch]] = {}
         self.solving = asyncio.Semaphore(SOLVE_CONCURRENCY)
 
     def jobs(self) -> list[asyncio.Task]:
@@ -197,33 +198,44 @@ class Miner:
             batch = TaskBatch.from_json(body)
         except (ValueError, KeyError, TypeError) as e:
             return web.json_response({"error": f"bad batch: {e}"}, status=400)
-        if len(batch.tasks) > self.max_tasks:
-            return web.json_response({"error": f"a batch holds at most {self.max_tasks} tasks"}, status=409)
         try:
             status = await self.client.read("epoch_status", netuid=self.netuid)
         except Exception as e:
             log.warning("epoch status unavailable (%s); refusing the batch for now", type(e).__name__)
             return web.json_response({"error": "miner cannot read the chain; send again"}, status=503)
-        deadline = status["last_epoch_block"] + self.cfg.deadline_blocks
-        if {t.deadline_block for t in batch.tasks} != {deadline}:
-            return web.json_response({"error": f"this epoch's deadline is block {deadline}"}, status=409)
+        epoch, tempo = status["last_epoch_block"], status["tempo"]
+        regular = epoch + self.cfg.deadline_blocks
+        long_horizon = epoch + self.cfg.long_horizon_deadline_tempos * tempo
+        deadlines = {t.deadline_block for t in batch.tasks}
+        if deadlines == {regular}:
+            cap = self.cfg.batch_size
+        elif deadlines == {long_horizon} and all(t.tier == LONG_TIER for t in batch.tasks):
+            cap = self.cfg.long_horizon_max_tasks
+        else:
+            return web.json_response(
+                {"error": f"this epoch's deadlines are block {regular} (regular tasks) "
+                          f"and block {long_horizon} (tier {LONG_TIER} only)"},
+                status=409,
+            )
+        (deadline,) = deadlines
+        if len(batch.tasks) > cap:
+            return web.json_response({"error": f"a batch due at block {deadline} holds at most {cap} tasks"}, status=409)
         ids = frozenset(t.task_id for t in batch.tasks)
         if len(ids) != len(batch.tasks):
             return web.json_response({"error": "duplicate task ids"}, status=400)
-        mine = self.batches.setdefault(validator, OrderedDict())
+        mine = self.batches.setdefault(validator, {})
         held = mine.get(deadline)
         if held is not None:
             if held.task_ids != ids:
-                return web.json_response({"error": "one batch per validator per epoch; this epoch's is taken"}, status=409)
+                return web.json_response({"error": "one batch per validator per deadline; this one is taken"}, status=409)
             return web.json_response({"accepted": len(ids)}, status=202)  # a re-send
         jobs = {}
         for position, task in enumerate(batch.tasks):
             hold = task.deadline_block + self.answer_offsets[position] if position < len(self.answer_offsets) else None
             jobs[task.task_id] = asyncio.create_task(self._solve(task, validator, hold))
         mine[deadline] = Batch(ids, jobs)
-        while len(mine) > JOB_EPOCHS:
-            _, oldest = mine.popitem(last=False)
-            for job in oldest.jobs.values():
+        for old in [d for d in mine if d < epoch - tempo]:
+            for job in mine.pop(old).jobs.values():
                 job.cancel()
         return web.json_response({"accepted": len(ids)}, status=202)
 

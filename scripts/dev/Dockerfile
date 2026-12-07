@@ -12,7 +12,8 @@ RUN echo 'deb http://deb.debian.org/debian bookworm main' > /etc/apt/sources.lis
  && apt-get install -y -qq --no-install-recommends gcc-13=13.3.0-16 binutils python3 python3-venv \
       curl ca-certificates git xz-utils procps jq \
  && if [ "$(dpkg --print-architecture)" != amd64 ]; then \
-      apt-get install -y -qq --no-install-recommends gcc-13-x86-64-linux-gnu binutils-x86-64-linux-gnu; fi \
+      apt-get install -y -qq --no-install-recommends \
+        gcc-13-x86-64-linux-gnu=13.3.0-16cross1 binutils-x86-64-linux-gnu=2.44-3; fi \
  && apt-get install -y -qq --no-install-recommends -t bookworm bubblewrap \
  && rm -rf /var/lib/apt/lists/*
 RUN curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin sh

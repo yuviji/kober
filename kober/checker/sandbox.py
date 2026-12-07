@@ -26,7 +26,7 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from kober.checker.flags import SANDBOX_INCLUDE, SANDBOX_WORK
+from kober.checker.flags import CONTEXT_HEADER_NAME, SANDBOX_INCLUDE, SANDBOX_WORK, SOURCE_NAME
 from kober.checker.toolchain import GCC_DRIVER, ToolchainError, pinned_headers, root_dir
 
 
@@ -99,6 +99,26 @@ _MEMORY_LINE = re.compile(
 # prlimit (an rlimit above the host's hard limit) and bubblewrap report their
 # own setup failures under their names, then exit 1.
 _SETUP_LINE = re.compile(r"(?:prlimit|bwrap): .*")
+# The driver could not start cc1 or as (libiberty's pex_* calls), for example
+# vfork failing with EAGAIN when the host is out of processes.
+_SPAWN_LINE = re.compile(
+    rf"{re.escape(_DRIVER_NAME)}: fatal error: cannot execute '[^']*': "
+    r"(?:vfork|fork|posix_spawnp?|pipe|execvp?|pex_\w+): .*"
+)
+# A full tmpfs (/tmp or the work dir). Nothing a source does fills one: every
+# file the tools write is capped by the output rlimit, which fails with
+# SIGXFSZ, not ENOSPC. Measured formats: cc1 and cpp report under the source
+# location they stopped at, as under its temporary .s file, the driver under
+# its own name. A candidate cannot print a whole line of any of these shapes:
+# its diagnostics say "warning:" or "error:", never "fatal error: error writing".
+_ENOSPC = "No space left on device"
+_NO_SPACE_LINE = re.compile(
+    rf"(?:{re.escape(SOURCE_NAME)}|{re.escape(CONTEXT_HEADER_NAME)})(?::\d+){{1,2}}: fatal error: "
+    rf"(?:error writing to|when writing output to) [^:']+: {_ENOSPC}"
+    rf"|/tmp/cc\w+\.s: Fatal error: can't write \d+ bytes to section \S+ of [^:']+: '{_ENOSPC}'"
+    rf"|/tmp/cc\w+\.s: Fatal error: [^:']+: {_ENOSPC}"
+    rf"|(?:{re.escape(_DRIVER_NAME)}|cc1|as): .*: {_ENOSPC}"
+)
 # bwrap exits 128 + n when the process it runs dies of signal n.
 _BWRAP_SIGNAL_BASE = 128
 
@@ -137,8 +157,13 @@ def host_fault(run: RunResult) -> HostFault | None:
         return HostFault(reason, f"bwrap ended by signal {-run.returncode}")
     if driver_signal(run) == signal.SIGKILL or tool_signal(run) == _KILLED:
         return HostFault("host_killed", "a compiler process was SIGKILLed from outside the sandbox")
-    if run.returncode == 1 and any(_SETUP_LINE.fullmatch(line) for line in run.stderr_lines()):
+    lines = run.stderr_lines()
+    if run.returncode == 1 and any(_SETUP_LINE.fullmatch(line) for line in lines):
         return HostFault("host_os_error", "the sandbox did not start")
+    if any(_SPAWN_LINE.fullmatch(line) for line in lines):
+        return HostFault("host_os_error", "the driver could not start cc1 or as")
+    if any(_NO_SPACE_LINE.fullmatch(line) for line in lines):
+        return HostFault("host_os_error", "a tmpfs is full")
     return None
 
 

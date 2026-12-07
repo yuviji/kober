@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import shutil
 
+import pytest
+
 from kober.checker import checker_version
 from kober.checker import toolchain as tc
 
@@ -47,3 +49,35 @@ def test_another_hosts_pins_do_not_change_this_hosts_manifest(tmp_path, monkeypa
     assert tc.manifest_hash() == before
     lock.write_text(lock.read_text().replace("\t2.44-3\t", "\t2.44-4\t"))
     assert tc.manifest_hash() != before
+
+
+X86_CPUINFO = "processor\t: 0\nvendor_id\t: GenuineIntel\nflags\t\t: fpu vme de pse tsc msr sse sse2\n"
+# What an x86-64 process sees under Rosetta or qemu-user: the arm64 kernel's view of the real CPU.
+ARM_CPUINFO = "processor\t: 0\nBogoMIPS\t: 48.00\nFeatures\t: fp asimd evtstrm aes\nCPU implementer\t: 0x61\n"
+
+
+@pytest.mark.parametrize(
+    ("machine", "cpuinfo", "arch"),
+    [
+        ("x86_64", X86_CPUINFO, "amd64"),
+        ("x86_64", ARM_CPUINFO, tc.EMULATED_AMD64),
+        ("x86_64", "", tc.EMULATED_AMD64),  # no /proc/cpuinfo: not Linux
+        ("aarch64", ARM_CPUINFO, "arm64"),
+    ],
+)
+def test_emulated_x86_64_is_its_own_host(machine, cpuinfo, arch):
+    assert tc._host_arch(machine, cpuinfo) == arch
+
+
+def test_an_emulated_host_cannot_report_a_checker_version(monkeypatch):
+    monkeypatch.setattr(tc, "HOST_ARCH", tc.EMULATED_AMD64)
+    monkeypatch.setattr(tc, "_HOST", None)
+    with pytest.raises(tc.ToolchainError, match="emulation"):
+        tc.host_toolchain()
+    checker_version.cache_clear()
+    try:
+        with pytest.raises(tc.ToolchainError, match="emulation"):
+            checker_version()
+    finally:
+        monkeypatch.undo()
+        checker_version.cache_clear()

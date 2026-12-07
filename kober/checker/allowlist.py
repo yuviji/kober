@@ -13,13 +13,20 @@ Three passes, each returning a stable reject code or None:
 
 The two libclang passes run in a child process (``tokenscan.py``) under
 ``SCAN_LIMITS``. libclang only lexes there, so the work is linear in the
-input. A child that crashes (libclang included, also when it aborts at the
-address-space rlimit), hits its CPU rlimit, raises a Python exception or
-replies with nonsense did so because of its input: the reject ``scan_error``.
-A child that runs out of wall clock, is SIGKILLed from outside, cannot be
-started or exits with ``EXIT_HOST_MEMORY`` (its Python allocator failed far
-below its rlimit) failed because of the host: that raises ``HostFault`` and
-the check is not judged. The decision reads only the child's exit status.
+input and no known input comes near the limits (the densest 64 KiB source
+takes about 0.2 s of CPU). A child that hits its CPU rlimit, raises a Python
+exception or replies with nonsense: the reject ``scan_error``. A child that
+runs out of wall clock, is SIGKILLed from outside, cannot be started, exits
+with ``EXIT_HOST_MEMORY`` (its Python allocator failed far below its rlimit)
+or dies of SIGABRT, SIGSEGV or SIGBUS: ``HostFault``, and the check is not
+judged. A crash is treated as the host's because that is what every crash
+seen so far was (libclang aborts when it cannot start a thread), and because
+the validator retries a check that was not judged and then compiles the
+task's own source: a submission that really does crash the scan still scores
+0. The decision reads only the child's exit status.
+
+The child runs with ``LIBCLANG_NOTHREADS=1``, so libclang parses on the
+calling thread and never needs ``pthread_create``.
 
 Reject codes look like ``banned_token:__asm__`` or ``banned_attribute:section``
 and never contain host paths, so two validators produce the same string.
@@ -58,6 +65,9 @@ SCAN_LIMITS = Limits(cpu_seconds=5, wall_seconds=30.0, memory_bytes=1 << 30, out
 _TRIGRAPH = re.compile(r"\?\?[=/'()!<>\-]")
 _PRAGMA_OPERATOR = re.compile(r"\b_Pragma\b")
 _TOKENSCAN = Path(tokenscan.__file__).resolve()
+# The whole environment of the scan child.
+_CHILD_ENV = {"LIBCLANG_NOTHREADS": "1"}
+_CRASH_SIGNALS = frozenset({signal.SIGABRT, signal.SIGSEGV, signal.SIGBUS})
 
 
 def pinned_header_names() -> frozenset[str]:
@@ -97,7 +107,7 @@ def _run_child(op: str, args: list, limits: Limits) -> tuple[str | None, str]:
             input=request.encode(),
             capture_output=True,
             timeout=limits.wall_seconds,
-            env={},
+            env=_CHILD_ENV,
         )
     except subprocess.TimeoutExpired as exc:
         raise HostFault("host_wallclock", f"scan child gave no reply within {limits.wall_seconds} s") from exc
@@ -107,6 +117,8 @@ def _run_child(op: str, args: list, limits: Limits) -> tuple[str | None, str]:
         raise HostFault("host_killed", "scan child was killed from outside")
     if proc.returncode == tokenscan.EXIT_HOST_MEMORY:
         raise HostFault("host_memory", "scan child's Python allocator failed")
+    if -proc.returncode in _CRASH_SIGNALS:
+        raise HostFault("host_scan_crash", f"scan child died of signal {-proc.returncode}")
     if proc.returncode != 0:
         err = proc.stderr[-2000:].decode(errors="replace")
         return None, f"exit status {proc.returncode}: {err}"

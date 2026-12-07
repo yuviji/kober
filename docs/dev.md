@@ -27,6 +27,10 @@ scripts/dev/linux.sh            # interactive shell
   different `checker_version` from a Season validator's. arm64 is a
   development host: see `docs/toolchain-parity.md` for how far its output has
   been shown to equal the Season toolchain's.
+- An x86-64 process under emulation (Rosetta, qemu-user) is refused: when
+  `/proc/cpuinfo` has no x86 `flags` line, the checker and `checker_version()`
+  raise `ToolchainError` instead of reporting the Season `toolchain_id`. The
+  bits would be the Season's, but the CPU-time limits would fall elsewhere.
 - The checker needs `bwrap` and `prlimit` (util-linux, present on every
   Debian and Ubuntu system) on the host.
 - The repository is mounted at its real path, so git worktrees resolve. The
@@ -41,8 +45,10 @@ The judge page in `web/` is plain Node (`npm ci && npm run build`) and runs anyw
 CI (`.github/workflows/ci.yml`) runs the web build, the checker and task
 generator tests, and the subnet tests in this same image on native x86-64, only
 for the parts a change touches. Its dispatch-only `parity` job writes the
-x86-64 parity table:
+x86-64 parity table, and its `limitprobe` job measures how the two
+preprocessor bombs end at 1, 2 and 4 workers:
 
 ```sh
 gh workflow run ci.yml --ref <branch> -f parity=true
+gh workflow run ci.yml --ref <branch> -f limitprobe=true
 ```

@@ -6,6 +6,7 @@ one (docs/toolchain-parity.md).
 
     uv run python toolchain/parity.py table --out parity-arm64.tsv --jobs 2
     uv run python toolchain/parity.py diff parity-amd64.tsv parity-arm64.tsv
+    uv run python toolchain/parity.py diff docs/parity/parity-amd64.tsv.gz docs/parity/parity-arm64.tsv.gz
 
 Sources:
   - every unit under ``corpus/units/`` at ``--corpus-ref`` (read with
@@ -25,6 +26,7 @@ run metadata and are not compared.
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
 import io
 import json
@@ -206,7 +208,9 @@ def table(args: argparse.Namespace) -> int:
 
 def _load(path: str) -> tuple[dict[str, str], dict[tuple[str, str], tuple[str, ...]]]:
     meta, rows = {}, {}
-    for line in Path(path).read_text().splitlines():
+    data = Path(path).read_bytes()
+    text = (gzip.decompress(data) if path.endswith(".gz") else data).decode()
+    for line in text.splitlines():
         if line.startswith("# "):
             key, _, value = line[2:].partition(": ")
             meta[key] = value

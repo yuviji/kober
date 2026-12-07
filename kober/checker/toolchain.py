@@ -67,6 +67,23 @@ def headers_dir() -> Path:
     return toolchain_source_dir() / "include"
 
 
+@lru_cache(maxsize=1)
+def pinned_headers() -> tuple[tuple[str, bytes], ...]:
+    """(relative path, bytes) of every pinned header, read once per process.
+
+    The manifest hash and the sandbox both use these bytes, so the headers a
+    compile sees are the headers ``checker_version`` names. The sandbox never
+    mounts the checkout's files: their mtimes are whenever this machine wrote
+    them, and ``__TIMESTAMP__`` reads the mtime of the file it expands in.
+    """
+    include = headers_dir()
+    return tuple(
+        (path.relative_to(include).as_posix(), path.read_bytes())
+        for path in sorted(include.rglob("*"))
+        if path.is_file()
+    )
+
+
 def load_packages() -> list[Package]:
     packages = []
     for line in (toolchain_source_dir() / "packages.lock").read_text().splitlines():
@@ -82,10 +99,9 @@ def manifest_hash() -> str:
     h = hashlib.sha256()
     h.update(TOOLCHAIN_ID.encode() + b"\0")
     h.update((toolchain_source_dir() / "packages.lock").read_bytes())
-    include = headers_dir()
-    for path in sorted(p for p in include.rglob("*") if p.is_file()):
-        h.update(path.relative_to(include).as_posix().encode() + b"\0")
-        h.update(hashlib.sha256(path.read_bytes()).digest())
+    for name, data in pinned_headers():
+        h.update(name.encode() + b"\0")
+        h.update(hashlib.sha256(data).digest())
     h.update(json.dumps({"fixed": FIXED_FLAGS, "tiers": OPT_TIERS}, sort_keys=True).encode())
     return h.hexdigest()
 

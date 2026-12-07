@@ -10,11 +10,10 @@ emission: whoever holds the seed inverts every task.
 from __future__ import annotations
 
 from ..config import SEASON_1
-from ..dev.tasks import DevTaskSource, render
+from ..dev.tasks import MAX_ATTEMPTS, DevTaskSource, render
 from ..protocol import TaskRequest
 
 _SOURCE = DevTaskSource()
-MAX_ATTEMPTS = 8
 
 
 def lookup(task: TaskRequest, hotkey: str):

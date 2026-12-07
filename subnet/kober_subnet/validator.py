@@ -266,7 +266,6 @@ def main() -> None:
     p.add_argument("--tempo", type=int, default=0, help="blocks per round (default: Season config tempo)")
     p.add_argument("--max-wait", type=float, default=60.0, help="cap on seconds to wait for answers")
     p.add_argument("--workers", type=int, default=4, help="parallel compiles")
-    p.add_argument("--task-source", choices=["dev"], default="dev")
     args = p.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 

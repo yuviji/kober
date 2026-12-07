@@ -22,6 +22,7 @@ from .gcc import CONTEXT_HEADER, compile_c, extract_function, flags_for
 DEV_SEED = b"kober-dev-seed-v1"  # public on purpose: dev tasks are not secret
 
 DEV_CONTEXT = "struct kp { int a; int b; };\n"
+MAX_ATTEMPTS = 8  # re-draws per task slot before giving up on the instruction gate
 
 
 @dataclass(frozen=True)
@@ -144,7 +145,7 @@ class DevTaskSource:
         return template, tier, ks, symbol, task_id
 
     def task(self, hotkey: str, tempo: int, index: int) -> Task:
-        for attempt in range(8):
+        for attempt in range(MAX_ATTEMPTS):
             template, tier, ks, symbol, task_id = self.derive(hotkey, tempo, index, attempt)
             source = render(template, symbol, ks)
             obj = compile_c(source, tier, DEV_CONTEXT)

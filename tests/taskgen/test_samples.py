@@ -43,12 +43,15 @@ def test_sample_verifies_with_the_checker(entry):
 REGEN = """
 import sys
 from pathlib import Path
-from kober.taskgen.measure import emit, run
+from kober.taskgen.measure import emit_task, hotkey, run_hotkey, write_index
 from kober.taskgen.pipeline import Generator
+out = Path(sys.argv[1])
 gen = Generator(workers=4)
-tasks, report = run(gen, 0, {hotkeys}, {tempo})
+tasks = [t for h in range({hotkeys}) for t in run_hotkey(gen, h, {tempo})[0]]
 gen.close()
-emit(tasks, Path(sys.argv[1]), report["hotkeys"], {tempo})
+for t in tasks:
+    emit_task(t, out)
+write_index(tasks, out, [hotkey(h) for h in range({hotkeys})], {tempo})
 """
 
 

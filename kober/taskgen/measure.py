@@ -1,8 +1,13 @@
 """Measure the task generator and write the public demo sample.
 
-    uv run python -m kober.taskgen.measure --hotkeys 4 --emit corpus/sample-tasks --report /tmp/sample-report.json
-    uv run python -m kober.taskgen.measure --first-hotkey 4 --hotkeys 16 --emit /tmp/kober-batch128 \
-        --report /tmp/batch128-report.json
+    uv run python -m kober.taskgen.measure --hotkeys 4 --emit corpus/sample-tasks --progress sample.progress \
+        --report sample-report.json
+    uv run python -m kober.taskgen.measure --first-hotkey 4 --hotkeys 16 --emit batch128 --report batch-report.json
+
+Each hotkey's 8 tasks are written as soon as they exist, with a per-task record
+of what they cost in `--progress` (default `<emit>.progress/` next to `--emit`). A rerun of the same
+command skips hotkeys already done, so a killed run resumes where it stopped;
+the report is computed from those per-task records.
 
 The seed below is public on purpose: it is for reproducible measurements and the
 committed sample only, never a validator secret.
@@ -13,8 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 import statistics
-import time
-from collections import Counter, defaultdict
+from collections import Counter
 from pathlib import Path
 
 from kober.taskgen.gate import NN_THRESHOLD, Task
@@ -47,72 +51,62 @@ def hotkey(i: int) -> str:
     return f"demo-hotkey-{i}"
 
 
-def run(gen: Generator, first: int, hotkeys: int, tempo: int) -> tuple[list[Task], dict]:
-    per_tier: dict[str, dict] = defaultdict(lambda: {"tasks": 0, "attempts": 0, "rejections": Counter(),
-                                                     "seconds": [], "insns": [], "attempts_per_task": [],
-                                                     "evaluations": []})
-    tasks: list[Task] = []
-    failures = 0
-    for h in range(first, first + hotkeys):
-        root = Rng(derive_seed(DEMO_SEED, hotkey(h), tempo))
-        used: set[str] = set()
-        for i in range(8):
-            trng = root.child(f"task{i}")
-            tier = trng.child("tier").weighted(TIER_WEIGHTS)
-            st = Stats()
-            try:
-                t = gen.task(trng, used, st)
-            except TaskGenError:
-                failures += 1
-                t = None
-            row = per_tier[tier]
-            row["attempts"] += st.attempts
-            row["rejections"].update(st.rejections)
-            row["evaluations"].append(st.evaluations)
-            if t is not None:
-                used.add(t.secret["host"])
-                tasks.append(t)
-                row["tasks"] += 1
-                row["seconds"].append(st.seconds)
-                row["insns"].append(t.n_insns)
-                row["attempts_per_task"].append(t.secret["attempts"])
-            print(f"{hotkey(h)} task{i} {tier} {'FAILED' if t is None else t.task_id} "
-                  f"attempts={st.attempts} evaluations={st.evaluations} {st.seconds:.1f}s", flush=True)
-    report = {"seed": DEMO_SEED.decode(), "hotkeys": [hotkey(h) for h in range(first, first + hotkeys)],
-              "tempo": tempo, "failed_tasks": failures, "tiers": {}}
-    totals = Counter()
-    for tier in TIERS:
-        row = per_tier.get(tier)
-        if not row:
+def run_hotkey(gen: Generator, h: int, tempo: int) -> tuple[list[Task], list[dict]]:
+    """The 8 tasks of one hotkey, and one cost record per task."""
+    root = Rng(derive_seed(DEMO_SEED, hotkey(h), tempo))
+    used: set[str] = set()
+    tasks, rows = [], []
+    for i in range(8):
+        trng = root.child(f"task{i}")
+        tier = trng.child("tier").weighted(TIER_WEIGHTS)
+        st = Stats()
+        try:
+            t = gen.task(trng, used, st)
+        except TaskGenError:
+            t = None
+        if t is not None:
+            used.add(t.secret["host"])
+            tasks.append(t)
+        rows.append({"hotkey": hotkey(h), "task": i, "tier": tier, "task_id": t.task_id if t else None,
+                     "attempts": st.attempts, "evaluations": st.evaluations, "seconds": round(st.seconds, 2),
+                     "rejections": dict(st.rejections), "n_insns": t.n_insns if t else None})
+        print(f"{hotkey(h)} task{i} {tier} {t.task_id if t else 'FAILED'} attempts={st.attempts} "
+              f"evaluations={st.evaluations} {st.seconds:.1f}s", flush=True)
+    return tasks, rows
+
+
+def report_from_rows(rows: list[dict]) -> dict:
+    out: dict = {"tiers": {}}
+    for tier in (*TIERS, None):
+        sel = [r for r in rows if tier is None or r["tier"] == tier]
+        if not sel:
             continue
-        totals["tasks"] += row["tasks"]
-        totals["attempts"] += row["attempts"]
-        totals.update(row["rejections"])
-        report["tiers"][tier] = {
-            "tasks": row["tasks"],
-            "attempts": row["attempts"],
-            "acceptance_rate": round(row["tasks"] / row["attempts"], 4) if row["attempts"] else None,
-            "rejections": dict(row["rejections"].most_common()),
-            "seconds_per_task": summary(row["seconds"]),
-            "resample_evaluations_per_task": summary(row["evaluations"]),
-            "insns": summary(row["insns"]),
-            "attempts_per_task": summary(row["attempts_per_task"]),
+        ok = [r for r in sel if r["task_id"]]
+        attempts = sum(r["attempts"] for r in sel)
+        rej = Counter()
+        for r in sel:
+            rej.update(r["rejections"])
+        out["tiers" if tier else "all"] = row = {
+            "tasks": len(ok),
+            "failed_tasks": len(sel) - len(ok),
+            "attempts": attempts,
+            "acceptance_rate": round(len(ok) / attempts, 4) if attempts else None,
+            "rejections": dict(rej.most_common()),
+            "seconds_per_task": summary([r["seconds"] for r in ok]),
+            "resample_evaluations_per_task": summary([r["evaluations"] for r in ok]),
+            "insns": summary([r["n_insns"] for r in ok]),
+            "attempts_per_task": summary([r["attempts"] for r in ok]),
         }
-    report["all"] = {
-        "tasks": totals.pop("tasks", 0),
-        "attempts": totals.pop("attempts", 0),
-        "rejections": dict(totals.most_common()),
-        "seconds_per_task": summary([s for r in per_tier.values() for s in r["seconds"]]),
-        "resample_evaluations_per_task": summary([e for r in per_tier.values() for e in r["evaluations"]]),
-    }
-    report["all"]["acceptance_rate"] = round(report["all"]["tasks"] / max(1, report["all"]["attempts"]), 4)
-    return tasks, report
+        if tier:
+            out["tiers"][tier] = row
+    return out
 
 
 def similarity_report(gen: Generator, tasks: list[Task]) -> dict:
     """How far issued tasks are from the corpus and from the best grammar resample."""
     sim_host, nn_gate, nn_exact, mn_host, helpers, header_lines = [], [], [], [], [], []
     rs_m, rs_mn, rs_un = [], [], []
+    with_helpers = Counter()
     for t in tasks:
         nn = gen.nn(t.tier)
         img = gen.toolchain.image(t.object, t.symbol)
@@ -122,6 +116,7 @@ def similarity_report(gen: Generator, tasks: list[Task]) -> dict:
         nn_exact.append(nn.exhaustive(img)[1])
         mn_host.append(mnemonic_similarity(img, host))
         helpers.append(len(t.helpers))
+        with_helpers[t.tier] += bool(t.helpers)
         header_lines.append(t.context_header.count("\n"))
         rs = t.secret.get("resample") or {}
         if rs:
@@ -138,31 +133,43 @@ def similarity_report(gen: Generator, tasks: list[Task]) -> dict:
         "resample_best_m": summary(rs_m),
         "resample_best_mnemonic": summary(rs_mn),
         "resample_min_unaligned": summary(rs_un),
-        "surviving_helpers": summary(helpers),
+        "surviving_helpers_per_task": summary(helpers),
+        "tasks_with_surviving_helpers_by_tier": dict(sorted(with_helpers.items())),
         "context_header_lines": summary(header_lines),
     }
 
 
-def emit(tasks: list[Task], out: Path, hotkeys: list[str], tempo: int) -> None:
-    out.mkdir(parents=True, exist_ok=True)
-    index = []
-    for t in tasks:
-        d = out / t.task_id
-        d.mkdir(exist_ok=True)
-        (d / "target.o").write_bytes(t.object)
-        (d / "context.h").write_text(t.context_header)
-        (d / "secret.c").write_text(t.secret["source"])
-        public = t.public()
-        public.pop("object")
-        public.pop("context_header")
-        public["object_file"] = "target.o"
-        public["context_header_file"] = "context.h"
-        (d / "task.json").write_text(json.dumps(public, indent=1) + "\n")
-        secret = {k: v for k, v in t.secret.items() if k != "source"}
-        secret["source_file"] = "secret.c"
-        (d / "secret.json").write_text(json.dumps(secret, indent=1) + "\n")
-        index.append({"task_id": t.task_id, "tier": t.tier, "n_insns": t.n_insns, "symbol": t.symbol,
-                      "host": t.secret["host"], "donors": t.secret["donors"]})
+def emit_task(t: Task, out: Path) -> None:
+    d = out / t.task_id
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "target.o").write_bytes(t.object)
+    (d / "context.h").write_text(t.context_header)
+    (d / "secret.c").write_text(t.secret["source"])
+    public = t.public()
+    public.pop("object")
+    public.pop("context_header")
+    public["object_file"] = "target.o"
+    public["context_header_file"] = "context.h"
+    (d / "task.json").write_text(json.dumps(public, indent=1) + "\n")
+    secret = {k: v for k, v in t.secret.items() if k != "source"}
+    secret["source_file"] = "secret.c"
+    (d / "secret.json").write_text(json.dumps(secret, indent=1) + "\n")
+
+
+def load_task(d: Path) -> Task:
+    public = json.loads((d / "task.json").read_text())
+    secret = json.loads((d / "secret.json").read_text())
+    secret.pop("source_file")
+    secret["source"] = (d / "secret.c").read_text()
+    public.pop("object_file")
+    public.pop("context_header_file")
+    return Task(**public, object=(d / "target.o").read_bytes(), context_header=(d / "context.h").read_text(),
+                secret=secret)
+
+
+def write_index(tasks: list[Task], out: Path, hotkeys: list[str], tempo: int) -> None:
+    index = [{"task_id": t.task_id, "tier": t.tier, "n_insns": t.n_insns, "symbol": t.symbol,
+              "host": t.secret["host"], "donors": t.secret["donors"]} for t in tasks]
     (out / "index.json").write_text(json.dumps({
         "seed": DEMO_SEED.decode(),
         "note": "public demo seed; every task here has its secret source alongside on purpose",
@@ -179,22 +186,33 @@ def main() -> None:
     ap.add_argument("--tempo", type=int, default=0)
     ap.add_argument("--workers", type=int)
     ap.add_argument("--report", type=Path)
-    ap.add_argument("--emit", type=Path)
+    ap.add_argument("--emit", type=Path, required=True)
+    ap.add_argument("--progress", type=Path, help="where per-hotkey cost records go (default: next to --emit)")
     args = ap.parse_args()
+    progress = args.progress or args.emit.parent / f"{args.emit.name}.progress"
+    progress.mkdir(parents=True, exist_ok=True)
     gen = Generator(workers=args.workers)
     for tier in TIERS:
         gen.nn(tier)  # build corpus images and indexes first so task timings exclude the one-off work
     _ = gen.data
-    started = time.perf_counter()
-    tasks, report = run(gen, args.first_hotkey, args.hotkeys, args.tempo)
-    report["wall_seconds"] = round(time.perf_counter() - started, 1)
-    report["workers"] = gen.evaluator.workers if gen.evaluator else 1
-    report["resample_gate"] = {k: getattr(gen.resample, k) for k in
-                               ("draws", "starts", "rounds", "batch", "max_m", "max_mnemonic", "min_unaligned")}
+    keys = range(args.first_hotkey, args.first_hotkey + args.hotkeys)
+    for h in keys:
+        done = progress / f"{hotkey(h)}.json"
+        if done.exists():
+            continue
+        tasks, rows = run_hotkey(gen, h, args.tempo)
+        for t in tasks:
+            emit_task(t, args.emit)
+        done.write_text(json.dumps(rows, indent=1) + "\n")
     gen.close()
-    if args.emit:
-        emit(tasks, args.emit, report["hotkeys"], args.tempo)
-    report["similarity"] = similarity_report(gen, tasks)
+    rows = [r for h in keys for r in json.loads((progress / f"{hotkey(h)}.json").read_text())]
+    tasks = [load_task(args.emit / r["task_id"]) for r in rows if r["task_id"]]
+    write_index(tasks, args.emit, [hotkey(h) for h in keys], args.tempo)
+    report = {"seed": DEMO_SEED.decode(), "hotkeys": [hotkey(h) for h in keys], "tempo": args.tempo,
+              "workers": gen.evaluator.workers if gen.evaluator else 1,
+              "resample_gate": {k: getattr(gen.resample, k) for k in
+                                ("draws", "starts", "rounds", "batch", "max_m", "max_mnemonic", "min_unaligned")},
+              **report_from_rows(rows), "similarity": similarity_report(gen, tasks)}
     if args.report:
         args.report.parent.mkdir(parents=True, exist_ok=True)
         args.report.write_text(json.dumps(report, indent=1) + "\n")

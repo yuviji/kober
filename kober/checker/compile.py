@@ -39,6 +39,8 @@ def _failure_reason(run: RunResult, stage: str) -> str:
         return "limit_cpu"
     if "signal terminated program" in err or run.returncode < 0:
         return "limit_killed"
+    if "[-Werror=date-time]" in err:
+        return "banned_macro:date_time"
     return f"{stage}_error"
 
 

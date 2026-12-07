@@ -2,7 +2,8 @@
 
 The sandbox sees only the pinned toolchain (read-only, as /usr), the pinned
 headers (read-only, at /kober/include) and a fresh work dir. No network, no
-host /etc, /home or /proc, an empty environment, and every capability dropped.
+host /etc, /home or /proc, an empty environment (apart from PATH, LC_ALL and
+SOURCE_DATE_EPOCH=0), and every capability dropped.
 Miner code is only ever compiled here, never executed.
 """
 
@@ -72,6 +73,9 @@ def _bwrap_argv(root: Path, work: Path) -> list[str]:
         "--clearenv",
         "--setenv", "PATH", "/usr/bin",
         "--setenv", "LC_ALL", "C",
+        # Defence in depth behind -Werror=date-time: a fixed clock for
+        # __DATE__/__TIME__, and work files dated 0 for __TIMESTAMP__.
+        "--setenv", "SOURCE_DATE_EPOCH", "0",
         "--ro-bind", str(root / "usr"), "/usr",
         "--symlink", "usr/lib", "/lib",
         "--symlink", "usr/lib64", "/lib64",
@@ -95,7 +99,9 @@ def run_gcc(
     with tempfile.TemporaryDirectory(prefix="kober-", dir=_work_parent()) as tmp:
         work = Path(tmp)
         for name, text in files.items():
-            (work / name).write_text(text)
+            path = work / name
+            path.write_bytes(text.encode("utf-8"))
+            os.utime(path, (0, 0))
         proc = subprocess.Popen(
             [*_bwrap_argv(root, work), "/" + GCC_DRIVER, *args],
             env={},

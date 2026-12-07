@@ -24,9 +24,9 @@ FIXED_FLAGS = [
     SANDBOX_INCLUDE,
     "-march=x86-64",
     "-mtune=generic",
-    # Non-PIC code: absolute R_X86_64_32/32S data references and plain PLT32
-    # calls, the shape of a classic linked executable.
-    "-fno-pic",
+    # Position-dependent code (Debian's gcc-13 defaults to PIE): indexed data
+    # references are absolute R_X86_64_32S, the rest PC32, calls PLT32, and
+    # nothing goes through the GOT.
     "-fno-pie",
     # One section per function and per data object: a symbol's bytes are its
     # whole section, and each referenced rodata object is its own section.
@@ -49,6 +49,9 @@ FIXED_FLAGS = [
     "-fno-unwind-tables",
     "-g0",
     "-fno-ident",
+    # __DATE__, __TIME__ and __TIMESTAMP__ (however spelled or pasted) are
+    # compile errors, so a verdict can never depend on the validator's clock.
+    "-Werror=date-time",
 ]
 
 

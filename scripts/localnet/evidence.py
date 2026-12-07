@@ -68,13 +68,17 @@ async def chain_view(validator_uid_of: str) -> dict:
     async with bt.Client(ENDPOINT, fallback_endpoints=[], archive_endpoints=[]) as client:
         block = await client.block()
         mg = await client.subnets.metagraph(NETUID, commitments=False)
+        cutoff = await client.query(("SubtensorModule", "ActivityCutoff"), [NETUID])
     me = mg.by_hotkey(validator_uid_of)
     return {
         "block": block,
         "validator_uid": None if me is None else me.uid,
-        "validator_last_update": None if me is None else me.last_update,
+        "activity_cutoff": int(cutoff),
         "incentive": {str(n.uid): round(n.incentive, 6) for n in mg.neurons},
         "dividends": {str(n.uid): round(n.dividends, 6) for n in mg.neurons},
+        "permit": {str(n.uid): n.validator_permit for n in mg.neurons},
+        "alpha_stake": {str(n.uid): round(n.alpha_stake.alpha, 2) for n in mg.neurons},
+        "last_update": {str(n.uid): n.last_update for n in mg.neurons},
     }
 
 

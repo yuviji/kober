@@ -10,7 +10,7 @@ on:
     inputs:
       rounds:
         description: scored rounds to wait for
-        default: "10"
+        default: "18"
   push:
     branches: ["lead/localnet"]
     paths: [".github/workflows/localnet.yml"]
@@ -27,7 +27,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      ROUNDS: ${{ inputs.rounds || '10' }}
+      ROUNDS: ${{ inputs.rounds || '18' }}
     steps:
       - uses: actions/checkout@v4
       - name: Container

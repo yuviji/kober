@@ -718,9 +718,9 @@ class Validator:
             return
         wv, record = scored
         result = await self.retry_in_epoch(client, round_, "set_weights", lambda: self.set_weights(client, wv))
-        record.update(
-            success=bool(result and result.success),
-            message=result.message if result else "abandoned",
+        record.update(  # a failed result is falsy, so test for None
+            success=result is not None and bool(result.success),
+            message="abandoned" if result is None else result.message,
             extrinsic=getattr(result, "extrinsic_id", None),
         )
         self.append(self.weight_log, record)

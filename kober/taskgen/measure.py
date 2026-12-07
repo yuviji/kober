@@ -89,7 +89,7 @@ def report_from_rows(rows: list[dict]) -> dict:
         rej = Counter()
         for r in sel:
             rej.update(r["rejections"])
-        out["tiers" if tier else "all"] = row = {
+        row = {
             "tasks": len(ok),
             "failed_tasks": len(sel) - len(ok),
             "attempts": attempts,
@@ -102,6 +102,8 @@ def report_from_rows(rows: list[dict]) -> dict:
         }
         if tier:
             out["tiers"][tier] = row
+        else:
+            out["all"] = row
     return out
 
 

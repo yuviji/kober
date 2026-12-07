@@ -4,7 +4,7 @@
 # KOBER_LOCALNET_P2P    libp2p port (default 30334)
 # KOBER_LOCALNET_HOME   state, logs, binaries (default ~/.kober-localnet)
 # KOBER_LOCALNET_TAG    label for the node install dir: the tag the digest was read from (default testnet)
-# KOBER_LOCALNET_DIGEST linux/amd64 manifest digest of the localnet image; the fetch is pinned to it
+# KOBER_LOCALNET_DIGEST this host's (linux/amd64 or linux/arm64) manifest digest of the localnet image; the fetch is pinned to it
 # KOBER_LOCALNET_FAST   True = fast-runtime binary (default), False = mainnet timing constants
 # KOBER_LOCALNET_SEAL_MS  block interval in ms (default 250 with fast runtime, 12000 without)
 # KOBER_LOCALNET_RPC_EXTERNAL  1 = RPC on all interfaces (container with the port published to host loopback only)
@@ -14,7 +14,11 @@
 : "${KOBER_LOCALNET_P2P:=30334}"
 : "${KOBER_LOCALNET_HOME:=$HOME/.kober-localnet}"
 : "${KOBER_LOCALNET_TAG:=testnet}"
-: "${KOBER_LOCALNET_DIGEST:=sha256:2f52022563f13a0e3912dc0c1b7f4588e353923e029e89acbaf3fcbd889faed6}"
+# Both read from the testnet tag's index (Dec 6, 2026).
+case "$(uname -m)" in
+  aarch64|arm64) : "${KOBER_LOCALNET_DIGEST:=sha256:485bfb1242f18899e3b03cddad3c48f619d16887682bc39f502e803e29891c16}" ;;
+  *)             : "${KOBER_LOCALNET_DIGEST:=sha256:2f52022563f13a0e3912dc0c1b7f4588e353923e029e89acbaf3fcbd889faed6}" ;;
+esac
 : "${KOBER_LOCALNET_FAST:=True}"
 
 KOBER_LOCALNET_SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

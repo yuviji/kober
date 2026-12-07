@@ -9,7 +9,8 @@ Writes to OUT (default $KOBER_LOCALNET_HOME/evidence):
   replay.txt     scripts/localnet/replay_verdicts.py over every stored round
   relay.txt      scripts/localnet/relay_probe.py
 
-Localnet only. Usage (from subnet/): python ../scripts/localnet/evidence.py ROUNDS [TIMEOUT_S]
+Localnet only. Usage (from subnet/): python ../scripts/localnet/evidence.py ROUNDS [TIMEOUT_S] [AFTER_ROUND]
+Only rounds after AFTER_ROUND count and are summarised (a resumed chain keeps its earlier rounds).
 """
 
 import asyncio
@@ -40,10 +41,15 @@ def chain_dir() -> Path | None:
     return max(dirs, key=lambda d: (d / "weights.jsonl").stat().st_mtime) if dirs else None
 
 
+AFTER = int(sys.argv[3]) if len(sys.argv) > 3 else -1
+
+
+def sets_of(d: Path) -> list[dict]:
+    return [r for r in jsonl(d / "weights.jsonl") if r.get("event") == "set_weights" and r["round"] > AFTER]
+
+
 def scored_sets(d: Path | None) -> list[dict]:
-    if d is None:
-        return []
-    return [r for r in jsonl(d / "weights.jsonl") if r.get("event") == "set_weights" and r.get("scored") and r.get("success")]
+    return [] if d is None else [r for r in sets_of(d) if r.get("scored") and r.get("success")]
 
 
 def wait(rounds: int, timeout_s: float) -> Path:
@@ -85,7 +91,6 @@ async def chain_view(validator_uid_of: str) -> dict:
 def main(rounds: int, timeout_s: float) -> None:
     d = wait(rounds, timeout_s)
     OUT.mkdir(parents=True, exist_ok=True)
-    weights = jsonl(d / "weights.jsonl")
     last = scored_sets(d)[-1]
     onchain = run(str(Path(sys.executable).parent / "btcli"), "query", "weights", "--netuid", str(NETUID), "--json")
     view = asyncio.run(chain_view(last["validator"]))
@@ -94,7 +99,7 @@ def main(rounds: int, timeout_s: float) -> None:
         indent=1,
     ))
 
-    verdicts = jsonl(d / "verdicts.jsonl")
+    verdicts = [v for v in jsonl(d / "verdicts.jsonl") if v["round"] > AFTER]
     keys = Counter((v["round"], v["hotkey"], v["task_id"]) for v in verdicts)
     per_round: dict[int, Counter] = {}
     for v in verdicts:
@@ -102,7 +107,7 @@ def main(rounds: int, timeout_s: float) -> None:
         if v.get("settled"):
             tag += f" ({v['settled']})"
         per_round.setdefault(v["round"], Counter())[tag] += 1
-    sets = [r for r in weights if r.get("event") == "set_weights"]
+    sets = sets_of(d)
     log_text = (HOME / "logs" / "validator.log").read_text()
     summary = {
         "chain": d.name,
@@ -111,6 +116,7 @@ def main(rounds: int, timeout_s: float) -> None:
                                    "verdict_lines", "batch", "running", "weights", "success", "extrinsic")}
             for r in sets
         ],
+        "after_round": AFTER,
         "deadline_is_epoch_start_plus_225": all(
             r["deadline_block"] == r["epoch_start_block"] + 225 for r in sets
         ),

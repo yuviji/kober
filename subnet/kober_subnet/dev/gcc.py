@@ -9,13 +9,18 @@ symbol name, not by bytes.
 
 from __future__ import annotations
 
+import platform
 import re
 import subprocess
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-GCC = "/usr/bin/gcc-13"
+# On a non-x86 host (the arm64 Mac localnet container) the dev path uses
+# Debian's x86-64 cross compiler and binutils; the targets stay x86-64 ELF.
+CROSS = platform.machine() not in ("x86_64", "AMD64")
+TOOL_PREFIX = "x86_64-linux-gnu-" if CROSS else ""
+GCC = f"/usr/bin/{TOOL_PREFIX}gcc-13"
 BASE_FLAGS = (
     "-std=c11",
     "-nostdinc",
@@ -119,7 +124,7 @@ def extract_function(obj: bytes, symbol: str) -> FunctionImage:
         d = Path(tmp)
         (d / "in.o").write_bytes(obj)
         section = value = size = None
-        for line in _run(["objdump", "-t", "in.o"], d).splitlines():
+        for line in _run([f"{TOOL_PREFIX}objdump", "-t", "in.o"], d).splitlines():
             m = _SYMTAB_LINE.match(line.strip())
             if m and m.group(5) == symbol:
                 value, section, size = int(m.group(1), 16), m.group(3), int(m.group(4), 16)
@@ -128,12 +133,12 @@ def extract_function(obj: bytes, symbol: str) -> FunctionImage:
         if not section.startswith(".text"):
             raise MissingSymbol(f"symbol {symbol} lives in {section}, not .text")
 
-        _run(["objcopy", f"--dump-section={section}=sec.bin", "in.o", "out.o"], d)
+        _run([f"{TOOL_PREFIX}objcopy", f"--dump-section={section}=sec.bin", "in.o", "out.o"], d)
         raw = bytearray((d / "sec.bin").read_bytes()[value : value + size])
 
         relocs: list[Reloc] = []
         current = None
-        for line in _run(["readelf", "-rW", "in.o"], d).splitlines():
+        for line in _run([f"{TOOL_PREFIX}readelf", "-rW", "in.o"], d).splitlines():
             h = _RELA_HEADER.match(line)
             if h:
                 current = h.group(1)
@@ -151,7 +156,7 @@ def extract_function(obj: bytes, symbol: str) -> FunctionImage:
 
         insns = []
         dis = _run(
-            ["objdump", "-d", "-r", "-w", "--no-show-raw-insn", f"--disassemble={symbol}", "in.o"],
+            [f"{TOOL_PREFIX}objdump", "-d", "-r", "-w", "--no-show-raw-insn", f"--disassemble={symbol}", "in.o"],
             d,
         )
         for line in dis.splitlines():

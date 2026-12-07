@@ -1,7 +1,7 @@
 """Fetch the prebuilt node-subtensor binaries from the official localnet image.
 
 No Docker needed: talks to the ghcr.io registry API directly, fetches the
-linux/amd64 image manifest BY DIGEST (never by a mutable tag), checks that the
+linux/amd64 or linux/arm64 image manifest BY DIGEST (never by a mutable tag), checks that the
 manifest bytes hash to that digest and every layer to its manifest digest,
 and extracts only the files we need (the fast and non-fast node binaries,
 their runtime wasm, the upstream localnet.sh for reference).
@@ -73,7 +73,7 @@ def fetch(label: str, digest: str, dest_root: Path) -> Path:
         raise SystemExit(f"manifest digest mismatch: asked for {digest}, registry served {actual}")
     manifest = json.loads(raw)
     if "layers" not in manifest:
-        raise SystemExit(f"{digest} is an index, not an image manifest; pin the linux/amd64 manifest digest")
+        raise SystemExit(f"{digest} is an index, not an image manifest; pin a platform's (linux/amd64, linux/arm64) manifest digest")
 
     install.mkdir(parents=True, exist_ok=True)
 

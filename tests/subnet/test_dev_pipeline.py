@@ -8,13 +8,13 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 from kober_subnet.config import SEASON_1, SeasonConfig
 from kober_subnet.dev.checker import GccExactChecker, screen
-from kober_subnet.dev.gcc import COMPILE_TIMEOUT_S, LIMITS, compile_c, extract_function
+from kober_subnet.dev.gcc import COMPILE_TIMEOUT_S, GCC, LIMITS, compile_c, extract_function
 from kober_subnet.dev.tasks import DEV_CONTEXT, DevTaskSource
 from kober_subnet.miners import echo_oracle, llm_stub, null
 from kober_subnet.protocol import AnswerSet, TaskBatch, TaskRequest
 from kober_subnet.validator import canonical, verdict_record
 
-pytestmark = pytest.mark.skipif(shutil.which("gcc-13") is None, reason="needs /usr/bin/gcc-13")
+pytestmark = pytest.mark.skipif(shutil.which(GCC) is None, reason=f"needs {GCC}")
 
 HK_A = "5F1ao9oVvcyMxDGGGwRPtuR4oUXYqBXoxBU1JuyvhfwDfd5P"
 HK_B = "5Hj6arpxoaLe3B39vYDpWBUkkxU9Fba2u1bTsfBkH8bWeyh7"
@@ -213,7 +213,7 @@ def test_compiles_set_their_limits_in_argv_not_in_a_preexec_hook(monkeypatch):
     compile_c("int f(void) { return 1; }\n", "O2")
     argv, preexec = seen[0]
     assert preexec is None
-    assert argv[0].endswith("prlimit") and "--cpu=10" in argv and argv[argv.index("--") + 1] == "/usr/bin/gcc-13"
+    assert argv[0].endswith("prlimit") and "--cpu=10" in argv and argv[argv.index("--") + 1] == GCC
 
 
 def test_the_cpu_limit_reaches_the_compiler():

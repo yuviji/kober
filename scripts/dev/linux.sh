@@ -7,7 +7,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 top=$(git -C "$here" rev-parse --show-toplevel)
-common=$(cd "$(git -C "$here" rev-parse --git-common-dir)/.." && pwd)
+common=$(dirname "$(git -C "$here" rev-parse --path-format=absolute --git-common-dir)")
 image=kober-dev:latest
 if ! docker image inspect "$image" >/dev/null 2>&1; then
   docker build --load -q --build-arg UID="$(id -u)" -t "$image" "$here" >/dev/null

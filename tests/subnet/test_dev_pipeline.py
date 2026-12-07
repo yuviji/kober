@@ -1,31 +1,32 @@
 """Real GCC 13 compiles: the dev task source, the dev checker, and the dev miners."""
 
+import hashlib
 import shutil
 
 import pytest
-
 from kober_subnet.config import SEASON_1, SeasonConfig
 from kober_subnet.dev.checker import GccExactChecker, screen
 from kober_subnet.dev.gcc import compile_c, extract_function
 from kober_subnet.dev.tasks import DEV_CONTEXT, DevTaskSource
 from kober_subnet.miners import echo_oracle, llm_stub, null
-from kober_subnet.protocol import TaskRequest, TaskResponse
+from kober_subnet.protocol import AnswerSet, TaskBatch, TaskRequest
 from kober_subnet.validator import canonical, verdict_record
 
 pytestmark = pytest.mark.skipif(shutil.which("gcc-13") is None, reason="needs /usr/bin/gcc-13")
 
 HK_A = "5F1ao9oVvcyMxDGGGwRPtuR4oUXYqBXoxBU1JuyvhfwDfd5P"
 HK_B = "5Hj6arpxoaLe3B39vYDpWBUkkxU9Fba2u1bTsfBkH8bWeyh7"
+LOCAL = "ws://127.0.0.1:9944"
 
 
 @pytest.fixture(scope="module")
 def checker():
-    return GccExactChecker()
+    return GccExactChecker(LOCAL)
 
 
 @pytest.fixture(scope="module")
 def batch_a():
-    return DevTaskSource().batch(HK_A, 5)
+    return DevTaskSource(LOCAL).batch(HK_A, 5)
 
 
 def test_batch_shape_and_gate(batch_a):
@@ -39,13 +40,13 @@ def test_batch_shape_and_gate(batch_a):
 
 
 def test_batches_are_deterministic(batch_a):
-    again = DevTaskSource().batch(HK_A, 5)
+    again = DevTaskSource(LOCAL).batch(HK_A, 5)
     assert [t.request for t in again] == [t.request for t in batch_a]
 
 
 def test_miners_and_tempos_get_different_tasks(batch_a):
-    other_miner = DevTaskSource().batch(HK_B, 5)
-    next_tempo = DevTaskSource().batch(HK_A, 6)
+    other_miner = DevTaskSource(LOCAL).batch(HK_B, 5)
+    next_tempo = DevTaskSource(LOCAL).batch(HK_A, 6)
     ids = {t.task_id for t in batch_a}
     assert ids.isdisjoint(t.task_id for t in other_miner)
     assert ids.isdisjoint(t.task_id for t in next_tempo)
@@ -54,7 +55,7 @@ def test_miners_and_tempos_get_different_tasks(batch_a):
 
 
 def test_secret_seed_changes_tasks(batch_a):
-    private = DevTaskSource(seed=b"validator-secret").batch(HK_A, 5)
+    private = DevTaskSource(LOCAL, seed=b"validator-secret").batch(HK_A, 5)
     assert {t.task_id for t in private}.isdisjoint(t.task_id for t in batch_a)
 
 
@@ -75,7 +76,7 @@ def test_echo_oracle_matches(batch_a, checker):
 
 
 def test_echo_oracle_cannot_answer_another_miners_tasks(checker):
-    t = DevTaskSource().batch(HK_B, 5)[0]
+    t = DevTaskSource(LOCAL).batch(HK_B, 5)[0]
     v = checker.check(t, echo_oracle.solve(t.request, HK_A))
     assert not v.exact and v.reject_reason == "missing_symbol"
 
@@ -145,25 +146,41 @@ def test_relocations_are_masked_and_compared():
 
 
 def test_two_validators_produce_identical_verdict_records(batch_a):
-    first, second = GccExactChecker(), GccExactChecker()
+    first, second = GccExactChecker(LOCAL), GccExactChecker(LOCAL)
     for t in batch_a:
         for source in (t.source, llm_stub.solve(t.request, HK_A), null.solve(t.request, HK_A)):
-            a = canonical(verdict_record(t, HK_A, first.check(t, source)))
-            b = canonical(verdict_record(t, HK_A, second.check(t, source)))
+            a = canonical(verdict_record(t, HK_A, first.check(t, source), source))
+            b = canonical(verdict_record(t, HK_A, second.check(t, source), source))
             assert a == b
+
+
+def test_verdict_record_pins_source_object_and_flags(batch_a, checker):
+    t = batch_a[0]
+    record = verdict_record(t, HK_A, checker.check(t, t.source), t.source)
+    assert record["source_sha256"] == hashlib.sha256(t.source.encode()).hexdigest()
+    assert record["object_sha256"] == hashlib.sha256(t.request.object_bytes).hexdigest()
+    assert record["flags"] == list(t.request.flags)
+    unanswered = verdict_record(t, HK_A, checker.check(t, t.source), None)
+    assert unanswered["source_sha256"] is None
 
 
 def test_protocol_roundtrip(batch_a):
     req = batch_a[0].request
     assert TaskRequest.from_json(req.to_json()) == req
-    resp = TaskResponse(task_id=req.task_id, source="int x;")
-    assert TaskResponse.from_json(resp.to_json()) == resp
+    batch = TaskBatch(tuple(t.request for t in batch_a))
+    assert TaskBatch.from_json(batch.to_json()) == batch
+    answers = AnswerSet({req.task_id: "int x;"}, {"strategy": "null"})
+    assert AnswerSet.from_json(answers.to_json()) == answers
     with pytest.raises(ValueError):
-        TaskResponse.from_json(b'{"task_id": 1}')
+        AnswerSet.from_json(b'{"answers": {"t": 1}}')
+    with pytest.raises(ValueError):
+        TaskBatch.from_json(b'{"tasks": []}')
 
 
 def test_config_hash_is_stable_and_sensitive():
     assert SEASON_1.config_hash() == SeasonConfig().config_hash()
     assert SeasonConfig(floor=0.06).config_hash() != SEASON_1.config_hash()
+    assert SeasonConfig(checker_version="kober-checker/1").config_hash() != SEASON_1.config_hash()
+    assert '"checker_version"' in SEASON_1.canonical_json()
     payload = SEASON_1.commitment_payload()
     assert payload.startswith("kober:cfg:") and len(payload) == 74

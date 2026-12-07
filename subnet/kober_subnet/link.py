@@ -1,0 +1,104 @@
+"""Validator side of the miner protocol: issue a batch, poll for signed answers.
+
+Kept apart from the validator loop so it can be driven against an in-process
+miner without a chain.
+"""
+
+from __future__ import annotations
+
+import logging
+
+import aiohttp
+import bittensor as bt
+
+from .protocol import (
+    ANSWERS_PATH,
+    RESPONSE_METHOD,
+    TASKS_PATH,
+    AnswerQuery,
+    AnswerSet,
+    TaskBatch,
+    TaskRequest,
+    max_answer_body,
+)
+
+log = logging.getLogger("kober.link")
+REQUEST_TIMEOUT_S = 20.0
+
+
+class BodyTooLarge(ValueError):
+    pass
+
+
+async def read_capped(resp: aiohttp.ClientResponse, cap: int) -> bytes:
+    """Read at most `cap` bytes of a response body; raise BodyTooLarge past that, without buffering the rest."""
+    if resp.content_length is not None and resp.content_length > cap:
+        raise BodyTooLarge(f"declared {resp.content_length} bytes > cap {cap}")
+    buf = bytearray()
+    async for chunk in resp.content.iter_chunked(64 * 1024):
+        buf += chunk
+        if len(buf) > cap:
+            raise BodyTooLarge(f"body passed the {cap}-byte cap")
+    return bytes(buf)
+
+
+class MinerLink:
+    def __init__(self, signer, session: aiohttp.ClientSession):
+        """`signer` is anything bt.resolve_signer accepts (a Wallet, a Keypair)."""
+        self.signer = signer
+        self.hotkey = bt.resolve_signer(signer, role="hotkey").ss58_address
+        self.session = session
+        self.answer_nonces = bt.http_auth.InMemoryNonceStore()
+
+    def _post(self, axon: str, path: str, body: bytes, miner_hotkey: str):
+        headers = bt.http_auth.sign(self.signer, method="POST", path=path, body=body, receiver_ss58=miner_hotkey)
+        headers["Content-Type"] = "application/json"
+        return self.session.post(
+            f"http://{axon}{path}",
+            data=body,
+            headers=headers,
+            timeout=aiohttp.ClientTimeout(total=REQUEST_TIMEOUT_S),
+        )
+
+    async def issue(self, axon: str, miner_hotkey: str, tasks: list[TaskRequest]) -> bool:
+        """Send the batch; True if the miner accepted it (HTTP 202)."""
+        try:
+            async with self._post(axon, TASKS_PATH, TaskBatch(tuple(tasks)).to_json(), miner_hotkey) as resp:
+                if resp.status != 202:
+                    log.warning("%s refused the batch: HTTP %d", miner_hotkey[:8], resp.status)
+                    return False
+                return True
+        except (TimeoutError, aiohttp.ClientError) as e:
+            log.warning("%s unreachable for the batch: %s", miner_hotkey[:8], type(e).__name__)
+            return False
+
+    async def poll(self, axon: str, miner_hotkey: str, task_ids: list[str]) -> AnswerSet | None:
+        """Ask for answers to `task_ids`. Returns only answers to those ids, or None on any failure.
+
+        The response must be signed by `miner_hotkey` over its exact body and
+        fit in max_answer_body(len(task_ids)); otherwise it is dropped.
+        """
+        try:
+            async with self._post(axon, ANSWERS_PATH, AnswerQuery(tuple(task_ids)).to_json(), miner_hotkey) as resp:
+                if resp.status != 200:
+                    log.warning("%s answered the poll with HTTP %d", miner_hotkey[:8], resp.status)
+                    return None
+                body = await read_capped(resp, max_answer_body(len(task_ids)))
+                signer = bt.http_auth.verify(
+                    resp.headers,
+                    body,
+                    method=RESPONSE_METHOD,
+                    path=ANSWERS_PATH,
+                    self_hotkey_ss58=self.hotkey,
+                    expected_crypto_type=bt.CRYPTO_SR25519,
+                    nonce_store=self.answer_nonces,
+                )
+                if signer.hotkey_ss58 != miner_hotkey:
+                    log.warning("%s answers signed by %s: dropped", miner_hotkey[:8], signer.hotkey_ss58[:8])
+                    return None
+                answers = AnswerSet.from_json(body)
+        except (TimeoutError, aiohttp.ClientError, ValueError, bt.http_auth.AuthError) as e:
+            log.warning("%s poll failed: %s %s", miner_hotkey[:8], type(e).__name__, e)
+            return None
+        wanted = set(task_ids)
+        return AnswerSet({k: v for k, v in answers.answers.items() if k in wanted}, answers.notes)

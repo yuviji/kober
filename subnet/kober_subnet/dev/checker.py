@@ -1,4 +1,8 @@
-"""GccExactChecker: dev stand-in for kober.checker (see dev/gcc.py for its limits)."""
+"""GccExactChecker: dev stand-in for kober.checker (see dev/gcc.py for its limits).
+
+Known bypasses of its token blacklist live in tests/subnet/adversarial_sources/;
+it fails them, which is why it refuses to run anywhere but a local chain.
+"""
 
 from __future__ import annotations
 
@@ -9,6 +13,7 @@ from functools import lru_cache
 
 from ..interfaces import Task, Verdict
 from ..protocol import MAX_SOURCE_BYTES
+from . import require_local
 from .gcc import (
     CONTEXT_HEADER,
     CompileError,
@@ -49,7 +54,8 @@ def _target_image(object_b64: str, symbol: str):
 
 
 class GccExactChecker:
-    def __init__(self) -> None:
+    def __init__(self, network: str) -> None:
+        require_local(network, "GccExactChecker")
         self.version = f"dev-gcc-exact/0.1 ({gcc_version()})"
 
     def check(self, task: Task, source: str) -> Verdict:

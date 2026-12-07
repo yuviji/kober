@@ -1,7 +1,7 @@
 import math
+from types import MappingProxyType
 
 import pytest
-
 from kober_subnet.config import SEASON_1, SeasonConfig
 from kober_subnet.scoring import (
     ScoredTask,
@@ -157,15 +157,75 @@ class TestWeights:
         assert math.isclose(SEASON_1.q_target, 7.6)
 
 
+class TestNearMissFarming:
+    def test_near_miss_only_miner_earns_nothing_at_measured_floor(self):
+        """m = 0.99 on every task, never an exact match.
+
+        Its running score converges to the near-miss credit 0.2 * 0.9^2 = 0.162,
+        which clears the placeholder F = 0.05 (alone it takes 0.112 / 7.6 = 1.47%
+        of emission). This is why F has to be measured with this same task score,
+        near misses included: at any F >= 0.162 it earns nothing.
+        """
+        batch = batch_score([ScoredTask(task_weight(n, tier), task_score(False, 0.99)) for n, tier in
+                             [(16, "O0"), (36, "O1"), (49, "O2"), (64, "Os")] * 2])
+        s = 0.0
+        for _ in range(200):
+            s = update_running(s, batch)
+        assert s == pytest.approx(0.162)
+
+        placeholder = compute_weights({1: s}, burn_uid=BURN)
+        assert placeholder.weights[1] == pytest.approx((0.162 - 0.05) / 7.6)
+
+        measured = SeasonConfig(floor=0.17)
+        assert compute_weights({1: s, 2: 1.0}, burn_uid=BURN, cfg=measured).weights.get(1, 0.0) == 0.0
+
+
 class TestScoreBook:
-    def test_persists_resets_on_new_hotkey_and_remembers_round(self, tmp_path):
+    CHAIN = MappingProxyType({"genesis": "0xabc", "netuid": 2, "subnet_registered_at": 100})
+
+    def test_persists_and_remembers_round(self, tmp_path):
         from kober_subnet.validator import ScoreBook
 
-        book = ScoreBook(tmp_path / "scores.json")
+        book = ScoreBook(tmp_path / "scores.json", dict(self.CHAIN))
         assert book.last_round is None
-        book.set(2, "hk-a", 0.4, round_=7)
-        book.save()
-        again = ScoreBook(tmp_path / "scores.json")
-        assert again.get(2, "hk-a") == 0.4
-        assert again.get(2, "hk-b") == 0.0  # uid re-registered by someone else
+        book.set(2, "hk-a", 150, 0.4)
+        book.save(7)
+        again = ScoreBook(tmp_path / "scores.json", dict(self.CHAIN))
+        assert again.get(2, "hk-a", 150) == 0.4
         assert again.last_round == 7
+
+    def test_new_hotkey_or_registration_starts_at_zero(self, tmp_path):
+        from kober_subnet.validator import ScoreBook
+
+        book = ScoreBook(tmp_path / "scores.json", dict(self.CHAIN))
+        book.set(2, "hk-a", 150, 0.4)
+        assert book.get(2, "hk-b", 150) == 0.0  # uid taken by another hotkey
+        assert book.get(2, "hk-a", 900) == 0.0  # same hotkey, deregistered and registered again
+
+    def test_prune_drops_gone_and_reregistered_uids(self, tmp_path):
+        from kober_subnet.validator import ScoreBook
+
+        book = ScoreBook(tmp_path / "scores.json", dict(self.CHAIN))
+        book.set(2, "hk-a", 150, 0.4)
+        book.set(3, "hk-b", 160, 0.3)
+        book.set(4, "hk-c", 170, 0.2)
+        dropped = book.prune({2: ("hk-a", 150), 3: ("hk-b", 999)})
+        assert sorted(dropped) == [3, 4]
+        assert set(book.entries) == {"2"}
+
+    @pytest.mark.parametrize("field,value", [("genesis", "0xdef"), ("netuid", 3), ("subnet_registered_at", 101)])
+    def test_other_chain_or_subnet_resets_everything(self, tmp_path, field, value):
+        from kober_subnet.validator import ScoreBook
+
+        book = ScoreBook(tmp_path / "scores.json", dict(self.CHAIN))
+        book.set(2, "hk-a", 150, 0.4)
+        book.save(7)
+        other = ScoreBook(tmp_path / "scores.json", {**self.CHAIN, field: value})
+        assert other.entries == {} and other.last_round is None
+
+    def test_legacy_file_without_chain_identity_resets(self, tmp_path):
+        from kober_subnet.validator import ScoreBook
+
+        path = tmp_path / "scores.json"
+        path.write_text('{"2": {"S": 0.9, "hotkey": "hk-a", "round": 29}}')
+        assert ScoreBook(path, self.CHAIN).entries == {}

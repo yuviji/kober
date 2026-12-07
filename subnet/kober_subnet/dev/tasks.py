@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from ..config import SEASON_1, SeasonConfig
 from ..interfaces import Task
 from ..protocol import TaskRequest
+from . import require_local
 from .gcc import CONTEXT_HEADER, compile_c, extract_function, flags_for
 
 DEV_SEED = b"kober-dev-seed-v1"  # public on purpose: dev tasks are not secret
@@ -124,29 +125,31 @@ def render(template: Template, symbol: str, ks: tuple[int, ...]) -> str:
     return template.body.format(name=symbol, **{f"k{i}": k for i, k in enumerate(ks)})
 
 
-class DevTaskSource:
-    """Per-(hotkey, tempo) batches of real GCC 13 compiles of the dev templates."""
+def derive(seed: bytes, cfg: SeasonConfig, hotkey: str, tempo: int, index: int, attempt: int = 0):
+    """Deterministic choice of template, tier, constants, symbol name and task id."""
+    d = _digest(seed, hotkey.encode(), str(tempo).encode(), str(index).encode(), str(attempt).encode())
+    template = TEMPLATES[d[0] % len(TEMPLATES)]
+    tier = cfg.flag_tiers[d[1] % len(cfg.flag_tiers)]
+    ks = tuple(
+        lo + int.from_bytes(d[2 + 4 * i : 6 + 4 * i], "big") % (hi - lo + 1)
+        for i, (lo, hi) in enumerate(template.ranges)
+    )
+    symbol = "fn_" + d[20:26].hex()
+    task_id = d[26:32].hex() + f"{tempo:x}"
+    return template, tier, ks, symbol, task_id
 
-    def __init__(self, seed: bytes = DEV_SEED, cfg: SeasonConfig = SEASON_1):
+
+class DevTaskSource:
+    """Per-(hotkey, tempo) batches of real GCC 13 compiles of the dev templates. Localnet only."""
+
+    def __init__(self, network: str, seed: bytes = DEV_SEED, cfg: SeasonConfig = SEASON_1):
+        require_local(network, "DevTaskSource")
         self.seed = seed
         self.cfg = cfg
 
-    def derive(self, hotkey: str, tempo: int, index: int, attempt: int = 0):
-        """Deterministic choice of template, tier, constants and symbol name."""
-        d = _digest(self.seed, hotkey.encode(), str(tempo).encode(), str(index).encode(), str(attempt).encode())
-        template = TEMPLATES[d[0] % len(TEMPLATES)]
-        tier = self.cfg.flag_tiers[d[1] % len(self.cfg.flag_tiers)]
-        ks = tuple(
-            lo + int.from_bytes(d[2 + 4 * i : 6 + 4 * i], "big") % (hi - lo + 1)
-            for i, (lo, hi) in enumerate(template.ranges)
-        )
-        symbol = "fn_" + d[20:26].hex()
-        task_id = d[26:32].hex() + f"{tempo:x}"
-        return template, tier, ks, symbol, task_id
-
     def task(self, hotkey: str, tempo: int, index: int) -> Task:
         for attempt in range(MAX_ATTEMPTS):
-            template, tier, ks, symbol, task_id = self.derive(hotkey, tempo, index, attempt)
+            template, tier, ks, symbol, task_id = derive(self.seed, self.cfg, hotkey, tempo, index, attempt)
             source = render(template, symbol, ks)
             obj = compile_c(source, tier, DEV_CONTEXT)
             image = extract_function(obj, symbol)

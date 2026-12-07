@@ -11,9 +11,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass, field, fields
 from types import MappingProxyType
-from typing import Mapping
 
 COMMITMENT_PREFIX = "kober:cfg:"
 
@@ -56,12 +56,24 @@ class SeasonConfig:
     # Floor and utilisation (4.5). Q_target = target_miners * (1 - floor): the
     # sum of q when target_miners miners each match every task, so each has
     # B = 1 every tempo and its running score has converged to S = 1.
+    #
+    # F must be the higher of the reference (floor) miner's and the retrieval
+    # attacker's converged running score, measured with this exact task_score,
+    # near-miss credit included (4.9). 0.05 is a placeholder until that
+    # measurement lands: a miner with m = 0.99 on every task and no exact
+    # match converges to S = 0.162 and clears it.
     floor: float = 0.05
     target_miners: int = 8
 
     # Where the unspent 1 - U goes: the UID holding the subnet owner hotkey,
     # whose miner emission the chain burns.
     burn_uid_rule: str = "subnet_owner_hotkey"
+
+    # The checker build every validator must run, part of the committed hash so
+    # a validator cannot swap checkers without changing its commitment. The
+    # placeholder stands until kober.checker is wired in; on any non-local
+    # network the validator refuses to run a checker whose version differs.
+    checker_version: str = "unpinned-placeholder"
 
     @property
     def q_target(self) -> float:

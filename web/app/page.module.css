@@ -141,8 +141,20 @@
   overflow-wrap: anywhere;
 }
 
-.inlineHash {
+.outputLabel {
+  margin: 20px 0 8px;
+  font-size: var(--text-small);
+  color: var(--ink-2);
+}
+
+.output {
+  margin: 0;
+  padding: 14px 16px;
+  border-left: 2px solid var(--rule-strong);
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
+  font-size: var(--text-mono);
+  line-height: 1.6;
 }
 
 .diffWrap {

@@ -139,10 +139,13 @@ export default function Home() {
             this with GCC 13 and binutils:
           </p>
           <CopyLine command={stockCommand} label="verify command" />
+          <p className={styles.outputLabel}>Expected output</p>
+          <pre className={styles.output}>
+            {`match\n${pair.target_sha256}  target.bin`}
+          </pre>
           <p className={styles.note}>
-            It prints <code>match</code>, then the sha256 of the target bytes. With Debian gcc-13
-            13.3.0-16 on x86-64 that is <code className={styles.inlineHash}>{pair.target_sha256}</code>,
-            the hash in step 3. Other GCC 13 builds may emit different bytes.
+            That is the hash in step 3, from Debian gcc-13 13.3.0-16 on x86-64. Other GCC 13 builds
+            may emit different bytes.
           </p>
 
           <h3 className={styles.subheading}>Coming with the checker</h3>

@@ -36,7 +36,7 @@ STALE_VALIDATOR = Keypair.create_from_uri("//Dave")  # permit and stake, no weig
 TINY_VALIDATOR = Keypair.create_from_uri("//Two")  # permit, active, under 1% of the eligible stake
 HEAD = 10_000
 TEMPO = 360
-POLICY = CallerPolicy(min_stake=10.0, min_share=0.01, top_k=16, active_tempos=2)
+POLICY = CallerPolicy(min_stake=10.0, min_share=0.01, top_k=16, active_tempos=2)  # 720 blocks
 
 
 def neuron(kp, permit, alpha, axon=None, last_update=HEAD - 100):
@@ -115,8 +115,8 @@ async def serve(app: web.Application):
     return server, f"127.0.0.1:{server.port}"
 
 
-async def start_miner(strat=None, chain=None, delays=(), signer=MINER):
-    miner = Miner(signer, 2, strat or strategy(), "test", POLICY, delays)
+async def start_miner(strat=None, chain=None, offsets=(), signer=MINER):
+    miner = Miner(signer, 2, strat or strategy(), "test", POLICY, offsets)
     miner.client = chain or FakeChain()
     server, axon = await serve(miner.app())
     return miner, server, axon
@@ -406,14 +406,14 @@ def test_a_refused_batch_is_sent_again_until_accepted(tmp_path):
 
 
 def test_slow_miner_one_answer_on_time_one_late(tmp_path):
-    """Answer delays on the chain's clock: 10 blocks (on time), 55 blocks (after the deadline at 40), none."""
+    """Answers released on the chain's clock: 30 blocks before the deadline at 1040, 15 after it, and at once."""
 
     async def go():
         chain = ClockChain(start=1000, block_time=0.05)
-        miner, server, axon = await start_miner(chain=chain, delays=(10, 55))
+        miner, server, axon = await start_miner(chain=chain, offsets=(-30, 15))
         validator = make_validator(tmp_path, STUB_CHECKER, poll_blocks=4, late_grace_blocks=30)
         async with new_session() as session:
-            tasks = [task(1), task(2), task(3)]
+            tasks = [replace(t, request=replace(t.request, deadline_block=1040)) for t in (task(1), task(2), task(3))]
             out = await validator.collect(chain, MinerLink(VALIDATOR, session), axon, MINER.ss58_address, tasks, 1040, round_=1)
         await server.close()
         return out

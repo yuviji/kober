@@ -25,7 +25,6 @@ fi
 for port in "$KOBER_LOCALNET_PORT" "$KOBER_LOCALNET_P2P"; do
   if kober_port_busy "$port"; then
     echo "port $port is already in use by another process:" >&2
-    ss -ltnpH "sport = :$port" >&2 || true
     echo "pick free ports, e.g. KOBER_LOCALNET_PORT=9955 KOBER_LOCALNET_P2P=30355 $0" >&2
     exit 1
   fi
@@ -49,7 +48,11 @@ mkdir -p "$KOBER_LOCALNET_DATA"
 # keystore rotates on every own block and drifts ahead of the on-chain key, so
 # shielded extrinsics (burned_register and stake AMM fills require the shield)
 # are never decrypted. The node's manual-seal path uses a fixed dev keystore.
-# Caches are capped (defaults are 1 GiB each) because this box is shared.
+# Caches are capped (defaults are 1 GiB each) to keep the node near 1 GB RSS.
+# KOBER_LOCALNET_RPC_EXTERNAL=1 listens on all interfaces: only for a container
+# whose port is published to the host's 127.0.0.1, never on a reachable host.
+extra=()
+[ "${KOBER_LOCALNET_RPC_EXTERNAL:-0}" = 1 ] && extra+=(--rpc-external)
 kober_spawn node "$NODE" \
   --chain dev \
   --base-path "$KOBER_LOCALNET_DATA" \
@@ -64,7 +67,8 @@ kober_spawn node "$NODE" \
   --no-prometheus \
   --no-telemetry \
   --db-cache 128 \
-  --trie-cache-size 67108864
+  --trie-cache-size 67108864 \
+  "${extra[@]}"
 log="$KOBER_LOCALNET_LOGS/node.log"
 echo "$KOBER_LOCALNET_ENDPOINT" >"$KOBER_LOCALNET_HOME/endpoint"
 

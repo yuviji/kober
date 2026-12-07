@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Idempotently set up the Kober subnet on the running localnet:
 #   throwaway wallets -> funding from Alice -> subnet -> start-call ->
-#   tempo -> validator + 3 miners registered -> validator stake.
+#   tempo -> validator + 4 miners registered -> validator stake.
 # Re-running skips every step that is already done. Writes the netuid to
 # $KOBER_LOCALNET_HOME/netuid.
 #
@@ -12,13 +12,13 @@ source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
 
 SUBNET_DIR="$KOBER_REPO_ROOT/subnet"
 (cd "$SUBNET_DIR" && uv sync --quiet)
-BTCLI="$SUBNET_DIR/.venv/bin/btcli"
-PY="$SUBNET_DIR/.venv/bin/python"
+BTCLI="$KOBER_VENV/bin/btcli"
+PY="$KOBER_PY"
 export BT_NETWORK="$KOBER_LOCALNET_ENDPOINT"
 export BT_FALLBACK_ENDPOINTS=none BT_ARCHIVE_ENDPOINTS=none
 WALLETS="$HOME/.bittensor/wallets"
 TEMPO="${KOBER_LOCALNET_TEMPO:-360}"
-MINERS=(kober-local-miner1 kober-local-miner2 kober-local-miner3)
+MINERS=(kober-local-miner1 kober-local-miner2 kober-local-miner3 kober-local-miner4)
 
 ALICE=("$PY" "$KOBER_LOCALNET_SCRIPTS/alice.py" "$BT_NETWORK")
 

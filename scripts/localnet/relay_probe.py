@@ -1,6 +1,7 @@
 """Relay probe: sign a task batch as a miner (kober-local-miner1) and send it to another miner.
 
-A miner holding a validator permit but little stake must be refused (403).
+miner1 holds a validator permit and a growing stake, and serves an axon (it is a
+miner); it must be refused (403) whatever its stake.
 Localnet only. Usage: python relay_probe.py [endpoint] [netuid]
 """
 

@@ -7,6 +7,8 @@
 # KOBER_LOCALNET_DIGEST linux/amd64 manifest digest of the localnet image; the fetch is pinned to it
 # KOBER_LOCALNET_FAST   True = fast-runtime binary (default), False = mainnet timing constants
 # KOBER_LOCALNET_SEAL_MS  block interval in ms (default 250 with fast runtime, 12000 without)
+# KOBER_LOCALNET_RPC_EXTERNAL  1 = RPC on all interfaces (container with the port published to host loopback only)
+# UV_PROJECT_ENVIRONMENT  the subnet venv, if not subnet/.venv (the Mac container keeps it in a volume)
 
 : "${KOBER_LOCALNET_PORT:=9944}"
 : "${KOBER_LOCALNET_P2P:=30334}"
@@ -21,6 +23,8 @@ KOBER_LOCALNET_LOGS="$KOBER_LOCALNET_HOME/logs"
 KOBER_LOCALNET_PIDS="$KOBER_LOCALNET_HOME/pids"
 KOBER_LOCALNET_DATA="$KOBER_LOCALNET_HOME/chain"
 KOBER_LOCALNET_ENDPOINT="ws://127.0.0.1:$KOBER_LOCALNET_PORT"
+KOBER_VENV="${UV_PROJECT_ENVIRONMENT:-$KOBER_REPO_ROOT/subnet/.venv}"
+KOBER_PY="$KOBER_VENV/bin/python"
 
 if [ "$KOBER_LOCALNET_FAST" = "False" ]; then
   KOBER_LOCALNET_FLAVOUR=non-fast-runtime
@@ -67,6 +71,7 @@ _kober_detach() {
   return 1
 }
 
+# Is something listening on 127.0.0.1:<port>? (bash /dev/tcp: no ss in slim images)
 kober_port_busy() {
-  ss -ltnH "sport = :$1" 2>/dev/null | grep -q .
+  (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null
 }

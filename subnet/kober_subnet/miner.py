@@ -49,7 +49,11 @@ class CallerPolicy:
     min_stake: float = 10.0  # alpha; an absolute floor the operator sets per network
     min_share: float = 0.01  # of the stake held by all eligible callers
     top_k: int = 16
-    active_tempos: int = 2
+    # A validator sets weights about once per tempo, at the end of its round
+    # (epoch start + 225 + grace). Three tempos is the window that still
+    # covers one skipped round (a restart mid-epoch); two cut our own
+    # validator off on localnet after one skip, 919 blocks since its last set.
+    active_tempos: int = 3
 
 
 def serves_axon(n) -> bool:
@@ -77,20 +81,20 @@ def trusted_validators(neurons: Iterable, block: int, tempo: int, policy: Caller
     return {n.hotkey for n in ranked if n.alpha_stake.alpha >= bar}
 
 
-def parse_delays(text: str) -> tuple[int, ...]:
+def parse_offsets(text: str) -> tuple[int, ...]:
     return tuple(int(x) for x in text.split(",") if x.strip()) if text else ()
 
 
 class Miner:
     def __init__(
         self, signer, netuid: int, strategy, strategy_name: str,
-        policy: CallerPolicy = CallerPolicy(), answer_delays: tuple[int, ...] = (),
+        policy: CallerPolicy = CallerPolicy(), answer_offsets: tuple[int, ...] = (),
     ):
         """`signer` is anything bt.resolve_signer accepts; `strategy` has solve(TaskRequest, hotkey) -> str.
 
-        answer_delays (dev): the k-th task of each batch is held until
-        answer_delays[k] blocks after the batch arrived; the rest are answered
-        as soon as they are solved.
+        answer_offsets (dev): the k-th task of each batch is held until block
+        deadline_block + answer_offsets[k] (negative: before the deadline);
+        the rest are answered as soon as they are solved.
         """
         self.signer = signer
         self.hotkey = bt.resolve_signer(signer, role="hotkey").ss58_address
@@ -98,7 +102,7 @@ class Miner:
         self.strategy = strategy
         self.strategy_name = strategy_name
         self.policy = policy
-        self.answer_delays = answer_delays
+        self.answer_offsets = answer_offsets
         self.validators: set[str] = set()
         self.validators_at = float("-inf")
         self.client = None
@@ -160,11 +164,10 @@ class Miner:
             batch = TaskBatch.from_json(body)
         except (ValueError, KeyError, TypeError) as e:
             return web.json_response({"error": f"bad batch: {e}"}, status=400)
-        arrived = await self.client.block() if self.answer_delays else 0
         for position, task in enumerate(batch.tasks):
             key = (validator, task.task_id)
             if key not in self.jobs:
-                hold = arrived + self.answer_delays[position] if position < len(self.answer_delays) else None
+                hold = task.deadline_block + self.answer_offsets[position] if position < len(self.answer_offsets) else None
                 self.jobs[key] = asyncio.create_task(self._solve(task, validator, hold))
         while len(self.jobs) > MAX_JOBS:
             _, oldest = self.jobs.popitem(last=False)
@@ -219,7 +222,7 @@ async def run(args: argparse.Namespace) -> None:
             "strategy %s is a DEV ORACLE: it reads the public dev task seed and decompiles nothing", args.strategy
         )
     policy = CallerPolicy(args.min_validator_stake, args.min_validator_share, args.top_validators, args.active_tempos)
-    miner = Miner(wallet, args.netuid, strategy, args.strategy, policy, parse_delays(args.answer_delays))
+    miner = Miner(wallet, args.netuid, strategy, args.strategy, policy, parse_offsets(args.answer_offsets))
     async with bt.Client(args.network, retry_forever=True) as client:
         miner.client = client
         await serve_axon(client, wallet, args.netuid, args.ip, args.port)
@@ -228,9 +231,9 @@ async def run(args: argparse.Namespace) -> None:
         await runner.setup()
         await web.TCPSite(runner, args.ip, args.port).start()
         log.info(
-            "miner %s strategy=%s listening on %s:%d; trusted validators: %s (%s); answer delays %s",
+            "miner %s strategy=%s listening on %s:%d; trusted validators: %s (%s); answer offsets from the deadline %s",
             miner.hotkey, args.strategy, args.ip, args.port, sorted(h[:8] for h in miner.validators), policy,
-            miner.answer_delays or "none",
+            miner.answer_offsets or "none",
         )
         await asyncio.Event().wait()
 
@@ -253,8 +256,9 @@ def main() -> None:
                    help="serve only the N largest eligible callers by stake")
     p.add_argument("--active-tempos", type=int, default=default.active_tempos,
                    help="a caller must have set weights within this many tempos")
-    p.add_argument("--answer-delays", default="",
-                   help="dev: comma-separated blocks to hold the 1st, 2nd, ... task of each batch after it arrives")
+    p.add_argument("--answer-offsets", default="",
+                   help="dev: comma-separated blocks relative to the deadline (e.g. -100,10) at which to release "
+                        "the 1st, 2nd, ... task of each batch")
     args = p.parse_args()
     args.ip = args.ip or default_ip()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")

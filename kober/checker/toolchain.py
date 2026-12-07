@@ -19,6 +19,7 @@ import tempfile
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 from kober.checker.flags import FIXED_FLAGS, OPT_TIERS
@@ -100,15 +101,34 @@ def default_dir() -> Path:
 def root_dir(base: Path | None = None) -> Path:
     """Return the verified toolchain root, fetching it on first use.
 
-    Set ``KOBER_NO_FETCH=1`` to fail instead of downloading.
+    The sha256 of cc1, the driver and ``as`` is checked again the first time
+    this process uses a root, so a corrupted or edited root is refused even
+    though it carries the ready marker. Set ``KOBER_NO_FETCH=1`` to fail
+    instead of downloading.
     """
     base = base or default_dir()
     root = base / "root"
-    if (root / _READY_MARKER).is_file():
-        return root
-    if os.environ.get("KOBER_NO_FETCH") == "1":
-        raise ToolchainError(f"toolchain not found at {root}; run `kober toolchain fetch`")
-    return fetch(base)
+    if not (root / _READY_MARKER).is_file():
+        if os.environ.get("KOBER_NO_FETCH") == "1":
+            raise ToolchainError(f"toolchain not found at {root}; run `kober toolchain fetch`")
+        root = fetch(base)
+    _verify_once(root.resolve())
+    return root
+
+
+@lru_cache(maxsize=None)
+def _verify_once(root: Path) -> None:
+    _check_binaries(root)
+
+
+def _check_binaries(root: Path) -> None:
+    for rel, pinned in PINNED_BINARIES.items():
+        path = root / rel
+        if not path.is_file():
+            raise ToolchainError(f"toolchain root {root} is missing {rel}")
+        got = _sha256_file(path)
+        if got != pinned:
+            raise ToolchainError(f"{path}: sha256 {got} does not match pinned {pinned}")
 
 
 def _sha256_file(path: Path) -> str:
@@ -203,13 +223,7 @@ def fetch(base: Path | None = None, log=None) -> Path:
         # The driver execs plain `as`; Debian ships that name in the `binutils`
         # package, which would pull in far more than one symlink.
         (staging / "usr/bin/as").symlink_to("x86_64-linux-gnu-as")
-        for rel, pinned in PINNED_BINARIES.items():
-            path = staging / rel
-            if not path.is_file():
-                raise ToolchainError(f"unpacked toolchain is missing {rel}")
-            got = _sha256_file(path)
-            if got != pinned:
-                raise ToolchainError(f"{rel}: sha256 {got} does not match pinned {pinned}")
+        _check_binaries(staging)
         marker = {
             "toolchain_id": TOOLCHAIN_ID,
             "packages": {p.name: p.version for p in packages},

@@ -123,15 +123,19 @@ chain only), `miners/`.
    miner can stall a reply by at most the 30 s request timeout. After the
    deadline, polling continues for `--late-grace-blocks` only to record
    `late` answers.
-5. **Check.** Answers are checked as they arrive. A check the checker could
-   not judge (`not_judged`, a validator-side fault) is settled after all of
-   that miner's checks finish, one check at a time across the validator: a
-   retry; then, if still not judged, the task's own source. If the own source
-   is exact, the fault follows the submission and it scores 0. Only if the
-   checker fails its own source too is the task left out of B, at most
-   `max_unjudged_tasks` (1) per miner per round; past that it scores 0. If a
-   check of the task's own source failed during the round, the validator
-   self-checks again on an idle pool, and a failure voids the round.
+5. **Check, then settle.** Answers are checked as they arrive. A check the
+   checker could not judge (`not_judged`, a validator-side fault) waits until
+   every miner's checks have finished, so no miner's load is still running.
+   Then the waiting checks are settled one at a time, miners with the fewest
+   first: a retry, then the task's own source right after it. If the own
+   source is exact, the fault follows the submission and it scores 0. Only if
+   the checker fails its own source too is the task left out of B, at most
+   `max_unjudged_tasks` (1) per miner per round; past that it scores 0. Each
+   miner gets `settle_budget_s` (30 s) of settle checks per round, after which
+   its unjudged answers score 0, and no settle check starts within
+   `--settle-margin-blocks` (20) of the epoch's end (a miner still unsettled
+   then is not scored that round). If a check of the task's own source failed,
+   the validator self-checks again, and a failure voids the round.
 6. **Score and set weights.** Batch score B, running score S (EMA), floor,
    utilisation, squared weights, the remainder to the burn UID
    (proposal 4.4 and 4.5). Weights go on chain with `SetWeights`, waiting out
@@ -144,10 +148,11 @@ own tasks), a weight set within the last 3 tempos, and a place among the
 least 1% of their total and at least `--min-validator-stake` alpha (default
 10; set it below your network's real validators, on the miners and on the
 validator, which runs the same check on itself). Each validator gets **one
-batch per epoch**, of at most `batch_size + long_horizon_max_tasks` (10)
-tasks, carrying this epoch's deadline; a re-send of the same batch is a
-no-op, anything else that epoch gets 409, and jobs are kept and dropped per
-validator.
+batch per deadline per epoch**: up to `batch_size` (8) tasks due at
+`LastEpochBlock + 225`, and up to `long_horizon_max_tasks` (2) tasks of tier
+`long` due at `LastEpochBlock + 3 * tempo`. A re-send of the same batch is a
+no-op, anything else gets 409, and each batch's jobs are kept, per validator,
+until one tempo after its deadline.
 
 **Failures do not stop the validator.** Chain calls retry, the chain session
 reconnects with backoff, scoring and weight setting retry until the epoch
@@ -185,17 +190,26 @@ response signature.
   at the reveal, the caller gate's `active_tempos` must cover
   `3 + commit_reveal_period`, and a stalled drand feed would lock every
   validator out of the miners.
-- **Testnet check: the owner hotkey.** Right after registration the owner
-  hotkey holds a validator permit and most of the stake; until its
-  registration falls outside the 5,000-block activity cutoff it counts as a
-  validator voting 0 for every miner, and miners earn nothing (measured on a
-  fresh localnet, localnet-evidence.md). Have the owner hotkey set weights
-  from the start, or keep its stake below the validators'.
-- One validator only. Proposal 4.7's rank-correlation and clipping checks
-  need a second; the shared epoch deadline is in place for it.
+- **Testnet: the owner hotkey.** Right after registration the owner hotkey
+  holds a validator permit and most of the stake; until its registration
+  falls outside the 5,000-block activity cutoff it counts as a validator
+  voting 0 for every miner, and miners earn nothing (measured on a fresh
+  localnet, localnet-evidence.md). The owner hotkey never sets weights of its
+  own: any other vector (all-burn, say) would make it a permanent validator
+  whose 0 for every miner clips them all. Run the Kober validator on the
+  owner hotkey from registration: on a scratch localnet the chain counted
+  its weight on its own burn UID, and incentive matched its vector
+  (localnet-evidence.md, "The owner hotkey as a validator"). It then holds
+  most of the stake, so any other validator needs at least 1% of the
+  eligible stake to pass the miners' gate. The fallback is to register early
+  and accept about 5,000 blocks (about 17 hours) of zero miner incentive.
+- The live loop runs one validator. Two (the owner hotkey and the validator)
+  ran together on the scratch chain; proposal 4.7's rank-correlation and
+  clipping checks across them are not computed yet.
 - A second staked hotkey with no axon can pass the caller gate and relay its
   own tasks to other miners (bounded, not prevented; see attacks.md).
 - A miner's axon is read once per round: one that moves mid-round is reached
   again next round.
-- The long-horizon tier (2 tasks, 3-tempo deadline) is config only.
+- The long-horizon tier (2 tasks, 3-tempo deadline): miners accept its batch
+  slot, but the validator does not issue long-horizon tasks yet.
 - `llm_stub` calls no model; it imitates a near-miss answer from the dev seed.

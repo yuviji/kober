@@ -6,6 +6,65 @@ and miners' logs (`~/.kober-localnet/logs/`), its `verdicts.jsonl` and
 `weights.jsonl`, or `btcli`. Nothing here decompiles anything: the miner
 earning weight is the dev oracle (see localnet.md).
 
+## The owner hotkey as a validator
+
+Dec 6, 11:18 to 11:40 PM PT, on a scratch chain: a second node from the same
+arm64 image (`sha256:485bfb12...1c16`, the testnet tag) on port 9955 with its
+own state and throwaway wallets, run by `bootstrap.sh` with `HOME` pointing
+elsewhere, so the live chain on 9944 was not touched. Netuid 2, tempo 360,
+miners uid 2 (`echo_oracle`), 3 (`llm_stub`) and 4 (`null`). The question:
+the owner hotkey holds the burn UID, so if it runs the Kober validator, its
+burn weight is a weight on its own UID. Does the chain count it?
+
+**The owner hotkey alone.** The validator hotkey's stake was removed, so the
+owner hotkey (uid 0, 500 TAO staked) was the only validator. It ran
+`kober_subnet.validator --wallet kober-local-owner`, passed its own caller
+check at once, and scored every round from round 8.
+
+| Weights set (round) | uid 0 (burn) | uid 2 | Metagraph incentive (block) | uid 0 | uid 2 |
+| --- | --- | --- | --- | --- | --- |
+| round 10 | 0.970921 | 0.029079 | block 2474 | 0.970916 | 0.029068 |
+| round 13 | 0.944926 | 0.055074 | block 3495 | 0.944915 | 0.055070 |
+
+Incentive equals the owner's vector, burn weight included, to within u16
+quantization. On this runtime the chain does not mask a validator's weight
+on its own UID, so the burn works with the owner as the validator. Had it
+been masked, uid 0 would have had 0 incentive and uid 2 all of it.
+
+**The owner hotkey and a second validator.** Both validators then ran the
+new code (config hash `56886209...a5d9`, committed by both). The second
+validator was first refused by the miners: its 24.6 alpha had fallen below 1%
+of the eligible stake, because the owner hotkey's stake grows every tempo by
+the owner cut plus nearly all validator dividends (1,494 alpha at block 2474,
+3,395 at block 5545). Restaked to 146.5 alpha, it scored rounds 18 to 20. At
+block 5545 the epoch had run on both validators' round 19 sets:
+
+```
+on chain (btcli query weights)   uid 0 (owner)      {0: 0.908442, 2: 0.091558}   (round 20, set after the epoch)
+                                 uid 1 (validator)  {0: 0.970918, 2: 0.029082}
+round 19 sets                    owner              {0: 0.912162, 2: 0.087838}
+                                 validator          {0: 0.981579, 2: 0.018421}
+metagraph at block 5545          consensus          {0: 0.912154, 2: 0.087831}
+                                 incentive          {0: 0.915053, 2: 0.084932}
+                                 dividends          owner 0.976654, validator 0.023331
+```
+
+Consensus follows the owner's set, which holds 96% of the stake. Incentive
+is the stake-weighted mix of the two sets after clipping (3,395 x owner +
+156 x validator gives 0.91495 and 0.08505). The second validator's lower
+weight on uid 2 is its own running score warming up from 0, not a
+disagreement. 384 verdict lines across both validators, all `judged`, none
+needing a settle check.
+
+**Recommendation for testnet.** Run the Kober validator on the owner hotkey
+from registration. Its weight on the burn UID counts, it sets weights from
+the first epoch, so it is never the silent stake that clips every miner to 0
+for the first 5,000 blocks, and it is a second validator for proposal 4.7's
+cross-validator checks. The cost: the owner hotkey quickly holds most of the
+stake, so Yuma consensus follows it, and any other validator needs at least
+1% of the eligible stake to pass the miners' caller gate. The fallback is to
+register early and accept about 17 hours of zero miner incentive.
+
 ## Live run on the Mac, native arm64 (Dec 6, 10:36 to 10:53 PM PT)
 
 The same chain as the Mac container runs below (state carried in its

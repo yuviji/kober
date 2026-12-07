@@ -121,3 +121,10 @@ def test_mutate_is_deterministic_and_the_visible_seed_pins_the_visible_parts():
     assert cfront.generate(other.unit) != cfront.generate(runs[0].unit)
     table = lambda m: next(cfront.generate([e]) for e in m.unit.ext if getattr(e, "name", None) == "table")
     assert table(other) == table(runs[0])
+
+
+def test_data_redraw_leaves_constants_beyond_double_range_alone():
+    unit = cfront.parse("static const long double big[2] = {0x1p16000L, 1.5L};")
+    rewrite_data(unit, Rng(b"big"))
+    text = cfront.generate(unit)
+    assert "0x1p16000L" in text and "1.5L" not in text

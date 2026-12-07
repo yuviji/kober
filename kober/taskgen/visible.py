@@ -116,11 +116,12 @@ def _redraw_number(c: c_ast.Constant, rng: Rng) -> None:
         body = text[:-1] if sfx else text
         try:
             x = float.fromhex(body) if body.lower().startswith("0x") else float(body)
-        except ValueError:
-            return
+        except (ValueError, OverflowError):
+            return  # e.g. a long double beyond double range: left as it is
         scale = 0.5 + rng.random()
         new = x * scale if x else rng.random() * 2 - 1
-        c.value = float.hex(new) + sfx
+        if math.isfinite(new):
+            c.value = float.hex(new) + sfx
 
 
 def rewrite_data(unit: c_ast.FileAST, rng: Rng) -> int:

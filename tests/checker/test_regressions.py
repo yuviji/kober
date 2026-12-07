@@ -56,7 +56,9 @@ def test_spliced_directives_come_back_as_verdicts(target, source, reason):
 def test_a_dying_scan_child_is_a_scan_error_not_a_crash():
     source = "int f(int x){return x*3+1;}\n"
     assert allowlist.scan_raw(source, None) is None
-    starved = Limits(cpu_seconds=10, wall_seconds=20.0, memory_bytes=16 << 20, output_bytes=1 << 20, open_files=64)
+    # A soft CPU limit of 0 s: the child dies of SIGXCPU as soon as it sets it.
+    # (A child starved of memory exits 75 instead, which is host_memory; see test_review_r3.)
+    starved = Limits(cpu_seconds=0, wall_seconds=20.0, memory_bytes=1 << 30, output_bytes=1 << 20, open_files=64)
     assert allowlist.scan_raw(source, None, limits=starved) == "scan_error"
     assert allowlist.scan_preprocessed(source, limits=starved) == "scan_error"
 

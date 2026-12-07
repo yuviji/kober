@@ -303,6 +303,13 @@ def preprocessed_rules(text: str) -> str | None:
 
 
 def _main() -> None:
+    try:
+        _serve()
+    except MemoryError:
+        os._exit(EXIT_HOST_MEMORY)
+
+
+def _serve() -> None:
     request = json.load(sys.stdin)
     limits = request["limits"]
     resource.setrlimit(resource.RLIMIT_CPU, (limits["cpu_seconds"], limits["cpu_seconds"] + 1))
@@ -312,11 +319,7 @@ def _main() -> None:
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     resource.setrlimit(resource.RLIMIT_STACK, (limits["stack_bytes"], limits["stack_bytes"]))
     rules = {"raw": raw_rules, "preprocessed": preprocessed_rules}[request["op"]]
-    try:
-        reason = rules(*request["args"])
-    except MemoryError:
-        os._exit(EXIT_HOST_MEMORY)
-    json.dump({"reason": reason}, sys.stdout)
+    json.dump({"reason": rules(*request["args"])}, sys.stdout)
 
 
 if __name__ == "__main__":

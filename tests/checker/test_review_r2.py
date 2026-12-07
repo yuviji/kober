@@ -201,7 +201,11 @@ def test_cpp_bombs_stop_within_the_preprocess_budget(target):
         elapsed = time.perf_counter() - start
         assert verdict.judged
         assert verdict.reject_reason in {"preprocessed_too_large", "limit_cpu", "limit_memory", "source_too_large"}
-        assert elapsed < 6.0, elapsed
+        if elapsed >= 6.0:
+            scan_start = time.perf_counter()
+            allowlist.scan_raw(source, None)
+            scan = time.perf_counter() - scan_start
+            pytest.fail(f"{verdict.reject_reason} took {elapsed:.2f} s (raw scan alone {scan:.2f} s), source {len(source)} B")
 
 
 def test_preprocessed_cap_is_64_kib(target):

@@ -28,6 +28,8 @@ import argparse
 import hashlib
 import io
 import json
+import os
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -142,6 +144,26 @@ def _row(name: str, source: str, header: str | None, tier: str) -> str:
     return "\t".join((name, tier, "ok", hashlib.sha256(result.obj).hexdigest(), _function_hashes(result.obj) or "-"))
 
 
+def _host_load() -> str:
+    """Processes (and zombies) this user owns, threads, fds, /dev/shm and free memory, for the progress log."""
+    uid, procs, zombies, threads = os.getuid(), 0, 0, 0
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            status = Path(f"/proc/{pid}/status").read_text()
+        except OSError:
+            continue
+        fields = dict(line.split(":\t", 1) for line in status.splitlines() if ":\t" in line)
+        if int(fields.get("Uid", "-1").split()[0]) != uid:
+            continue
+        procs += 1
+        zombies += fields.get("State", "").startswith("Z")
+        threads += int(fields.get("Threads", "0"))
+    shm = shutil.disk_usage("/dev/shm").used >> 20 if os.path.isdir("/dev/shm") else -1
+    mem = next((line.split()[1] for line in Path("/proc/meminfo").read_text().splitlines() if line.startswith("MemAvailable")), "?")
+    fds = len(os.listdir("/proc/self/fd"))
+    return f"procs={procs} zombies={zombies} threads={threads} fds={fds} shm={shm}MiB mem_avail={int(mem) >> 10}MiB"
+
+
 def table(args: argparse.Namespace) -> int:
     started = time.monotonic()
     commit, units = corpus_units(args.corpus_ref)
@@ -149,12 +171,13 @@ def table(args: argparse.Namespace) -> int:
     jobs = [(n, s, h, t) for n, s, h in [*units, *tests] for t in OPT_TIERS]
     log = lambda msg: print(msg, file=sys.stderr, flush=True)  # noqa: E731
     log(f"{len(units)} corpus units and {len(tests)} test sources, {len(jobs)} compiles, {args.jobs} workers")
+    log(f"  0/{len(jobs)}  {_host_load()}")
     rows = []
     with ThreadPoolExecutor(args.jobs) as pool:
         for i, row in enumerate(pool.map(lambda j: _row(*j), jobs), 1):
             rows.append(row)
-            if i % 500 == 0:
-                log(f"  {i}/{len(jobs)}  {time.monotonic() - started:.0f} s")
+            if i % 250 == 0:
+                log(f"  {i}/{len(jobs)}  {time.monotonic() - started:.0f} s  {_host_load()}")
     meta = {
         "host": HOST_ARCH,
         "toolchain_id": TOOLCHAIN_ID,

@@ -116,7 +116,7 @@ jobs:
           CORPUS_REF: ${{ inputs.corpus_ref }}
         run: |
           [[ $CORPUS_REF =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "bad ref: $CORPUS_REF"; exit 1; }
-          scripts/dev/linux.sh "uv sync --frozen && ./toolchain/fetch.sh && uv run python toolchain/parity.py table --out parity-amd64.tsv --jobs 4 --corpus-ref $CORPUS_REF"
+          scripts/dev/linux.sh "ulimit -a; cat /sys/fs/cgroup/pids.max; df -h /dev/shm; uv sync --frozen && ./toolchain/fetch.sh && uv run python toolchain/parity.py table --out parity-amd64.tsv --jobs 4 --corpus-ref $CORPUS_REF"
       - uses: actions/upload-artifact@v4
         with:
           name: parity-amd64

@@ -109,6 +109,14 @@ class TestWeights:
         for uid in range(1, 9):
             assert wv.weights[uid] == pytest.approx(1 / 8)
 
+    def test_full_utilisation_burns_exactly_zero(self):
+        for n in (8, 20, 3):
+            wv = compute_weights({uid: 1.0 for uid in range(1, n + 1)}, burn_uid=BURN)
+            if wv.utilisation == 1.0:
+                assert wv.burn_weight == 0.0
+            assert wv.weights[BURN] == wv.burn_weight
+            assert all(w >= 0.0 for w in wv.weights.values())
+
     def test_utilisation_is_capped(self):
         wv = compute_weights({uid: 1.0 for uid in range(1, 21)}, burn_uid=BURN)
         assert wv.utilisation == 1.0

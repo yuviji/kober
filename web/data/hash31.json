@@ -1,0 +1,141 @@
+{
+  "id": "hash31",
+  "toolchain_id": "gcc-13.3.0-16-x86_64-linux-gnu",
+  "flags": "-O2 -c -std=c11 -ffunction-sections -fno-asynchronous-unwind-tables -fcf-protection=none -fno-stack-protector -g0",
+  "flags_tier": "-O2",
+  "symbol": "hash31",
+  "target_c": "unsigned int hash31(\n    const unsigned char *buf,\n    unsigned long len)\n{\n    unsigned int h = 0;\n    for (unsigned long i = 0; i < len; i++)\n        h = h * 31 + buf[i];\n    return h;\n}\n",
+  "recovered_c": "unsigned int hash31(\n    const unsigned char *p,\n    unsigned long n)\n{\n    unsigned int acc = 0;\n    while (n--)\n        acc = (acc << 5) - acc + *p++;\n    return acc;\n}\n",
+  "target_hex": "4885f6742b4801fe31c0660f1f44000089c24883c701c1e20529c20fb647ff01d04839f775eac3660f1f84000000000031c0c3",
+  "candidate_hex": "4885f6742b4801fe31c0660f1f44000089c24883c701c1e20529c20fb647ff01d04839f775eac3660f1f84000000000031c0c3",
+  "target_sha256": "3b6ed34ca7c313cc73969d84708c482f449a2b59b5c5f2af5203118835d4658a",
+  "instructions": [
+    {
+      "offset": 0,
+      "bytes": "48 85 f6",
+      "asm_target": "test rsi,rsi",
+      "asm_candidate": "test rsi,rsi",
+      "match": true
+    },
+    {
+      "offset": 3,
+      "bytes": "74 2b",
+      "asm_target": "je 30 <hash31+0x30>",
+      "asm_candidate": "je 30 <hash31+0x30>",
+      "match": true
+    },
+    {
+      "offset": 5,
+      "bytes": "48 01 fe",
+      "asm_target": "add rsi,rdi",
+      "asm_candidate": "add rsi,rdi",
+      "match": true
+    },
+    {
+      "offset": 8,
+      "bytes": "31 c0",
+      "asm_target": "xor eax,eax",
+      "asm_candidate": "xor eax,eax",
+      "match": true
+    },
+    {
+      "offset": 10,
+      "bytes": "66 0f 1f 44 00 00",
+      "asm_target": "nop WORD PTR [rax+rax*1+0x0]",
+      "asm_candidate": "nop WORD PTR [rax+rax*1+0x0]",
+      "match": true
+    },
+    {
+      "offset": 16,
+      "bytes": "89 c2",
+      "asm_target": "mov edx,eax",
+      "asm_candidate": "mov edx,eax",
+      "match": true
+    },
+    {
+      "offset": 18,
+      "bytes": "48 83 c7 01",
+      "asm_target": "add rdi,0x1",
+      "asm_candidate": "add rdi,0x1",
+      "match": true
+    },
+    {
+      "offset": 22,
+      "bytes": "c1 e2 05",
+      "asm_target": "shl edx,0x5",
+      "asm_candidate": "shl edx,0x5",
+      "match": true
+    },
+    {
+      "offset": 25,
+      "bytes": "29 c2",
+      "asm_target": "sub edx,eax",
+      "asm_candidate": "sub edx,eax",
+      "match": true
+    },
+    {
+      "offset": 27,
+      "bytes": "0f b6 47 ff",
+      "asm_target": "movzx eax,BYTE PTR [rdi-0x1]",
+      "asm_candidate": "movzx eax,BYTE PTR [rdi-0x1]",
+      "match": true
+    },
+    {
+      "offset": 31,
+      "bytes": "01 d0",
+      "asm_target": "add eax,edx",
+      "asm_candidate": "add eax,edx",
+      "match": true
+    },
+    {
+      "offset": 33,
+      "bytes": "48 39 f7",
+      "asm_target": "cmp rdi,rsi",
+      "asm_candidate": "cmp rdi,rsi",
+      "match": true
+    },
+    {
+      "offset": 36,
+      "bytes": "75 ea",
+      "asm_target": "jne 10 <hash31+0x10>",
+      "asm_candidate": "jne 10 <hash31+0x10>",
+      "match": true
+    },
+    {
+      "offset": 38,
+      "bytes": "c3",
+      "asm_target": "ret",
+      "asm_candidate": "ret",
+      "match": true
+    },
+    {
+      "offset": 39,
+      "bytes": "66 0f 1f 84 00 00 00 00 00",
+      "asm_target": "nop WORD PTR [rax+rax*1+0x0]",
+      "asm_candidate": "nop WORD PTR [rax+rax*1+0x0]",
+      "match": true
+    },
+    {
+      "offset": 48,
+      "bytes": "31 c0",
+      "asm_target": "xor eax,eax",
+      "asm_candidate": "xor eax,eax",
+      "match": true
+    },
+    {
+      "offset": 50,
+      "bytes": "c3",
+      "asm_target": "ret",
+      "asm_candidate": "ret",
+      "match": true
+    }
+  ],
+  "verdict": {
+    "task_id": "local/hash31",
+    "hotkey": null,
+    "exact": true,
+    "m": 1,
+    "reject_reason": null,
+    "checker_version": "pre-checker"
+  }
+}

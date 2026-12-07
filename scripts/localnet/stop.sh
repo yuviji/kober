@@ -17,7 +17,9 @@ stop_one() {
       kill -0 "$pid" 2>/dev/null || break
       sleep 1
     done
-    kill -0 "$pid" 2>/dev/null && kill -KILL -- "-$pid" 2>/dev/null
+    # KILL whatever is left in the group, even once the leader is gone: a child
+    # stuck between fork and exec has its signals blocked and ignores TERM.
+    kill -KILL -- "-$pid" 2>/dev/null || true
     echo "stopped $name (pid $pid)"
   fi
   rm -f "$f"

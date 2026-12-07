@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The localnet on macOS (Apple Silicon): one long-lived linux/amd64 container
-# under Rosetta that runs the node, the validator and the miners.
+# under Rosetta that runs the node, the validator and the miners. It uses the
+# same image as scripts/dev/linux.sh (scripts/dev/Dockerfile, tag kober-dev).
 #
 #   scripts/localnet/container.sh up            build the image if missing, start the container, sync the venv
 #   scripts/localnet/container.sh exec CMD...   run CMD in the container from the repo root
@@ -24,7 +25,7 @@ PORT="${KOBER_LOCALNET_PORT:-9944}"
 case "${1:-}" in
   up)
     if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
-      docker build --platform linux/amd64 -t "$IMAGE" "$HERE/container"
+      docker build --platform linux/amd64 --build-arg UID="$(id -u)" -t "$IMAGE" "$REPO/scripts/dev"
     fi
     if [ -z "$(docker ps -q -f "name=^${NAME}$")" ]; then
       docker rm "$NAME" >/dev/null 2>&1 || true
@@ -52,7 +53,7 @@ case "${1:-}" in
     docker rm -f "$NAME" >/dev/null && echo "removed $NAME (volumes kept: kober-localnet-state, kober-localnet-wallets, kober-localnet-venv)"
     ;;
   *)
-    sed -n 2,15p "$0" >&2
+    sed -n 2,17p "$0" >&2
     exit 2
     ;;
 esac

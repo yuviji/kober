@@ -14,15 +14,17 @@ from __future__ import annotations
 import argparse
 import json
 import statistics
+import time
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from kober.taskgen.gate import Task
+from kober.taskgen.gate import NN_THRESHOLD, Task
 from kober.taskgen.mutate import Rng, derive_seed
 from kober.taskgen.pipeline import TIER_WEIGHTS, Generator, Stats, TaskGenError
 from kober.taskgen.toolchain import TIERS, Image, edit_similarity
 
 DEMO_SEED = b"kober-public-demo-seed-v1"
+SHORTLIST = 32
 
 
 def pct(xs: list[float], q: float) -> float:
@@ -94,24 +96,44 @@ def run(gen: Generator, hotkeys: int, tempos: int) -> tuple[list[Task], dict]:
 
 
 def similarity_report(gen: Generator, tasks: list[Task]) -> dict:
-    """How far issued tasks are from the corpus, and whether the shortlist ever misses the true NN."""
-    sim_host, nn_sim, mn_host = [], [], []
-    misses = 0
+    """How far issued tasks are from the corpus, and what the shortlist costs against an exhaustive search."""
+    sim_host, nn_gate, nn_exact, mn_host = [], [], [], []
+    ms_gate, ms_short, ms_exact = [], [], []
+    value_misses = gate_flips = short_flips = 0
     for t in tasks:
         nn = gen.nn(t.tier)
         img = gen.toolchain.image(t.object, t.symbol)
         host = nn.images[t.secret["host"]]
+        must = [t.secret["host"], *t.secret["donors"]]
+        t0 = time.perf_counter()
+        nn.query(img, must=must)
+        t1 = time.perf_counter()
+        short = nn.query(img, must=must, shortlist=SHORTLIST)[1]
+        t2 = time.perf_counter()
+        exact = nn.exhaustive(img)[1]
+        t3 = time.perf_counter()
+        ms_gate.append((t1 - t0) * 1000)
+        ms_short.append((t2 - t1) * 1000)
+        ms_exact.append((t3 - t2) * 1000)
+        short_flips += short < NN_THRESHOLD <= exact
         sim_host.append(t.secret["sim_to_host"])
-        nn_sim.append(t.secret["nn_sim"])
+        nn_gate.append(t.secret["nn_sim"])
+        nn_exact.append(exact)
         mn_host.append(edit_similarity(mnemonics(img), mnemonics(host)))
-        if nn.exhaustive(img)[1] > t.secret["nn_sim"] + 1e-9:
-            misses += 1
+        value_misses += exact > t.secret["nn_sim"] + 1e-9
+        gate_flips += exact >= NN_THRESHOLD
     return {
-        "sim_to_host": summary(sim_host),
-        "nn_sim": summary(nn_sim),
-        "mnemonic_only_sim_to_host": summary(mn_host),
-        "shortlist_misses_vs_exhaustive": misses,
         "tasks_checked": len(tasks),
+        "sim_to_host": summary(sim_host),
+        "nn_sim_gate": summary(nn_gate),
+        "nn_sim_exhaustive": summary(nn_exact),
+        "mnemonic_only_sim_to_host": summary(mn_host),
+        "gate_nn_below_exhaustive": value_misses,
+        "gate_flips_vs_exhaustive": gate_flips,
+        f"minhash_top{SHORTLIST}_flips_vs_exhaustive": short_flips,
+        "ms_per_nn_query_gate": summary(ms_gate),
+        f"ms_per_nn_query_minhash_top{SHORTLIST}": summary(ms_short),
+        "ms_per_nn_query_exhaustive": summary(ms_exact),
     }
 
 

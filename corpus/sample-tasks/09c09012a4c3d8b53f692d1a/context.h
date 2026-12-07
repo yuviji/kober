@@ -1,0 +1,10 @@
+typedef unsigned int uint32_t;
+typedef unsigned long uint64_t;
+int fn_b51c8acfac_1(long double);
+static unsigned int fn_b51c8acfac_2(float);
+static unsigned long long fn_b51c8acfac_3(double);
+double atan(double);
+double fabs(double);
+static const double d_b51c8acfac_1 = 3.1415926535897931160E+00;
+static const double d_b51c8acfac_2 = 1.2246467991473531772E-16;
+int fn_b51c8acfac(uint32_t);

@@ -28,7 +28,6 @@ MAX_INSNS = 1000
 MAX_SIM_TO_ORIGINAL = 0.6
 NN_THRESHOLD = 0.6
 SKETCH_K = 64
-SHORTLIST = 32
 
 # Names a real binary would show anyway (C standard types and libc entry points); never renamed.
 KEEP_NAMES = frozenset(
@@ -79,30 +78,31 @@ def sketch_jaccard(a: frozenset[int], b: frozenset[int]) -> float:
 
 
 class NearestNeighbours:
-    """Exact nearest-corpus similarity, searched through a length bound and a MinHash shortlist.
+    """Nearest-corpus similarity for the issue gate.
 
-    m <= min(len)/max(len) for edit similarity, so corpus functions whose length ratio is below
-    the threshold are skipped exactly; the rest are ranked by sketch Jaccard and the top
-    SHORTLIST (plus any ids the caller insists on) get the exact score.
+    Edit similarity obeys m <= min(len)/max(len), so corpus functions whose length ratio is
+    below the threshold can never reach it and are skipped exactly. Every remaining function
+    gets the exact score, so the gate decision equals an exhaustive search. For a slow
+    similarity backend, `shortlist=k` instead scores only the k survivors with the highest
+    MinHash (bottom-k sketch over instruction 3-grams) estimate, plus the `must` ids.
     """
 
     def __init__(self, images: dict[str, Image], toolchain: Toolchain):
         self.images = images
         self.toolchain = toolchain
-        self.sketches = {k: sketch(v.insns) for k, v in images.items()}
+        self._sketches: dict[str, frozenset[int]] | None = None
 
-    def query(self, img: Image, must: Iterable[str] = (), threshold: float = NN_THRESHOLD) -> tuple[str | None, float]:
-        q = sketch(img.insns)
+    def query(self, img: Image, must: Iterable[str] = (), threshold: float = NN_THRESHOLD,
+              shortlist: int | None = None) -> tuple[str | None, float]:
         n = img.n_insns
-        ranked = []
-        for k, other in self.images.items():
-            m = other.n_insns
-            if min(n, m) / max(n, m, 1) < threshold:
-                continue
-            ranked.append((sketch_jaccard(q, self.sketches[k]), k))
-        ranked.sort(reverse=True)
-        cands = {k for _, k in ranked[:SHORTLIST]} | {k for k in must if k in self.images}
-        return self._best(img, cands)
+        cands = [k for k, other in self.images.items()
+                 if min(n, other.n_insns) / max(n, other.n_insns, 1) >= threshold]
+        if shortlist is not None and len(cands) > shortlist:
+            if self._sketches is None:
+                self._sketches = {k: sketch(v.insns) for k, v in self.images.items()}
+            q = sketch(img.insns)
+            cands = sorted(cands, key=lambda k: (-sketch_jaccard(q, self._sketches[k]), k))[:shortlist]
+        return self._best(img, {*cands, *(k for k in must if k in self.images)})
 
     def exhaustive(self, img: Image) -> tuple[str | None, float]:
         return self._best(img, self.images)

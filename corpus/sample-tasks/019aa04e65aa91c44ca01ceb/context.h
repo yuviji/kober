@@ -1,0 +1,12 @@
+typedef unsigned char uint8_t;
+typedef unsigned int uint32_t;
+typedef unsigned long uint64_t;
+typedef uint8_t t1;
+typedef uint32_t t2;
+typedef uint64_t t3;
+static t2 fn_0ac690ecfb_1(const t1 [4]);
+static t3 fn_0ac690ecfb_2(const t1 [8]);
+static int fn_0ac690ecfb_3(t3);
+static t3 fn_0ac690ecfb_4(const t1 [16], const t1 [16]);
+static t3 fn_0ac690ecfb_5(const t1 [32], const t1 [32]);
+int fn_0ac690ecfb(const char **);

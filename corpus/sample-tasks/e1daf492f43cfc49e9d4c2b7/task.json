@@ -1,0 +1,22 @@
+{
+ "task_id": "e1daf492f43cfc49e9d4c2b7",
+ "symbol": "fn_4aa5d320fb",
+ "tier": "O2",
+ "flags": [
+  "-c",
+  "-std=c11",
+  "-ffunction-sections",
+  "-fno-asynchronous-unwind-tables",
+  "-fcf-protection=none",
+  "-fno-stack-protector",
+  "-g0",
+  "-O2"
+ ],
+ "n_insns": 148,
+ "helpers": [
+  "fn_4aa5d320fb_1",
+  "fn_4aa5d320fb_2"
+ ],
+ "object_file": "target.o",
+ "context_header_file": "context.h"
+}

@@ -1,0 +1,11 @@
+typedef unsigned long size_t;
+typedef int int32_t;
+typedef int32_t t1;
+typedef t1 t2[10];
+typedef unsigned long uint64_t;
+typedef double double_t;
+static void fn_f22a6ac7e5_1(float);
+static void fn_f22a6ac7e5_2(double);
+static void fn_f22a6ac7e5_3(long double);
+static const double_t d_f22a6ac7e5_1 = 1 / 2.22044604925031308085e-16;
+void fn_f22a6ac7e5(t2, const t2, int);

@@ -31,6 +31,12 @@ scripts/dev/linux.sh            # interactive shell
   `/proc/cpuinfo` has no x86 `flags` line, the checker and `checker_version()`
   raise `ToolchainError` instead of reporting the Season `toolchain_id`. The
   bits would be the Season's, but the CPU-time limits would fall elsewhere.
+- On Apple Silicon, run the subnet tests and the localnet natively in the
+  arm64 image, never an emulated amd64 one: `scripts/localnet/container.sh up`
+  builds it with Debian's x86-64 cross compiler
+  (`gcc-13-x86-64-linux-gnu=13.3.0-16cross1`,
+  `binutils-x86-64-linux-gnu=2.44-3`, from the same GCC and binutils sources),
+  then `scripts/localnet/container.sh exec 'cd subnet && uv run pytest -q ../tests/subnet'`.
 - The checker needs `bwrap` and `prlimit` (util-linux, present on every
   Debian and Ubuntu system) on the host.
 - The repository is mounted at its real path, so git worktrees resolve. The

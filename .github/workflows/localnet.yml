@@ -1,0 +1,57 @@
+name: localnet
+
+# A live localnet on a native x86-64 runner: the pinned subtensor node, the
+# Kober subnet, one validator and four dev miners, left running until the
+# validator has scored ROUNDS rounds and set weights for each. The logs,
+# verdicts, weights and a captured summary are uploaded as an artifact.
+
+on:
+  workflow_dispatch:
+    inputs:
+      rounds:
+        description: scored rounds to wait for
+        default: "18"
+  push:
+    branches: ["lead/localnet"]
+    paths: [".github/workflows/localnet.yml"]
+
+concurrency:
+  group: localnet-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  localnet:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      ROUNDS: ${{ inputs.rounds || '18' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Container
+        run: scripts/localnet/container.sh up
+      - name: Node and subnet
+        run: |
+          scripts/localnet/container.sh exec scripts/localnet/start.sh
+          scripts/localnet/container.sh exec scripts/localnet/bootstrap.sh
+      - name: Neurons
+        run: scripts/localnet/container.sh exec scripts/localnet/run-neurons.sh
+      - name: Wait for scored rounds and capture evidence
+        run: |
+          scripts/localnet/container.sh exec \
+            "cd subnet && KOBER_EVIDENCE_DIR=$GITHUB_WORKSPACE/localnet-evidence \$UV_PROJECT_ENVIRONMENT/bin/python ../scripts/localnet/evidence.py $ROUNDS 2700"
+      - name: Collect state and logs
+        if: always()
+        run: |
+          mkdir -p localnet-evidence
+          docker cp kober-localnet:/home/dev/.kober-localnet/logs localnet-evidence/logs || true
+          docker cp kober-localnet:/home/dev/.kober-localnet/validator localnet-evidence/validator || true
+          scripts/localnet/container.sh exec scripts/localnet/status.sh > localnet-evidence/status.txt 2>&1 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: localnet-evidence
+          path: localnet-evidence/
+          retention-days: 30

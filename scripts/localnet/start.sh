@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Start a single-authority Kober localnet (subtensor dev chain, fast blocks).
+# Start a single-node Kober localnet (subtensor dev chain, 0.25 s blocks).
 #
 #   scripts/localnet/start.sh            resume existing chain state
 #   scripts/localnet/start.sh --purge    wipe chain state first (fresh genesis)
 #
-# The node is detached with setsid nohup, so it outlives the shell that
-# started it. Logs: $KOBER_LOCALNET_HOME/logs/node.log. Stop with stop.sh.
+# The node runs in its own session (setsid nohup), so it outlives the shell
+# that started it. Logs: $KOBER_LOCALNET_HOME/logs/node.log. Stop with stop.sh.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
 
@@ -43,24 +43,26 @@ fi
 mkdir -p "$KOBER_LOCALNET_DATA"
 "$NODE" key generate-node-key --chain dev --base-path "$KOBER_LOCALNET_DATA" >/dev/null 2>&1 || true
 
-# The dev chain spec has a single Aura/GRANDPA authority (//One), so one node
-# both produces and finalizes blocks. Alice is pre-funded and is sudo.
-log="$KOBER_LOCALNET_LOGS/node.log"
-setsid nohup "$NODE" \
+# One node on the dev chain spec (single //One authority, Alice pre-funded and
+# sudo), sealing a block every KOBER_LOCALNET_SEAL_MS with instant finality.
+# Manual-seal mode is deliberate: in single-authority Aura mode the MEV-shield
+# keystore rotates on every own block and drifts ahead of the on-chain key, so
+# shielded extrinsics (burned_register and stake AMM fills require the shield)
+# are never decrypted. The node's manual-seal path uses a fixed dev keystore.
+kober_spawn node "$NODE" \
   --chain dev \
   --base-path "$KOBER_LOCALNET_DATA" \
   --one \
   --validator \
-  --force-authoring \
+  --sealing "$KOBER_LOCALNET_SEAL_MS" \
   --port "$KOBER_LOCALNET_P2P" \
   --rpc-port "$KOBER_LOCALNET_PORT" \
   --rpc-cors=all \
   --rpc-methods=unsafe \
   --no-mdns \
   --no-prometheus \
-  --no-telemetry \
-  >>"$log" 2>&1 </dev/null &
-echo $! >"$KOBER_LOCALNET_PIDS/node.pid"
+  --no-telemetry
+log="$KOBER_LOCALNET_LOGS/node.log"
 echo "$KOBER_LOCALNET_ENDPOINT" >"$KOBER_LOCALNET_HOME/endpoint"
 
 for _ in $(seq 1 60); do

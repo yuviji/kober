@@ -1,4 +1,4 @@
-"""Header-only retrieval attacker, ported from the critic's review script (`attack_header.py`).
+"""Header-only retrieval attacker.
 
 It ranks corpus units by IDF-weighted containment of their own normalised,
 stripped header items in a task's context.h, without looking at the object.

@@ -1,4 +1,4 @@
-"""Surviving-helper check, ported from the critic's review script (`helpers.py`).
+"""Surviving-helper check.
 
 For every helper function that survives in a task's object, it asks whether
 the checker would call it an exact match for any function the unmutated host

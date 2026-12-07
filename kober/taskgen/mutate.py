@@ -631,12 +631,14 @@ def edit_once(unit: c_ast.FileAST, symbol: str, rng: Rng, ctx: dict, log: list[s
 
 
 def mutate(host_id: str, host: tuple[c_ast.FileAST, str], donors: list[tuple[str, c_ast.FileAST, str]],
-           rng: Rng, visible: bytes | None = None, sigs: dict | None = None) -> Mutant | None:
+           rng: Rng, visible: bytes | None = None, sigs: dict | None = None,
+           fragment_seed: bytes | None = None) -> Mutant | None:
     """Fuse donors into the host and rewrite the whole unit. ASTs passed in are not modified.
 
     `visible` fixes the seed of the visible rewrites and `sigs` the function
     signatures; the resample gate passes the task's own, because a miner reads
-    both off the task.
+    both off the task. `fragment_seed` fixes the stream the synthesised fragments are drawn from
+    (only the oracle attacker passes it: it models a miner who has lifted the fragments).
     """
     unit = copy.deepcopy(host[0])
     symbol = host[1]
@@ -657,7 +659,7 @@ def mutate(host_id: str, host: tuple[c_ast.FileAST, str], donors: list[tuple[str
     erng = rng.child("edits")
     for _ in range(EDIT_COUNT[0] + erng.below(EDIT_COUNT[1] - EDIT_COUNT[0] + 1)):
         edit_once(unit, symbol, erng, ctx, log)
-    frng = rng.child("fragments")
+    frng = Rng(fragment_seed) if fragment_seed is not None else rng.child("fragments")
     target = find_funcdef(unit, symbol)
     n_frag = min(FRAGMENT_MAX, frng.choice(FRAGMENT_BASE) + statement_count(target.body) // FRAGMENT_PER_STMTS)
     for _ in range(n_frag):

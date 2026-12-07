@@ -135,6 +135,12 @@ class Generator:
         return tasks
 
 
+def fragment_seed(secret: dict) -> bytes:
+    """The seed of the stream an issued task's synthesised fragments were drawn from."""
+    arng = Rng(bytes.fromhex(secret["task_seed"])).child(f"attempt{secret['attempts'] - 1}")
+    return arng.child("mutate").child("fragments").seed
+
+
 def mutant_for(secret: dict, host: Unit, donors: list[Unit]) -> Mutant | None:
     """Rebuild an issued task's mutant from its secret record (task seed and attempt number)."""
     arng = Rng(bytes.fromhex(secret["task_seed"])).child(f"attempt{secret['attempts'] - 1}")

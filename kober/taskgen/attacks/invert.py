@@ -1,4 +1,4 @@
-"""Grammar-inversion attacker, ported from the critic's review script (`invert.py`).
+"""Grammar-inversion attacker.
 
 It assumes the attacker has retrieved the task's host and donors (the header
 attack ranks them highly), then:
@@ -6,7 +6,7 @@ attack ranks them highly), then:
 1. draws the published grammar `--draws` times on them with fresh randomness;
 2. hill-climbs `--climb` steps from the best draw: one published grammar edit
    per step, kept if m rises;
-3. runs the critic's greedy constant solver: every small-perturbation value at
+3. runs a greedy constant solver: every small-perturbation value at
    every integer constant site of the target function, up to 3 rounds
    (`--solver-min-m` limits it to tasks whose climb reached that m).
 
@@ -14,11 +14,15 @@ It reports exact matches (the checker's rule), m and mnemonic-only similarity.
 
 Two attacker models:
 
-- `blind` (the critic's original): every draw re-randomises everything.
+- `blind`: every draw re-randomises everything.
 - `oracle` (default): every draw also gets the task's visible seed (struct
   layouts, data values, string literals) and function signatures. A real
   miner reads all of these off `context.h` and the object's data, so this is
   an upper bound on that work, given for free.
+- `fragments`: `oracle`, plus the task's true synthesised fragments (the
+  stream they are drawn from is handed over, so every draw carries the same
+  fragment text the task has). This models a miner who lifted the fragments
+  out of the object's immediates and only has the host edits left to find.
 
     uv run python -m kober.taskgen.attacks.invert --tasks corpus/sample-tasks --out /tmp/invert.json
 """
@@ -41,7 +45,7 @@ from kober.taskgen import cfront
 from kober.taskgen.corpus import Corpus
 from kober.taskgen.gate import strip
 from kober.taskgen.mutate import Rng, edit_once, find_funcdef, int_const, mutate, suffix_of
-from kober.taskgen.pipeline import mutant_for
+from kober.taskgen.pipeline import fragment_seed, mutant_for
 from kober.taskgen.toolchain import Toolchain, available_cpus, mnemonic_similarity, similarity
 from kober.taskgen.visible import adopt_signatures, signatures, sync_prototypes
 
@@ -73,7 +77,7 @@ def attack(job: tuple) -> dict:
 
 
 def _attack(job: tuple) -> dict:
-    td, draws, climb, mode, solver_min_m = job
+    td, draws, climb, mode, solver_min_m, solver_seconds = job
     t = load_task(Path(td))
     pub, sec = t["pub"], t["sec"]
     tc = Toolchain()
@@ -82,16 +86,18 @@ def _attack(job: tuple) -> dict:
     target = tc.image((Path(td) / "target.o").read_bytes(), sym)
     host = CORPUS.by_id[sec["host"]]
     donors = [CORPUS.by_id[d] for d in sec["donors"]]
-    visible = sigs = None
-    if mode == "oracle":  # what context.h and the object's data show, taken from the task's own mutant
+    visible = sigs = frag = None
+    if mode in ("oracle", "fragments"):  # what context.h and the object's data show, taken from the task's own mutant
         own = mutant_for(sec, host, donors)
         visible, sigs = own.visible, signatures(own.unit)
+        if mode == "fragments":
+            frag = fragment_seed(sec)
     started = time.perf_counter()
 
     def draw(i: int):
         rng = Rng(hashlib.sha256(f"attacker-{t['id']}-{i}".encode()).digest())
         m = mutate(host.id, (host.ast, host.function), [(d.id, d.ast, d.function) for d in donors], rng,
-                   visible=visible, sigs=sigs)
+                   visible=visible, sigs=sigs, fragment_seed=frag)
         if m is None:
             return None
         r = score(m, h, tier, target, tc)
@@ -128,11 +134,24 @@ def _attack(job: tuple) -> dict:
         return [n for n in cfront.walk(fd.body) if isinstance(n, c_ast.Constant) and int_const(n) is not None]
 
     out["solver_ran"] = cur_r[1] >= solver_min_m
+    deadline = time.perf_counter() + solver_seconds if solver_seconds else None
+    n_sites = len(const_sites(cur))
+    srng = Rng(hashlib.sha256(f"solver-{t['id']}".encode()).digest())
+    sites_tried = 0
+    capped = False
     for _ in range(3 if out["solver_ran"] else 0):
-        if cur_r[0]:
+        if cur_r[0] or capped:
             break
         improved = False
-        for k in range(len(const_sites(cur))):
+        order = list(range(n_sites))  # a fixed shuffle, so a time cap covers sites spread over the function
+        for i in range(len(order) - 1, 0, -1):
+            j = srng.below(i + 1)
+            order[i], order[j] = order[j], order[i]
+        for k in order:
+            if deadline is not None and time.perf_counter() > deadline:
+                capped = True
+                break
+            sites_tried += 1
             old = int_const(const_sites(cur)[k])
             opts = ({old ^ (1 << b) for b in range(16)} | {max(0, old + d) for d in (-3, -2, -1, 1, 2, 3, 5, 7)}
                     | {old ^ (1 << b) ^ (1 << c) for b in range(12) for c in range(b)})
@@ -151,6 +170,8 @@ def _attack(job: tuple) -> dict:
                     break
         if not improved:
             break
+    if out["solver_ran"]:
+        out.update(solver_sites=n_sites, solver_sites_tried=sites_tried, solver_capped=capped)
     out.update(exact=bool(cur_r[0]), best_m=round(cur_r[1], 4), best_mnemonic=round(cur_r[2], 4),
                seconds=round(time.perf_counter() - started, 1))
     if cur_r[0]:
@@ -177,15 +198,17 @@ def main() -> None:
     ap.add_argument("--tasks", type=Path, required=True)
     ap.add_argument("--draws", type=int, default=64)
     ap.add_argument("--climb", type=int, default=300)
-    ap.add_argument("--mode", choices=("oracle", "blind"), default="oracle")
+    ap.add_argument("--mode", choices=("oracle", "blind", "fragments"), default="oracle")
     ap.add_argument("--solver-min-m", type=float, default=0.0,
-                    help="run the constant solver only from this climb m up (default: always, as the critic did)")
+                    help="run the constant solver only from this climb m up (default 0: always)")
+    ap.add_argument("--solver-seconds", type=float, default=0,
+                    help="stop the constant solver after this many seconds per task (default 0: no cap)")
     ap.add_argument("--workers", type=int, default=available_cpus())
     ap.add_argument("--out", type=Path)
     args = ap.parse_args()
     CORPUS = Corpus()
     dirs = sorted(str(p) for p in args.tasks.iterdir() if (p / "task.json").exists())
-    jobs = [(d, args.draws, args.climb, args.mode, args.solver_min_m) for d in dirs]
+    jobs = [(d, args.draws, args.climb, args.mode, args.solver_min_m, args.solver_seconds) for d in dirs]
     rows = []
     with ProcessPoolExecutor(args.workers, mp_context=multiprocessing.get_context("fork")) as pool:
         for row in pool.map(attack, jobs):
@@ -197,6 +220,8 @@ def main() -> None:
         "draws": args.draws,
         "climb": args.climb,
         "solver_min_m": args.solver_min_m,
+        "solver_seconds": args.solver_seconds,
+        "solver_capped": sum(r.get("solver_capped", False) for r in rows),
         "solver_ran": sum(r.get("solver_ran", False) for r in rows),
         "errors": sum("error" in r for r in rows),
         "exact": sum(r["exact"] for r in rows),

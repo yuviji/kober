@@ -109,6 +109,15 @@ class TestWeights:
         for uid in range(1, 9):
             assert wv.weights[uid] == pytest.approx(1 / 8)
 
+    @pytest.mark.parametrize("n,score", [(8, 1.0), (20, 1.0), (14, 0.9), (27, 0.9), (27, 0.77), (28, 0.9)])
+    def test_full_utilisation_burns_exactly_zero(self, n, score):
+        """14 miners at 0.9 and 27 at 0.77 summed to just over 1.0 and gave a burn of -2.2e-16."""
+        wv = compute_weights({uid: score for uid in range(1, n + 1)}, burn_uid=BURN)
+        assert wv.utilisation == 1.0
+        assert wv.burn_weight == 0.0
+        assert wv.weights[BURN] == 0.0
+        assert all(w >= 0.0 for w in wv.weights.values())
+
     def test_utilisation_is_capped(self):
         wv = compute_weights({uid: 1.0 for uid in range(1, 21)}, burn_uid=BURN)
         assert wv.utilisation == 1.0

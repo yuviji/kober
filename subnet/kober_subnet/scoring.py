@@ -95,7 +95,7 @@ def compute_weights(
         for uid, v in q.items():
             if v > 0:
                 weights[uid] = utilisation * v * v / sum_sq
-    burn_weight = 1.0 - sum(weights.values())
+    burn_weight = 0.0 if utilisation >= 1.0 else max(0.0, 1.0 - sum(weights.values()))
     weights[burn_uid] = burn_weight
     return WeightVector(
         weights=weights,

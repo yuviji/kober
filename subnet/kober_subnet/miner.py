@@ -138,6 +138,7 @@ class Miner:
         # validator hotkey -> deadline_block -> its batch due then (a regular and a long-horizon deadline per epoch)
         self.batches: dict[str, dict[int, Batch]] = {}
         self.solving = asyncio.Semaphore(SOLVE_CONCURRENCY)
+        self.request_nonces = bt.http_auth.InMemoryNonceStore()
 
     def jobs(self) -> list[asyncio.Task]:
         return [j for per in self.batches.values() for b in per.values() for j in b.jobs.values()]
@@ -163,7 +164,7 @@ class Miner:
         try:
             caller = bt.http_auth.verify(
                 request.headers, body, method="POST", path=path, self_hotkey_ss58=self.hotkey,
-                expected_crypto_type=bt.CRYPTO_SR25519,
+                expected_crypto_type=bt.CRYPTO_SR25519, nonce_store=self.request_nonces,
             )
         except bt.http_auth.AuthError as e:  # caller-safe messages
             return None, body, web.json_response({"error": str(e)}, status=401)

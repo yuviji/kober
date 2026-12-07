@@ -474,20 +474,42 @@ def test_dev_guard_still_requires_loopback():
 
 def test_validator_with_dev_parts_refuses_a_testnet_node(tmp_path):
     dev_checker = SimpleNamespace(version="stub", check=exact, dev_only=True)
-    v = make_validator(tmp_path, dev_checker, cfg=SeasonConfig(checker_version="stub"))
+    v = make_validator(tmp_path, dev_checker, cfg=SeasonConfig(checker_version="stub"), allow_private_axons=False)
     testnet = next(g for g, name in PUBLIC_GENESIS.items() if name == "testnet")
     with pytest.raises(NotLocalnet):
         asyncio.run(v.require_chain(ChainId(testnet, alice_ss58())))
 
 
 def test_validator_with_an_unpinned_checker_refuses_a_testnet_node(tmp_path):
-    v = make_validator(tmp_path, checker(exact), cfg=SeasonConfig(checker_version="kober-checker/1"))
+    v = make_validator(tmp_path, checker(exact), cfg=SeasonConfig(checker_version="kober-checker/1"), allow_private_axons=False)
     testnet = next(g for g, name in PUBLIC_GENESIS.items() if name == "testnet")
     with pytest.raises(NotLocalnet, match="Season pins"):
         asyncio.run(v.require_chain(ChainId(testnet, alice_ss58())))
 
 
+def test_validator_allowing_private_axons_refuses_a_loopback_node_of_testnet(tmp_path):
+    v = make_validator(tmp_path, checker(exact), cfg=SeasonConfig(checker_version="stub"), allow_private_axons=True)
+    testnet = next(g for g, name in PUBLIC_GENESIS.items() if name == "testnet")
+    with pytest.raises(NotLocalnet, match="--allow-private-axons"):
+        asyncio.run(v.require_chain(ChainId(testnet, alice_ss58())))
+    asyncio.run(v.require_chain(ChainId(DEV_GENESIS, alice_ss58())))
+
+
+@pytest.mark.parametrize("use_env", [False, True])
+def test_main_refuses_private_axons_on_a_non_local_url(monkeypatch, use_env):
+    from kober_subnet import validator
+
+    argv = ["validator", "--wallet", "w", "--netuid", "2", "--network", "test", "--task-source", "dev", "--checker", "dev"]
+    if use_env:
+        monkeypatch.setenv("KOBER_ALLOW_PRIVATE_AXONS", "1")
+    else:
+        argv.append("--allow-private-axons")
+    monkeypatch.setattr("sys.argv", argv)
+    with pytest.raises(SystemExit, match="local chain only"):
+        validator.main()
+
+
 def test_validator_with_pinned_real_parts_does_not_need_a_dev_chain(tmp_path):
-    v = make_validator(tmp_path, checker(exact), cfg=SeasonConfig(checker_version="stub"))
+    v = make_validator(tmp_path, checker(exact), cfg=SeasonConfig(checker_version="stub"), allow_private_axons=False)
     testnet = next(g for g, name in PUBLIC_GENESIS.items() if name == "testnet")
     asyncio.run(v.require_chain(ChainId(testnet, "5F1LQmVmaJ7nFr1RiUjveiifxizx43ZQQQpmQAwFZTE52oZM")))

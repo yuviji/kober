@@ -6,6 +6,7 @@ miner without a chain.
 
 from __future__ import annotations
 
+import ipaddress
 import logging
 from dataclasses import dataclass, field
 
@@ -86,6 +87,25 @@ def audit_response(headers: dict[str, str], body: bytes, miner_hotkey: str, vali
     except (KeyError, ValueError, bt.http_auth.AuthError):
         return False
     return signer.hotkey_ss58 == miner_hotkey
+
+
+def public_axon(axon: str) -> bool:
+    """True if `axon` ("ip:port", IPv6 as "[ip]:port") is a public IP literal the validator may POST to.
+
+    Private, loopback, link-local, multicast, reserved, unspecified and
+    otherwise non-global addresses (and hostnames) are refused, so a miner
+    cannot point the validator at hosts inside its own network.
+    """
+    host, sep, port = str(axon).rpartition(":")
+    if not sep or not port.isdigit() or not 0 < int(port) < 65536:
+        return False
+    try:
+        ip = ipaddress.ip_address(host.strip("[]"))
+    except ValueError:
+        return False
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    return ip.is_global and not (ip.is_multicast or ip.is_reserved or ip.is_unspecified or getattr(ip, "is_site_local", False))
 
 
 class MinerLink:

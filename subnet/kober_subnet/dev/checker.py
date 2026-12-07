@@ -54,6 +54,8 @@ def _target_image(object_b64: str, symbol: str):
 
 
 class GccExactChecker:
+    dev_only = True
+
     def __init__(self, network: str) -> None:
         require_local(network, "GccExactChecker")
         self.version = f"dev-gcc-exact/0.1 ({gcc_version()})"

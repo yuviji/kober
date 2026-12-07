@@ -7,6 +7,7 @@ miner without a chain.
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass, field
 
 import aiohttp
 import bittensor as bt
@@ -23,7 +24,24 @@ from .protocol import (
 )
 
 log = logging.getLogger("kober.link")
-REQUEST_TIMEOUT_S = 20.0
+
+# Per request: connect within 5 s, no 15 s gap between reads, 30 s overall.
+# The pool is unbounded overall and 4 connections per miner address, so a
+# hundred axons that accept and hang cannot hold the slots honest miners need.
+REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=30, sock_connect=5, sock_read=15)
+CONNECTIONS_PER_MINER = 4
+AUTH_HEADERS = (
+    bt.http_auth.HEADER_VERSION,
+    bt.http_auth.HEADER_HOTKEY,
+    bt.http_auth.HEADER_RECEIVER,
+    bt.http_auth.HEADER_NONCE,
+    bt.http_auth.HEADER_CRYPTO,
+    bt.http_auth.HEADER_SIGNATURE,
+)
+
+
+def new_session() -> aiohttp.ClientSession:
+    return aiohttp.ClientSession(connector=aiohttp.TCPConnector(limit=0, limit_per_host=CONNECTIONS_PER_MINER))
 
 
 class BodyTooLarge(ValueError):
@@ -42,6 +60,34 @@ async def read_capped(resp: aiohttp.ClientResponse, cap: int) -> bytes:
     return bytes(buf)
 
 
+@dataclass(frozen=True)
+class SignedAnswers:
+    """Answers to the polled ids, plus the miner-signed response they came in (kept for audit)."""
+
+    answers: dict[str, str]
+    notes: dict
+    headers: dict[str, str] = field(default_factory=dict)
+    body: bytes = b""
+
+
+def audit_response(headers: dict[str, str], body: bytes, miner_hotkey: str, validator_hotkey: str) -> bool:
+    """True if `body` is exactly what `miner_hotkey` signed for `validator_hotkey`.
+
+    Checks the signature only, at the time it was made (freshness and replay
+    are the live link's job), so anyone holding a stored response can verify
+    which hotkey sent each answer in it.
+    """
+    try:
+        nonce = int({k.lower(): v for k, v in headers.items()}[bt.http_auth.HEADER_NONCE.lower()])
+        signer = bt.http_auth.verify(
+            headers, body, method=RESPONSE_METHOD, path=ANSWERS_PATH, self_hotkey_ss58=validator_hotkey,
+            expected_crypto_type=bt.CRYPTO_SR25519, now_ns=nonce, nonce_store=bt.http_auth.InMemoryNonceStore(),
+        )
+    except (KeyError, ValueError, bt.http_auth.AuthError):
+        return False
+    return signer.hotkey_ss58 == miner_hotkey
+
+
 class MinerLink:
     def __init__(self, signer, session: aiohttp.ClientSession):
         """`signer` is anything bt.resolve_signer accepts (a Wallet, a Keypair)."""
@@ -57,7 +103,7 @@ class MinerLink:
             f"http://{axon}{path}",
             data=body,
             headers=headers,
-            timeout=aiohttp.ClientTimeout(total=REQUEST_TIMEOUT_S),
+            timeout=REQUEST_TIMEOUT,
         )
 
     async def issue(self, axon: str, miner_hotkey: str, tasks: list[TaskRequest]) -> bool:
@@ -72,7 +118,7 @@ class MinerLink:
             log.warning("%s unreachable for the batch: %s", miner_hotkey[:8], type(e).__name__)
             return False
 
-    async def poll(self, axon: str, miner_hotkey: str, task_ids: list[str]) -> AnswerSet | None:
+    async def poll(self, axon: str, miner_hotkey: str, task_ids: list[str]) -> SignedAnswers | None:
         """Ask for answers to `task_ids`. Returns only answers to those ids, or None on any failure.
 
         The response must be signed by `miner_hotkey` over its exact body and
@@ -97,8 +143,9 @@ class MinerLink:
                     log.warning("%s answers signed by %s: dropped", miner_hotkey[:8], signer.hotkey_ss58[:8])
                     return None
                 answers = AnswerSet.from_json(body)
+                auth = {h: resp.headers[h] for h in AUTH_HEADERS if h in resp.headers}
         except (TimeoutError, aiohttp.ClientError, ValueError, bt.http_auth.AuthError) as e:
             log.warning("%s poll failed: %s %s", miner_hotkey[:8], type(e).__name__, e)
             return None
         wanted = set(task_ids)
-        return AnswerSet({k: v for k, v in answers.answers.items() if k in wanted}, answers.notes)
+        return SignedAnswers({k: v for k, v in answers.answers.items() if k in wanted}, answers.notes, auth, body)

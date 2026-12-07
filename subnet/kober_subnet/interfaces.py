@@ -35,17 +35,29 @@ class Task:
         return self.request.tier
 
 
+JUDGED = "judged"
+NOT_JUDGED = "not_judged"
+
+
 @dataclass(frozen=True)
 class Verdict:
     """Outcome of checking one submission against one task.
 
     reject_reason is None when the submission compiled and was compared.
+    status is NOT_JUDGED when the validator, not the submission, failed (its
+    toolchain, an unusable target): such a verdict is not scored at all,
+    neither as a match nor as a zero, and the check can be retried.
     """
 
     exact: bool
     m: float
     reject_reason: Optional[str]
     checker_version: str
+    status: str = JUDGED
+
+    @property
+    def judged(self) -> bool:
+        return self.status == JUDGED
 
 
 class TaskSource(Protocol):
@@ -55,4 +67,6 @@ class TaskSource(Protocol):
 class Checker(Protocol):
     version: str
 
-    def check(self, task: Task, source: str) -> Verdict: ...
+    def check(self, task: Task, source: str) -> Verdict:
+        """Judge `source` against `task`. May raise on a validator-side fault; the validator records that as NOT_JUDGED."""
+        ...

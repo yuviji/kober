@@ -3,10 +3,13 @@
     python -m kober_subnet.miner --strategy llm_stub --wallet kober-local-miner2 \
         --netuid 2 --network ws://127.0.0.1:9944 --ip 172.30.0.2 --port 8102
 
-Only requests signed by a hotkey that holds a validator permit AND at least
---min-validator-stake alpha on the subnet are served. A permit alone is not
-enough: on a small subnet every staked neuron, miners included, holds one,
-and a miner could relay its own private tasks to other miners.
+Only requests signed by an active validator are served (`trusted_validators`):
+a permit holder that serves no axon, has set weights within the last
+--active-tempos tempos, and is among the --top-validators largest such
+stakes, holding at least --min-validator-share of their total and at least
+--min-validator-stake alpha. A permit alone is not enough: on a small subnet
+every staked neuron, miners included, holds one, and a miner could relay its
+own private tasks to other miners.
 
 The solving itself is a pluggable strategy (kober_subnet.miners.*).
 """
@@ -21,6 +24,7 @@ import subprocess
 import time
 from collections import OrderedDict
 from collections.abc import Iterable
+from dataclasses import dataclass
 
 import bittensor as bt
 from aiohttp import web
@@ -29,7 +33,6 @@ from .protocol import ANSWERS_PATH, RESPONSE_METHOD, TASKS_PATH, AnswerQuery, An
 
 log = logging.getLogger("kober.miner")
 VALIDATOR_REFRESH_S = 30
-DEFAULT_MIN_VALIDATOR_STAKE = 1000.0  # alpha; see docs/localnet.md
 MAX_JOBS = 1024  # remembered (validator, task_id) answers; oldest dropped first
 SOLVE_CONCURRENCY = 4
 
@@ -39,20 +42,63 @@ def default_ip() -> str:
     return subprocess.run(["hostname", "-I"], capture_output=True, text=True).stdout.split()[0]
 
 
-def trusted_validators(neurons: Iterable, min_stake: float) -> set[str]:
-    """Hotkeys allowed to send tasks: a validator permit and at least min_stake alpha."""
-    return {n.hotkey for n in neurons if n.validator_permit and n.alpha_stake.alpha >= min_stake}
+@dataclass(frozen=True)
+class CallerPolicy:
+    """Who may send this miner tasks. See trusted_validators."""
+
+    min_stake: float = 10.0  # alpha; an absolute floor the operator sets per network
+    min_share: float = 0.01  # of the stake held by all eligible callers
+    top_k: int = 16
+    active_tempos: int = 2
+
+
+def serves_axon(n) -> bool:
+    return bool(n.axon) and not str(n.axon).startswith("0.0.0.0")
+
+
+def trusted_validators(neurons: Iterable, block: int, tempo: int, policy: CallerPolicy) -> set[str]:
+    """Hotkeys allowed to send tasks.
+
+    Eligible: a validator permit, no published axon (a miner needs one to
+    receive its own tasks, so a relaying miner is refused whatever its
+    stake), and a weight set within policy.active_tempos tempos. Trusted: the
+    top_k eligible by alpha stake that also hold min_share of the eligible
+    total and min_stake alpha. The bar is relative, so it rises with the
+    subnet instead of being outgrown by a miner's accumulating stake.
+    """
+    window = policy.active_tempos * tempo
+    eligible = [
+        n for n in neurons
+        if n.validator_permit and not serves_axon(n) and 0 <= block - n.last_update <= window
+    ]
+    total = sum(n.alpha_stake.alpha for n in eligible)
+    bar = max(policy.min_stake, policy.min_share * total)
+    ranked = sorted(eligible, key=lambda n: (-n.alpha_stake.alpha, n.hotkey))[: policy.top_k]
+    return {n.hotkey for n in ranked if n.alpha_stake.alpha >= bar}
+
+
+def parse_delays(text: str) -> tuple[int, ...]:
+    return tuple(int(x) for x in text.split(",") if x.strip()) if text else ()
 
 
 class Miner:
-    def __init__(self, signer, netuid: int, strategy, strategy_name: str, min_validator_stake: float):
-        """`signer` is anything bt.resolve_signer accepts; `strategy` has solve(TaskRequest, hotkey) -> str."""
+    def __init__(
+        self, signer, netuid: int, strategy, strategy_name: str,
+        policy: CallerPolicy = CallerPolicy(), answer_delays: tuple[int, ...] = (),
+    ):
+        """`signer` is anything bt.resolve_signer accepts; `strategy` has solve(TaskRequest, hotkey) -> str.
+
+        answer_delays (dev): the k-th task of each batch is held until
+        answer_delays[k] blocks after the batch arrived; the rest are answered
+        as soon as they are solved.
+        """
         self.signer = signer
         self.hotkey = bt.resolve_signer(signer, role="hotkey").ss58_address
         self.netuid = netuid
         self.strategy = strategy
         self.strategy_name = strategy_name
-        self.min_validator_stake = min_validator_stake
+        self.policy = policy
+        self.answer_delays = answer_delays
         self.validators: set[str] = set()
         self.validators_at = float("-inf")
         self.client = None
@@ -65,10 +111,11 @@ class Miner:
             return
         try:
             mg = await self.client.subnets.metagraph(self.netuid, commitments=False)
+            status = await self.client.read("epoch_status", netuid=self.netuid)
         except Exception as e:
             log.warning("metagraph refresh failed (%s); keeping %d known validators", type(e).__name__, len(self.validators))
             return
-        self.validators = trusted_validators(mg.neurons, self.min_validator_stake)
+        self.validators = trusted_validators(mg.neurons, status["block"], status["tempo"], self.policy)
         self.validators_at = time.monotonic()
 
     async def authenticate(self, request: web.Request, path: str) -> tuple[str | None, bytes, web.Response | None]:
@@ -84,11 +131,12 @@ class Miner:
             return None, body, web.json_response({"error": str(e)}, status=401)
         if caller.hotkey_ss58 not in self.validators:
             return None, body, web.json_response(
-                {"error": f"caller needs a validator permit and >= {self.min_validator_stake:g} alpha stake"}, status=403
+                {"error": "caller is not an active validator: needs a permit, no axon, a recent weight set and a top stake"},
+                status=403,
             )
         return caller.hotkey_ss58, body, None
 
-    async def _solve(self, task: TaskRequest, validator: str) -> str:
+    async def _solve(self, task: TaskRequest, validator: str, hold_until: int | None) -> str:
         async with self.solving:
             started = time.monotonic()
             source = await asyncio.to_thread(self.strategy.solve, task, self.hotkey)
@@ -96,6 +144,12 @@ class Miner:
             "task %s %s %s from %s -> %d bytes in %.2fs",
             task.task_id, task.symbol, task.tier, validator[:8], len(source), time.monotonic() - started,
         )
+        if hold_until is not None:
+            log.info("task %s held until block %d (deadline %d)", task.task_id, hold_until, task.deadline_block)
+            block_time = await self.client.block_time()
+            while (block := await self.client.block()) < hold_until:
+                await asyncio.sleep(min(hold_until - block, 4) * block_time)
+            log.info("task %s released at block %d", task.task_id, block)
         return source
 
     async def handle_tasks(self, request: web.Request) -> web.Response:
@@ -106,10 +160,12 @@ class Miner:
             batch = TaskBatch.from_json(body)
         except (ValueError, KeyError, TypeError) as e:
             return web.json_response({"error": f"bad batch: {e}"}, status=400)
-        for task in batch.tasks:
+        arrived = await self.client.block() if self.answer_delays else 0
+        for position, task in enumerate(batch.tasks):
             key = (validator, task.task_id)
             if key not in self.jobs:
-                self.jobs[key] = asyncio.create_task(self._solve(task, validator))
+                hold = arrived + self.answer_delays[position] if position < len(self.answer_delays) else None
+                self.jobs[key] = asyncio.create_task(self._solve(task, validator, hold))
         while len(self.jobs) > MAX_JOBS:
             _, oldest = self.jobs.popitem(last=False)
             oldest.cancel()
@@ -162,7 +218,8 @@ async def run(args: argparse.Namespace) -> None:
         log.warning(
             "strategy %s is a DEV ORACLE: it reads the public dev task seed and decompiles nothing", args.strategy
         )
-    miner = Miner(wallet, args.netuid, strategy, args.strategy, args.min_validator_stake)
+    policy = CallerPolicy(args.min_validator_stake, args.min_validator_share, args.top_validators, args.active_tempos)
+    miner = Miner(wallet, args.netuid, strategy, args.strategy, policy, parse_delays(args.answer_delays))
     async with bt.Client(args.network, retry_forever=True) as client:
         miner.client = client
         await serve_axon(client, wallet, args.netuid, args.ip, args.port)
@@ -171,8 +228,9 @@ async def run(args: argparse.Namespace) -> None:
         await runner.setup()
         await web.TCPSite(runner, args.ip, args.port).start()
         log.info(
-            "miner %s strategy=%s listening on %s:%d; trusted validators: %d (min stake %g alpha)",
-            miner.hotkey, args.strategy, args.ip, args.port, len(miner.validators), args.min_validator_stake,
+            "miner %s strategy=%s listening on %s:%d; trusted validators: %s (%s); answer delays %s",
+            miner.hotkey, args.strategy, args.ip, args.port, sorted(h[:8] for h in miner.validators), policy,
+            miner.answer_delays or "none",
         )
         await asyncio.Event().wait()
 
@@ -186,10 +244,17 @@ def main() -> None:
     p.add_argument("--network", default="ws://127.0.0.1:9944")
     p.add_argument("--ip", default=None)
     p.add_argument("--port", type=int, required=True)
-    p.add_argument(
-        "--min-validator-stake", type=float, default=DEFAULT_MIN_VALIDATOR_STAKE,
-        help="alpha a permit holder must have staked before its tasks are served",
-    )
+    default = CallerPolicy()
+    p.add_argument("--min-validator-stake", type=float, default=default.min_stake,
+                   help="absolute alpha floor for a caller (set it below your network's real validators)")
+    p.add_argument("--min-validator-share", type=float, default=default.min_share,
+                   help="a caller's minimum share of the stake held by all eligible callers")
+    p.add_argument("--top-validators", type=int, default=default.top_k,
+                   help="serve only the N largest eligible callers by stake")
+    p.add_argument("--active-tempos", type=int, default=default.active_tempos,
+                   help="a caller must have set weights within this many tempos")
+    p.add_argument("--answer-delays", default="",
+                   help="dev: comma-separated blocks to hold the 1st, 2nd, ... task of each batch after it arrives")
     args = p.parse_args()
     args.ip = args.ip or default_ip()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")

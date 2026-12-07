@@ -142,6 +142,8 @@ def derive(seed: bytes, cfg: SeasonConfig, hotkey: str, tempo: int, index: int, 
 class DevTaskSource:
     """Per-(hotkey, tempo) batches of real GCC 13 compiles of the dev templates. Localnet only."""
 
+    dev_only = True
+
     def __init__(self, network: str, seed: bytes = DEV_SEED, cfg: SeasonConfig = SEASON_1):
         require_local(network, "DevTaskSource")
         self.seed = seed

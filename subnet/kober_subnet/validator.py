@@ -1,20 +1,26 @@
 """Kober validator neuron.
 
 One round per subnet epoch, keyed by the chain's own epoch counter
-(SubnetEpochIndex), so every validator agrees on the round number and rounds
-start right after the epoch that closes the previous one:
+(SubnetEpochIndex), so every validator agrees on the round number and its
+deadline:
 
-1. issue every miner its private batch (deadline_block = issue block + 225),
-2. poll each miner for signed answers until all are in or the chain passes
-   the deadline, checking each answer by compiling it as it arrives,
-3. write one canonical verdict line per task and store each submitted source
-   content-addressed,
-4. update running scores and set weights (the SDK picks commit-reveal when
+1. generate every miner's private batch, then self-check the checker on one
+   task's own source (a validator-side fault stops here, before any issue),
+2. issue all batches with deadline_block = the epoch's start block + 225,
+3. poll each miner for signed answers until all are in, with one poll landing
+   on the deadline block itself, then keep polling a short grace period only
+   to record late answers; each answer is checked as it arrives,
+4. write the round's verdict lines once (one per (round, hotkey, task_id)),
+   store each submitted source and the miner-signed response it came in,
+5. update running scores and set weights (the SDK picks commit-reveal when
    the subnet has it on).
 
-At startup the validator commits the Season config hash on chain. Chain
-errors never stop it: a failed round is retried while its epoch lasts, and a
-dropped connection is reopened with backoff.
+A check that fails on the validator's side is recorded NOT_JUDGED and left
+out of the batch score; one miner's failure never touches another's verdicts.
+At startup the validator commits the Season config hash on chain, after
+refusing to run dev-only parts on anything but a dev chain. Chain errors never
+stop it: a failed round is retried while its epoch lasts (same deadline), and
+a dropped connection is reopened with backoff.
 
     python -m kober_subnet.validator --wallet kober-local-validator --netuid 2 \
         --network ws://127.0.0.1:9944 --task-source dev --checker dev \
@@ -28,19 +34,20 @@ import asyncio
 import hashlib
 import json
 import logging
+import os
+import shutil
 import time
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 
-import aiohttp
 import bittensor as bt
 from bittensor.intents.commitments import commitment_info
 
 from .config import SEASON_1, SeasonConfig
-from .dev import is_local_endpoint
-from .interfaces import Checker, Task, TaskSource, Verdict
-from .link import MinerLink
+from .dev import NotLocalnet, require_dev_chain
+from .interfaces import NOT_JUDGED, Checker, Task, TaskSource, Verdict
+from .link import MinerLink, SignedAnswers, new_session
 from .protocol import MAX_SOURCE_BYTES
 from .scoring import ScoredTask, WeightVector, batch_score, compute_weights, task_score, task_weight, update_running
 
@@ -68,6 +75,7 @@ def verdict_record(task: Task, hotkey: str, verdict: Verdict, source: str | None
         "exact": verdict.exact,
         "m": verdict.m,
         "reject_reason": verdict.reject_reason,
+        "status": verdict.status,
         "checker_version": verdict.checker_version,
         "source_sha256": None if source is None else sha256_hex(source.encode()),
         "object_sha256": sha256_hex(task.request.object_bytes),
@@ -114,26 +122,166 @@ class ScoreBook:
         return dropped
 
     def save(self, round_: int) -> None:
+        self._write(round_, self.entries)
         self.last_round = round_
+
+    def commit(self, round_: int, updates: dict[int, tuple[str, int, float]]) -> None:
+        """Apply uid -> (hotkey, registered_at, S) and save; memory changes only once the file is written,
+        so a round retried after a failed save never applies its EMA step twice."""
+        entries = dict(self.entries)
+        for uid, (hotkey, registered_at, value) in updates.items():
+            entries[str(uid)] = {"hotkey": hotkey, "registered_at": registered_at, "S": value}
+        self._write(round_, entries)
+        self.entries, self.last_round = entries, round_
+
+    def _write(self, round_: int, entries: dict) -> None:
         tmp = self.path.with_suffix(".tmp")
-        payload = {"chain": self.chain, "last_round": round_, "entries": self.entries}
+        payload = {"chain": self.chain, "last_round": round_, "entries": entries}
         tmp.write_text(json.dumps(payload, indent=1, sort_keys=True))
         tmp.replace(self.path)
 
 
+class VerdictLog:
+    """verdicts.jsonl, written one whole round at a time, at most one line per (round, hotkey, task_id).
+
+    Rounds are appended in order, so the keys already written for a round are
+    found by reading the file backwards until an earlier round shows up.
+    """
+
+    def __init__(self, path: Path):
+        self.path = path
+        self._round: int | None = None
+        self._keys: set[tuple[str, str]] = set()
+
+    @staticmethod
+    def key(record: dict) -> tuple[str, str]:
+        return record["hotkey"], record["task_id"]
+
+    def keys(self, round_: int) -> set[tuple[str, str]]:
+        if self._round != round_:
+            self._round, self._keys = round_, set()
+            for line in self._reversed_lines():
+                record = json.loads(line)
+                if record.get("round") != round_:
+                    if isinstance(record.get("round"), int) and record["round"] < round_:
+                        break
+                    continue
+                self._keys.add(self.key(record))
+        return self._keys
+
+    def append_round(self, round_: int, records: list[dict]) -> int:
+        """Append the records not yet logged for this round; returns how many were written."""
+        seen = self.keys(round_)
+        fresh = []
+        for record in records:
+            if self.key(record) not in seen:
+                seen.add(self.key(record))
+                fresh.append(canonical(record) + "\n")
+        if fresh:
+            with self.path.open("a") as f:
+                f.write("".join(fresh))
+        return len(fresh)
+
+    def _reversed_lines(self, chunk: int = 1 << 16):
+        if not self.path.exists():
+            return
+        with self.path.open("rb") as f:
+            f.seek(0, os.SEEK_END)
+            pos, tail = f.tell(), b""
+            while pos > 0:
+                step = min(chunk, pos)
+                pos -= step
+                f.seek(pos)
+                parts = (f.read(step) + tail).split(b"\n")
+                tail = parts[0]
+                for line in reversed(parts[1:]):
+                    if line.strip():
+                        yield line
+            if tail.strip():
+                yield tail
+
+
+class SourceStore:
+    """Submitted sources and the miner-signed responses they arrived in, one directory per round.
+
+    sources/r<round>/<sha256>.c is a source, content-addressed;
+    sources/r<round>/resp-<sha256>.json holds a poll response's exact body and
+    btauth headers, so anyone can check with link.audit_response which hotkey
+    sent each answer. Rounds older than `keep_rounds` are deleted.
+    """
+
+    def __init__(self, root: Path, keep_rounds: int):
+        self.root = root
+        self.keep_rounds = keep_rounds
+        root.mkdir(parents=True, exist_ok=True)
+
+    def round_dir(self, round_: int) -> Path:
+        d = self.root / f"r{round_}"
+        d.mkdir(exist_ok=True)
+        return d
+
+    def put_source(self, round_: int, source: str) -> str:
+        data = source.encode()
+        digest = sha256_hex(data)
+        path = self.round_dir(round_) / f"{digest}.c"
+        if not path.exists():
+            path.write_bytes(data)
+        return digest
+
+    def put_response(self, round_: int, miner: str, validator: str, signed: SignedAnswers) -> str:
+        digest = sha256_hex(signed.body)
+        path = self.round_dir(round_) / f"resp-{digest}.json"
+        if not path.exists():
+            record = {"miner": miner, "validator": validator, "headers": signed.headers, "body": signed.body.decode()}
+            path.write_text(canonical(record))
+        return digest
+
+    def source_path(self, round_: int, digest: str) -> Path:
+        path = self.root / f"r{round_}" / f"{digest}.c"
+        return path if path.exists() else self.root / f"{digest}.c"  # flat layout of earlier rounds
+
+    def prune(self, current_round: int) -> list[int]:
+        """Delete round directories older than keep_rounds rounds before current_round."""
+        dropped = []
+        for d in self.root.glob("r*"):
+            if d.is_dir() and d.name[1:].isdigit() and int(d.name[1:]) <= current_round - self.keep_rounds:
+                shutil.rmtree(d)
+                dropped.append(int(d.name[1:]))
+        return sorted(dropped)
+
+
+@dataclass(frozen=True)
+class Outcome:
+    """What became of one task: the answer (if any), its verdict, the block it was held at, the response it came in."""
+
+    source: str | None
+    verdict: Verdict
+    answer_block: int | None = None
+    response_sha256: str | None = None
+
+
+@dataclass(frozen=True)
+class MinerResult:
+    batch: float | None  # None: no task in the batch was judged, so the running score stays as it is
+    records: list[dict]
+
+
+async def wait_for_block(client, target: int, block_time: float) -> int:
+    """Sleep until the chain reaches `target`; returns the block seen (>= target)."""
+    while (block := await client.block()) < target:
+        await asyncio.sleep(min(target - block, 4) * block_time)
+    return block
+
+
 def load_components(task_source: str, checker: str, network: str, cfg: SeasonConfig) -> tuple[TaskSource, Checker]:
-    """Build the configured task source and checker. Dev ones refuse non-local endpoints."""
+    """Build the configured task source and checker. Dev ones refuse non-loopback endpoints here, and
+    Validator.require_chain refuses anything but a dev chain once connected."""
     if task_source != "dev" or checker != "dev":
         raise SystemExit(f"unknown task source/checker {task_source}/{checker}; only 'dev' is wired so far")
     from .dev.checker import GccExactChecker
     from .dev.tasks import DevTaskSource
 
-    source, chk = DevTaskSource(network, cfg=cfg), GccExactChecker(network)
-    if chk.version != cfg.checker_version:
-        if not is_local_endpoint(network):
-            raise SystemExit(f"checker {chk.version!r} is not the Season's pinned {cfg.checker_version!r}")
-        log.warning("checker %r differs from the Season pin %r (allowed on a local chain only)", chk.version, cfg.checker_version)
-    return source, chk
+    return DevTaskSource(network, cfg=cfg), GccExactChecker(network)
 
 
 class Validator:
@@ -147,23 +295,26 @@ class Validator:
         self.wallet = wallet or bt.Wallet(args.wallet, args.hotkey)
         self.hotkey = bt.resolve_signer(self.wallet, role="hotkey").ss58_address
         self.state_dir = Path(args.state_dir).expanduser()
-        self.sources_dir = self.state_dir / "sources"
-        self.sources_dir.mkdir(parents=True, exist_ok=True)
-        self.verdict_log = self.state_dir / "verdicts.jsonl"
+        self.store = SourceStore(self.state_dir / "sources", args.keep_source_rounds)
+        self.verdicts = VerdictLog(self.state_dir / "verdicts.jsonl")
         self.weight_log = self.state_dir / "weights.jsonl"
         self.scores: ScoreBook | None = None
         self.pool = ThreadPoolExecutor(max_workers=args.workers)
         self.rounds_done = 0
+        self.attempted_round: int | None = None
 
     def append(self, path: Path, record: dict) -> None:
         with path.open("a") as f:
             f.write(canonical(record) + "\n")
 
-    def store_source(self, source: str) -> None:
-        data = source.encode()
-        path = self.sources_dir / f"{sha256_hex(data)}.c"
-        if not path.exists():
-            path.write_bytes(data)
+    async def require_chain(self, client: bt.Client) -> None:
+        """Dev-only parts (or a checker other than the Season's pin) run on a dev chain only."""
+        dev = [type(c).__name__ for c in (self.task_source, self.checker) if getattr(c, "dev_only", False)]
+        if self.checker.version != self.cfg.checker_version:
+            dev.append(f"checker {self.checker.version!r} (the Season pins {self.cfg.checker_version!r})")
+        if dev:
+            await require_dev_chain(client, self.args.network, ", ".join(dev))
+            log.warning("dev-only parts allowed on this dev chain (sudo //Alice, not testnet or finney): %s", dev)
 
     async def commit_config(self, client: bt.Client) -> None:
         """Publish kober:cfg:<sha256 of the canonical Season config> (Commitments.set_commitment)."""
@@ -189,69 +340,127 @@ class Validator:
         if not result.success:
             raise RuntimeError(f"config commitment failed: {result.message}")
 
+    async def _check_once(self, task: Task, source: str) -> Verdict:
+        try:
+            return await asyncio.get_running_loop().run_in_executor(self.pool, self.checker.check, task, source)
+        except Exception as e:
+            log.exception("checker raised on task %s", task.task_id)
+            return Verdict(False, 0.0, f"checker_error:{type(e).__name__}", self.checker.version, NOT_JUDGED)
+
     async def check(self, task: Task, source: str) -> Verdict:
+        """Judge one answer. A NOT_JUDGED result is retried once; if it persists while the checker
+        still judges the task's own source an exact match, the fault follows the submission and it
+        is scored as a reject. Otherwise it stays NOT_JUDGED (not scored) for this validator's fault."""
         if len(source.encode()) > MAX_SOURCE_BYTES:
             return Verdict(False, 0.0, "too_large", self.checker.version)
-        self.store_source(source)
-        return await asyncio.get_running_loop().run_in_executor(self.pool, self.checker.check, task, source)
+        verdict = await self._check_once(task, source)
+        if verdict.judged:
+            return verdict
+        verdict = await self._check_once(task, source)
+        if verdict.judged:
+            return verdict
+        reference = await self._check_once(task, task.source)
+        if reference.judged and reference.exact:
+            log.warning("task %s: the checker fails only on the submission: scored as %s", task.task_id, verdict.reject_reason)
+            return Verdict(False, 0.0, verdict.reject_reason, verdict.checker_version)
+        log.error("task %s not judged (%s): validator-side fault", task.task_id, verdict.reject_reason)
+        return verdict
+
+    async def self_check(self, task: Task) -> None:
+        """Before issuing anything: the checker must judge a task's own source an exact match."""
+        verdict = await self._check_once(task, task.source)
+        if not (verdict.judged and verdict.exact):
+            raise RuntimeError(f"self-check failed on task {task.task_id}: {verdict}")
 
     async def collect(
-        self, client: bt.Client, link: MinerLink, axon: str, hotkey: str, tasks: list[Task], deadline: int
-    ) -> dict[str, tuple[str | None, Verdict, int | None]]:
-        """Issue the batch, poll until all answered or past `deadline`; task_id -> (source, verdict, answer block)."""
+        self, client, link: MinerLink, axon: str, hotkey: str, tasks: list[Task], deadline: int, round_: int = 0
+    ) -> dict[str, Outcome]:
+        """Issue the batch (re-sent each tick until accepted), poll until all answered; task_id -> Outcome.
+
+        Ticks are chain blocks: every poll_blocks, with one tick on the deadline
+        block itself. An answer held at a block <= deadline is checked; after the
+        deadline, polling goes on for late_grace_blocks only to record answers as
+        late. Every answer is stored with the signed response it came in.
+        """
         no_answer = Verdict(False, 0.0, "no_answer", self.checker.version)
-        out: dict[str, tuple[str | None, Verdict, int | None]] = {t.task_id: (None, no_answer, None) for t in tasks}
-        if not await link.issue(axon, hotkey, [t.request for t in tasks]):
-            return out
+        out = {t.task_id: Outcome(None, no_answer) for t in tasks}
         by_id = {t.task_id: t for t in tasks}
         pending = set(by_id)
         checks: dict[str, asyncio.Future] = {}
         block_time = await client.block_time()
-        while pending:
-            if await client.block() > deadline:
-                break
-            got = await link.poll(axon, hotkey, sorted(pending))
-            block = await client.block()  # the block at which we hold these answers
-            for task_id, source in (got.answers if got else {}).items():
-                pending.discard(task_id)
+        stop = deadline + self.args.late_grace_blocks
+        accepted = False
+        block = await client.block()
+        while pending and block <= stop:
+            if not accepted:
                 if block > deadline:
-                    out[task_id] = (source, Verdict(False, 0.0, "late", self.checker.version), block)
-                    continue
-                checks[task_id] = asyncio.ensure_future(self.check(by_id[task_id], source))
-                out[task_id] = (source, no_answer, block)
-            if pending:
-                wait_blocks = max(1, min(self.args.poll_blocks, deadline - block))
-                await asyncio.sleep(wait_blocks * block_time)
+                    break
+                accepted = await link.issue(axon, hotkey, [t.request for t in tasks])
+            else:
+                got = await link.poll(axon, hotkey, sorted(pending))
+                held = await client.block()  # the block at which we hold these answers
+                if got and got.answers:
+                    response = self.store.put_response(round_, hotkey, self.hotkey, got)
+                    for task_id, source in got.answers.items():
+                        pending.discard(task_id)
+                        if len(source.encode()) > MAX_SOURCE_BYTES:  # only its hash is logged
+                            out[task_id] = Outcome(source, Verdict(False, 0.0, "too_large", self.checker.version), held, response)
+                            continue
+                        self.store.put_source(round_, source)
+                        if held > deadline:
+                            out[task_id] = Outcome(source, Verdict(False, 0.0, "late", self.checker.version), held, response)
+                            continue
+                        checks[task_id] = asyncio.ensure_future(self.check(by_id[task_id], source))
+                        out[task_id] = Outcome(source, no_answer, held, response)
+            if not pending or block >= stop:
+                break
+            target = block + self.args.poll_blocks
+            target = min(target, deadline) if block < deadline else min(target, stop)
+            block = await wait_for_block(client, target, block_time)
         for task_id, fut in checks.items():
-            source, _, block = out[task_id]
-            out[task_id] = (source, await fut, block)
+            out[task_id] = replace(out[task_id], verdict=await fut)
         return out
 
-    async def score_miner(self, client, link: MinerLink, round_: int, n, deadline: int) -> float:
-        """Run one miner's batch; returns its batch score B."""
-        if n.axon is None:
-            log.info("uid %d has no axon: B = 0", n.uid)
-            return 0.0
-        loop = asyncio.get_running_loop()
-        tasks = await loop.run_in_executor(self.pool, self.task_source.batch, n.hotkey, round_)
-        tasks = [replace(t, request=replace(t.request, deadline_block=deadline)) for t in tasks]
-        results = await self.collect(client, link, n.axon, n.hotkey, tasks, deadline)
-        scored = []
+    async def score_miner(self, client, link: MinerLink, round_: int, n, tasks: list[Task], deadline: int) -> MinerResult:
+        """Run one miner's batch: its batch score B over judged tasks, and its verdict lines."""
+        results = await self.collect(client, link, n.axon, n.hotkey, tasks, deadline, round_)
+        scored, records = [], []
         for task in tasks:
-            source, verdict, answer_block = results[task.task_id]
-            s = task_score(verdict.exact, verdict.m, verdict.reject_reason is not None, self.cfg)
+            o = results[task.task_id]
+            v = o.verdict
             w = task_weight(task.instruction_count, task.tier, self.cfg)
-            scored.append(ScoredTask(weight=w, score=s))
-            record = verdict_record(task, n.hotkey, verdict, source)
+            s = task_score(v.exact, v.m, v.reject_reason is not None, self.cfg) if v.judged else None
+            if s is not None:
+                scored.append(ScoredTask(weight=w, score=s))
+            record = verdict_record(task, n.hotkey, v, o.source)
             record.update(
                 round=round_, uid=n.uid, validator=self.hotkey, tier=task.tier,
-                instruction_count=task.instruction_count, w=round(w, 6), s=round(s, 6),
-                deadline_block=deadline, answer_block=answer_block,
+                instruction_count=task.instruction_count, w=round(w, 6), s=None if s is None else round(s, 6),
+                deadline_block=deadline, answer_block=o.answer_block, response_sha256=o.response_sha256,
             )
-            self.append(self.verdict_log, record)
-        return batch_score(scored)
+            records.append(record)
+        return MinerResult(batch_score(scored) if scored else None, records)
 
-    async def score_round(self, client: bt.Client, link: MinerLink, round_: int) -> tuple[WeightVector, dict]:
+    async def too_late(self, client, round_: int, epoch_start: int) -> bool:
+        """True once issuing would cut the miners' window by more than max_issue_lag blocks
+        (a mid-epoch start or a late retry); that round is skipped, not scored."""
+        block = await client.block()
+        if block - epoch_start <= self.args.max_issue_lag:
+            return False
+        log.warning(
+            "round %d: block %d is %d blocks into the epoch (limit %d); skipping it",
+            round_, block, block - epoch_start, self.args.max_issue_lag,
+        )
+        return True
+
+    async def score_round(self, client: bt.Client, link: MinerLink, round_: int) -> tuple[WeightVector, dict] | None:
+        """Score one epoch's round; None if the round cannot be (fairly) run any more."""
+        status = await client.read("epoch_status", netuid=self.args.netuid)
+        if status["epoch_index"] != round_:
+            log.warning("round %d: the chain is at epoch %d; skipping", round_, status["epoch_index"])
+            return None
+        epoch_start = status["last_epoch_block"]
+        deadline = epoch_start + self.cfg.deadline_blocks
         mg = await client.subnets.metagraph(self.args.netuid, commitments=False)
         burn = mg.by_hotkey(mg.owner_hotkey)
         if burn is None:
@@ -260,29 +469,79 @@ class Validator:
         dropped = self.scores.prune({n.uid: (n.hotkey, n.block_at_registration) for n in miners})
         if dropped:
             log.info("dropped running scores of uids %s (deregistered or re-registered)", dropped)
-        issue_block = await client.block()
-        deadline = issue_block + self.cfg.deadline_blocks
-        log.info(
-            "round %d at block %d: %d miners, burn uid %d, answers due by block %d",
-            round_, issue_block, len(miners), burn.uid, deadline,
+
+        if await self.too_late(client, round_, epoch_start):
+            return None
+        serving = [n for n in miners if n.axon]
+        loop = asyncio.get_running_loop()
+        batches = await asyncio.gather(
+            *(loop.run_in_executor(self.pool, self.task_source.batch, n.hotkey, round_) for n in serving)
         )
-        batches = await asyncio.gather(*(self.score_miner(client, link, round_, n, deadline) for n in miners))
-        running = {}
-        for n, b in zip(miners, batches):
-            s = update_running(self.scores.get(n.uid, n.hotkey, n.block_at_registration), b, self.cfg)
-            self.scores.set(n.uid, n.hotkey, n.block_at_registration, s)
+        tasks = {
+            n.uid: [replace(t, request=replace(t.request, deadline_block=deadline)) for t in batch]
+            for n, batch in zip(serving, batches)
+        }
+        if serving and tasks[serving[0].uid]:
+            await self.self_check(tasks[serving[0].uid][0])
+
+        if await self.too_late(client, round_, epoch_start):
+            return None
+        issue_block = await client.block()
+        log.info(
+            "round %d: epoch start %d, issue at block %d, %d miners (%d serving), burn uid %d, answers due by block %d",
+            round_, epoch_start, issue_block, len(miners), len(serving), burn.uid, deadline,
+        )
+        results = await asyncio.gather(
+            *(self.score_miner(client, link, round_, n, tasks[n.uid], deadline) for n in serving),
+            return_exceptions=True,
+        )
+        by_uid: dict[int, MinerResult | BaseException] = dict(zip((n.uid for n in serving), results))
+        records, errors = [], {}
+        for n in serving:
+            r = by_uid[n.uid]
+            if isinstance(r, BaseException):
+                log.error("uid %d: scoring failed, running score left as is", n.uid, exc_info=r)
+                errors[str(n.uid)] = f"{type(r).__name__}: {r}"
+            else:
+                records.extend(r.records)
+        written = self.verdicts.append_round(round_, records)
+
+        updates, running, batch = {}, {}, {}
+        for n in miners:
+            previous = self.scores.get(n.uid, n.hotkey, n.block_at_registration)
+            r = by_uid.get(n.uid)
+            if r is None:
+                b = 0.0  # no axon: nothing issued, B = 0
+            elif isinstance(r, BaseException) or r.batch is None:
+                b = None
+            else:
+                b = r.batch
+            s = previous if b is None else update_running(previous, b, self.cfg)
+            updates[n.uid] = (n.hotkey, n.block_at_registration, s)
             running[n.uid] = s
-            log.info("uid %d %s B=%.4f S=%.4f", n.uid, n.hotkey[:8], b, s)
-        self.scores.save(round_)
+            batch[str(n.uid)] = None if b is None else round(b, 6)
+            log.info("uid %d %s B=%s S=%.4f", n.uid, n.hotkey[:8], "not scored" if b is None else f"{b:.4f}", s)
+        self.scores.commit(round_, updates)  # the last step that may fail: a retry must not repeat the EMA step
+        try:
+            pruned = self.store.prune(round_)
+        except OSError:
+            log.exception("could not prune stored sources")
+        else:
+            if pruned:
+                log.info("pruned stored sources of rounds %s", pruned)
+
         wv = compute_weights(running, burn.uid, self.cfg)
         record = {
             "event": "set_weights",
             "round": round_,
+            "epoch_start_block": epoch_start,
             "block": issue_block,
             "deadline_block": deadline,
             "validator": self.hotkey,
             "config_hash": self.cfg.config_hash(),
-            "batch": {str(n.uid): round(b, 6) for n, b in zip(miners, batches)},
+            "verdict_lines": written,
+            "errors": errors,
+            "batch": batch,
             "running": {str(u): round(s, 6) for u, s in running.items()},
             "q": {str(u): round(q, 6) for u, q in wv.q.items()},
             "utilisation": round(wv.utilisation, 6),
@@ -352,8 +611,8 @@ class Validator:
             log.warning("chain tempo %d differs from the Season's %d", status["tempo"], self.cfg.tempo_blocks)
         while self.args.rounds == 0 or self.rounds_done < self.args.rounds:
             round_ = await self.epoch_index(client)
-            last = self.scores.last_round
-            if round_ is not None and round_ != last:
+            if round_ is not None and round_ not in (self.scores.last_round, self.attempted_round):
+                self.attempted_round = round_
                 await self.run_round(client, link, round_)
                 self.rounds_done += 1
             await asyncio.sleep(2)
@@ -370,12 +629,15 @@ class Validator:
         backoff = 1.0
         while True:
             try:
-                async with bt.Client(self.args.network, retry_forever=True) as client, aiohttp.ClientSession() as session:
+                async with bt.Client(self.args.network, retry_forever=True) as client, new_session() as session:
+                    await self.require_chain(client)
                     self.scores = ScoreBook(self.state_dir / "scores.json", await self.chain_identity(client))
                     await self.commit_config(client)
                     backoff = 1.0
                     await self.serve(client, MinerLink(self.wallet, session))
                     return
+            except NotLocalnet:
+                raise
             except Exception:
                 log.exception("chain session failed; reconnecting in %.0fs", backoff)
                 await asyncio.sleep(backoff)
@@ -393,11 +655,20 @@ def main() -> None:
     p.add_argument("--state-dir", default="~/.kober-localnet/validator")
     p.add_argument("--rounds", type=int, default=0, help="stop after N rounds (0 = forever)")
     p.add_argument("--poll-blocks", type=int, default=8, help="blocks between answer polls")
+    p.add_argument("--late-grace-blocks", type=int, default=25,
+                   help="keep polling this long after the deadline, only to record late answers")
+    p.add_argument("--max-issue-lag", type=int, default=50,
+                   help="skip a round rather than issue it more than this many blocks after its epoch started")
+    p.add_argument("--keep-source-rounds", type=int, default=24,
+                   help="rounds of stored sources and signed responses to keep (24 is a day on testnet)")
     p.add_argument("--workers", type=int, default=4, help="parallel compiles")
     args = p.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     task_source, checker = load_components(args.task_source, args.checker, args.network, SEASON_1)
-    asyncio.run(Validator(args, task_source, checker).run())
+    try:
+        asyncio.run(Validator(args, task_source, checker).run())
+    except NotLocalnet as e:
+        raise SystemExit(f"refusing to start: {e}") from None
 
 
 if __name__ == "__main__":

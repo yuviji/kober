@@ -17,13 +17,13 @@ on:
       corpus_ref:
         description: Git ref holding corpus/units
         type: string
-        default: origin/lead/taskgen
+        default: origin/main
       taskgen:
         description: Regenerate the 32 public sample tasks and a 128-task batch on native x86-64 and attack both
         type: boolean
         default: false
       taskgen_scope:
-        description: "With taskgen: samples (regenerate the 32 public samples, recheck them, attack them; about 130 runner-minutes) or full (also a 128-task batch; about 410)"
+        description: "With taskgen: samples (regenerate the 32 public samples, recheck them, attack them; about 200 runner-minutes) or full (also a 128-task batch; about 410)"
         type: choice
         options: [full, samples]
         default: full
@@ -98,8 +98,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: Allow unprivileged user namespaces (bubblewrap sandbox)
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - name: A strict-mode exit 0 in the dev image exits 0
-        run: scripts/dev/linux.sh 'set -euo pipefail; exit 0'
+      - name: Strict-mode exit status survives the dev image's login shell
+        run: |
+          scripts/dev/linux.sh 'set -euo pipefail; exit 0'
+          if scripts/dev/linux.sh 'set -euo pipefail; exit 1'; then echo "exit 1 was lost"; exit 1; fi
       - name: Tests in the pinned Linux image
         run: |
           if [ ! -f pyproject.toml ]; then echo "no Python package on this ref"; exit 0; fi

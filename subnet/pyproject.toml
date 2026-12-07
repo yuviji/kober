@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Kober subnet neurons: Proving Ground validator, miners, Season 1 scoring"
 requires-python = ">=3.12,<3.14"
 dependencies = [
+    "aiohttp==3.13.2",
     "bittensor==11.3.8",
 ]
 

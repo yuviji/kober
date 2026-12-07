@@ -16,13 +16,21 @@ meaning, not about assembler bookkeeping:
   their contents. Consistently renaming a ``static`` variable still matches;
   merging two distinct variables does not.
 * A reference back into the function itself is ``self`` plus the offset.
+* Each referenced object or function is hashed once, however deep the chain
+  of references. A reference into one that is still being hashed (mutual
+  recursion, a table that points at itself) is spelled by its walk-order
+  name, so a back edge to a different function is a different token.
+* The function's alignment (its section's ``sh_addralign``) is part of the
+  match: it decides where a linker may place the function.
 """
 
 from __future__ import annotations
 
 import hashlib
 import io
+from collections.abc import Generator
 from dataclasses import dataclass, field
+from typing import Any
 
 import capstone
 from elftools.common.exceptions import ELFError
@@ -61,7 +69,6 @@ _PC_RELATIVE = frozenset(
         "R_X86_64_GOTTPOFF",
     }
 )
-_MAX_DEPTH = 4
 
 
 class ExtractError(ValueError):
@@ -87,13 +94,19 @@ class Reloc:
 class FunctionImage:
     symbol: str
     binding: str
+    align: int
     code: bytes
     relocs: tuple[Reloc, ...]
     instructions: tuple[tuple[int, int], ...]
     data: dict[str, bytes] = field(default_factory=dict, compare=False, hash=False)
 
     def same_as(self, other: FunctionImage) -> bool:
-        return (self.code, self.relocs, self.binding) == (other.code, other.relocs, other.binding)
+        return (self.code, self.relocs, self.binding, self.align) == (
+            other.code,
+            other.relocs,
+            other.binding,
+            other.align,
+        )
 
 
 def _disassembler() -> capstone.Cs:
@@ -122,6 +135,28 @@ def _is_write(sec: Section) -> bool:
     return bool(sec["sh_flags"] & SH_FLAGS.SHF_WRITE)
 
 
+def _drive(walk: Generator) -> Any:
+    """Run a generator-based recursive walk on an explicit stack.
+
+    Each walk step ``yield``s the sub-walk it needs and receives its result,
+    so reference chains of any depth are followed without touching Python's
+    recursion limit (which would make the outcome depend on the caller's stack).
+    """
+    stack = [walk]
+    value = None
+    while True:
+        try:
+            sub = stack[-1].send(value)
+        except StopIteration as done:
+            stack.pop()
+            if not stack:
+                return done.value
+            value = done.value
+        else:
+            stack.append(sub)
+            value = None
+
+
 class _Object:
     """One parsed object file plus the per-extraction normalization state."""
 
@@ -141,10 +176,13 @@ class _Object:
         for sec in self.elf.iter_sections():
             if isinstance(sec, RelocationSection) and sec["sh_info"]:
                 self.rela_for[sec["sh_info"]] = sec
-        self.local_ids: dict[tuple[int, int], str] = {}
-        self.counters = {"rw": 0, "fn": 0}
+        # Every object or function the walk reaches is a node keyed by
+        # (section, start, end). Its name (fn#0, rw#1, ro#2) is given on first
+        # visit in walk order; its digest is stored once it is fully hashed.
+        self.names: dict[tuple[int, int, int], str] = {}
+        self.digests: dict[tuple[int, int, int], str] = {}
+        self.counters = {"rw": 0, "fn": 0, "ro": 0}
         self.data: dict[str, bytes] = {}
-        self.visiting: set[tuple[int, int]] = set()
 
     def section_bytes(self, idx: int) -> bytes:
         sec = self.elf.get_section(idx)
@@ -192,21 +230,37 @@ class _Object:
             return sym["st_value"], sym["st_value"] + sym["st_size"]
         return 0, len(data)
 
-    def blob_identity(self, idx: int, start: int, end: int, ctx: _Context, depth: int) -> str:
-        """Content hash of bytes [start, end) of a section, with its own relocations normalized."""
-        key = (idx, start)
-        if depth >= _MAX_DEPTH or key in self.visiting:
-            return "deep"
-        self.visiting.add(key)
-        try:
-            raw = bytearray(self.section_bytes(idx)[start:end])
-            relocs = self.normalize(idx, start, end, raw, ctx, depth + 1, bounds=None)
-        finally:
-            self.visiting.discard(key)
-        sec = self.elf.get_section(idx)
-        kind = b"bss" if sec["sh_type"] == "SHT_NOBITS" else b"data"
-        digest = _sha(kind, bytes(raw), "\n".join(r.token() + f"@{r.offset}" for r in relocs).encode())
-        self.data.setdefault(digest, bytes(raw))
+    def visit(self, kind: str, idx: int, start: int, end: int, ctx: _Context) -> Generator:
+        """Walk step: the node's identity, ``name:digest``, or just ``name`` inside a cycle.
+
+        A node is hashed once (memoised), so the walk is linear in the number
+        of nodes. A reference to a node that is still being hashed (a cycle)
+        is spelled by its name alone; names follow walk order, so a back edge
+        to a different node is a different token.
+        """
+        key = (idx, start, end)
+        name = self.names.get(key)
+        if name is None:
+            name = f"{kind}#{self.counters[kind]}"
+            self.counters[kind] += 1
+            self.names[key] = name
+            code = kind == "fn"
+            self.digests[key] = yield self.digest(idx, start, end, ctx, code)
+        digest = self.digests.get(key)
+        return name if digest is None else f"{name}:{digest}"
+
+    def digest(self, idx: int, start: int, end: int, ctx: _Context, code: bool) -> Generator:
+        """Walk step: content hash of bytes [start, end) of a section, with its own relocations normalized."""
+        buf = bytearray(self.section_bytes(idx)[start:end])
+        bounds = instruction_bounds(bytes(buf)) if code else None
+        relocs = yield self.normalize(idx, start, end, buf, ctx, bounds)
+        if code:
+            kind = b"code"
+        else:
+            kind = b"bss" if self.elf.get_section(idx)["sh_type"] == "SHT_NOBITS" else b"data"
+        digest = _sha(kind, bytes(buf), "\n".join(r.token() + f"@{r.offset}" for r in relocs).encode())
+        if not code:
+            self.data.setdefault(digest, bytes(buf))
         return digest
 
     def normalize(
@@ -216,10 +270,9 @@ class _Object:
         end: int,
         buf: bytearray,
         ctx: _Context,
-        depth: int,
         bounds: tuple[tuple[int, int], ...] | None,
-    ) -> list[Reloc]:
-        """Normalize relocations in [start, end) of section ``idx``; zero their sites in ``buf``."""
+    ) -> Generator:
+        """Walk step: normalize relocations in [start, end) of section ``idx``; zero their sites in ``buf``."""
         out = []
         for r in self.relocs_in(idx, start, end):
             rtype = describe_reloc_type(r["r_info_type"], self.elf)
@@ -231,11 +284,12 @@ class _Object:
                 insn_end = next((o + s for o, s in bounds if o <= site < o + s), site + size)
                 pc_adjust = insn_end - site
             sym = self.symtab.get_symbol(r["r_info_sym"])
-            target, addend = self.resolve(sym, r["r_addend"], pc_adjust, ctx, depth)
+            target, addend = yield self.resolve(sym, r["r_addend"], pc_adjust, ctx)
             out.append(Reloc(site, rtype, target, addend))
         return out
 
-    def resolve(self, sym, addend: int, pc_adjust: int, ctx: _Context, depth: int) -> tuple[str, int]:
+    def resolve(self, sym, addend: int, pc_adjust: int, ctx: _Context) -> Generator:
+        """Walk step: the normalized (target, addend) of one relocation."""
         shndx = sym["st_shndx"]
         bind = sym["st_info"]["bind"]
         if bind != "STB_LOCAL":
@@ -244,8 +298,8 @@ class _Object:
             sec = self.elf.get_section(shndx)
             if not _is_exec(sec) and not _is_write(sec) and sym["st_size"]:
                 begin = sym["st_value"]
-                digest = self.blob_identity(shndx, begin, begin + sym["st_size"], ctx, depth)
-                return f"sym:{sym.name}#{digest}", addend
+                ident = yield self.visit("ro", shndx, begin, begin + sym["st_size"], ctx)
+                return f"sym:{sym.name}#{_content(ident)}", addend
             return f"sym:{sym.name}", addend
         if not isinstance(shndx, int):
             return f"abs:{sym.name}", addend
@@ -257,36 +311,21 @@ class _Object:
         if _is_exec(sec):
             fn = self.covering_symbol(shndx, target, ("STT_FUNC",))
             begin, finish = (fn["st_value"], fn["st_value"] + fn["st_size"]) if fn else (0, sec["sh_size"])
-            ident = self.local_ids.get((shndx, begin))
-            if ident is None:
-                ident = f"fn#{self.counters['fn']}"
-                self.counters["fn"] += 1
-                code_id = self.code_identity(shndx, begin, finish, ctx, depth)
-                ident = f"{ident}:{code_id}"
-                self.local_ids[(shndx, begin)] = ident
+            ident = yield self.visit("fn", shndx, begin, finish, ctx)
             return ident, target - begin
         begin, finish = self.object_extent(shndx, target)
-        digest = self.blob_identity(shndx, begin, finish, ctx, depth)
         if not _is_write(sec):
-            return f"ro:{digest}", target - begin
-        ident = self.local_ids.get((shndx, begin))
-        if ident is None:
-            ident = f"rw#{self.counters['rw']}:{digest}"
-            self.counters["rw"] += 1
-            self.local_ids[(shndx, begin)] = ident
+            # Read-only data is interchangeable by content, so only the
+            # digest counts (the ro#n name only spells a cycle).
+            ident = yield self.visit("ro", shndx, begin, finish, ctx)
+            return f"ro:{_content(ident)}", target - begin
+        ident = yield self.visit("rw", shndx, begin, finish, ctx)
         return ident, target - begin
 
-    def code_identity(self, idx: int, start: int, end: int, ctx: _Context, depth: int) -> str:
-        key = (idx, start)
-        if depth >= _MAX_DEPTH or key in self.visiting:
-            return "deep"
-        self.visiting.add(key)
-        try:
-            buf = bytearray(self.section_bytes(idx)[start:end])
-            relocs = self.normalize(idx, start, end, buf, ctx, depth + 1, instruction_bounds(bytes(buf)))
-        finally:
-            self.visiting.discard(key)
-        return _sha(b"code", bytes(buf), "\n".join(r.token() + f"@{r.offset}" for r in relocs).encode())
+
+def _content(ident: str) -> str:
+    """The digest part of a ``name:digest`` identity, or the name inside a cycle."""
+    return ident.partition(":")[2] or ident
 
 
 @dataclass(frozen=True)
@@ -296,8 +335,12 @@ class _Context:
     end: int
 
 
-def extract(obj_bytes: bytes, symbol: str) -> FunctionImage:
-    """Extract ``symbol`` from an ELF relocatable object. Raises ``ExtractError``."""
+def extract(obj_bytes: bytes, symbol: str, max_code_bytes: int | None = None) -> FunctionImage:
+    """Extract ``symbol`` from an ELF relocatable object. Raises ``ExtractError``.
+
+    With ``max_code_bytes``, a longer function raises ``function_too_large``
+    before any disassembly or walking.
+    """
     obj = _Object(obj_bytes)
     matches = [s for s in obj.symbols if s.name == symbol and isinstance(s["st_shndx"], int)]
     if not matches:
@@ -313,14 +356,18 @@ def extract(obj_bytes: bytes, symbol: str) -> FunctionImage:
         raise ExtractError("symbol_not_in_text", f"{symbol} is in {sec.name}")
 
     start, size = sym["st_value"], sym["st_size"]
+    if max_code_bytes is not None and size > max_code_bytes:
+        raise ExtractError("function_too_large", f"{symbol} is {size} bytes")
     ctx = _Context(shndx, start, start + size)
-    obj.visiting.add((shndx, start))
     buf = bytearray(obj.section_bytes(shndx)[start : start + size])
     bounds = instruction_bounds(bytes(buf))
-    relocs = obj.normalize(shndx, start, start + size, buf, ctx, 0, bounds)
+    relocs = _drive(obj.normalize(shndx, start, start + size, buf, ctx, bounds))
     return FunctionImage(
         symbol=symbol,
         binding=sym["st_info"]["bind"],
+        # With one section per function this is the function's own alignment,
+        # which decides where the linker may place it.
+        align=sec["sh_addralign"],
         code=bytes(buf),
         relocs=tuple(relocs),
         instructions=bounds,

@@ -185,6 +185,12 @@ response signature.
   at the reveal, the caller gate's `active_tempos` must cover
   `3 + commit_reveal_period`, and a stalled drand feed would lock every
   validator out of the miners.
+- **Testnet check: the owner hotkey.** Right after registration the owner
+  hotkey holds a validator permit and most of the stake; until its
+  registration falls outside the 5,000-block activity cutoff it counts as a
+  validator voting 0 for every miner, and miners earn nothing (measured on a
+  fresh localnet, localnet-evidence.md). Have the owner hotkey set weights
+  from the start, or keep its stake below the validators'.
 - One validator only. Proposal 4.7's rank-correlation and clipping checks
   need a second; the shared epoch deadline is in place for it.
 - A second staked hotkey with no axon can pass the caller gate and relay its

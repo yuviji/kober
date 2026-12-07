@@ -6,6 +6,47 @@ and miners' logs (`~/.kober-localnet/logs/`), its `verdicts.jsonl` and
 `weights.jsonl`, or `btcli`. Nothing here decompiles anything: the miner
 earning weight is the dev oracle (see localnet.md).
 
+## Live run on the Mac, native arm64 (Dec 6, 10:36 to 10:53 PM PT)
+
+The same chain as the Mac container runs below (state carried in its
+volume), resumed by the official image's arm64 node (`sha256:485bfb12...1c16`)
+in a native arm64 container at commit 3690480, with the dev checker on the
+x86-64 cross compiler. Captured by `scripts/localnet/evidence.py 10 2700 48`.
+
+```
+round 48: block 16368 is 296 blocks into the epoch (limit 120); not scoring it
+round 48: joined too late; setting weights from the running scores, scoring no one
+round 48 held weights {0: 0.8117, 2: 0.1118, 5: 0.0765} U=0.1883 -> success=True Success (0.3s)
+round 49: epoch start 16432, issue at block 16435, 4 miners (4 serving), burn uid 0, answers due by block 16657
+round 49 scored weights {0: 0.8067, 2: 0.1137, 5: 0.0795} U=0.1933 -> success=True Success (59.8s)
+...
+round 58 scored weights {0: 0.7819, 2: 0.1256, 5: 0.0925} ...
+```
+
+- Round 48, joined mid-epoch, held the weights of round 47 instead of being
+  skipped with no set. Rounds 49 to 58 were scored, each issued 3 to 8 blocks
+  into its epoch: 320 verdict lines, 0 duplicates, every deadline
+  `LastEpochBlock + 225`, no watchdog exit, no supervisor restart.
+- **Weights on chain vs the log**, after round 58: chain
+  `{"0": 0.781929, "2": 0.125567, "5": 0.092505}`, logged
+  `{"0": 0.781926, "2": 0.125565, "5": 0.092509}`.
+- **Incentive follows the weights** on this chain: at block 19925 the
+  metagraph has uid 0 (burn) 0.783429, uid 2 0.12462, uid 5 0.09192, against
+  round 57's set of 0.783442, 0.124624, 0.091934 (the epoch at 19672 ran on
+  it); the validator has dividends 1.0. The owner hotkey's `last_update` is
+  543, far outside the activity cutoff of 5,000 blocks, which is the
+  difference from the fresh runner chain below.
+- **Replay** of rounds 47 to 58 (352 lines): 310 re-checked identical, 11
+  late, 352 signatures verified, and 31 lines flagged: every one is a round
+  47 line judged by the native x86-64 GCC, and the only difference is the
+  `checker_version` string (`gcc-13` vs `x86_64-linux-gnu-gcc-13`, both
+  Debian 13.3.0-16). `exact`, `m`, the reject reason and every hash agree: the
+  cross compiler reproduces the native verdicts.
+- **Relay probe**: miner1 (a permit and 748 alpha from its incentive, serving
+  an axon) gets 403 on tasks and answers. The gate trusts only the validator;
+  it would trust miner1 too if it dropped its axon and set weights, which is
+  the second-hotkey relay in [attacks.md](attacks.md).
+
 ## Live run on a native x86-64 runner (Dec 6, 10:05 to 10:24 PM PT)
 
 The `localnet` workflow, run 47761075780 at commit 8cb6527: fresh genesis,
@@ -47,10 +88,25 @@ round 12 scored weights {0: 0.8518, 2: 0.0841, 5: 0.064} U=0.1482 -> success=Tru
   validator's 1,248, and has set no weights; its `last_update` is its
   registration block 166, still inside the subnet's activity cutoff, so it
   counts as an active validator voting 0 for every miner, and Yuma's
-  consensus clips every miner to 0. See the next run for what happens once it
-  falls outside the cutoff. On testnet this means: right after registration
-  the owner hotkey must set weights too (or hold less stake than the
-  validators), or miners earn nothing until the cutoff passes.
+  consensus clips every miner to 0 (an explanation the second run bears out).
+  On testnet this means: right after registration the owner hotkey must set
+  weights too (or hold less stake than the validators), or miners earn
+  nothing until the cutoff passes, which is 5,000 blocks (about 17 hours at
+  12 s).
+
+**Second runner run, 18 rounds** (run 47763540429 at commit b1c85d7, Dec 6,
+10:24 to 10:53 PM PT): round 2 held; its all-burn set failed with the
+chain's reason now logged, `The caller is setting non-self weights or a
+service without being a permitted validator.` Rounds 3 to 20 were scored,
+each issued 5 to 14 blocks into its epoch: 576 verdict lines, 0 duplicates,
+every deadline `LastEpochBlock + 225`, no watchdog exit or restart. Replay:
+558 re-checked identical, 18 late, 576 signatures verified, 0 mismatches.
+After round 20's set, chain `{"0": 0.807151, "2": 0.113938, "5": 0.078911}`
+vs logged `{"0": 0.807159, "2": 0.113934, "5": 0.078907}`. At block 6953,
+past the owner's registration block 181 plus the 5,000-block activity
+cutoff, the metagraph's incentive is uid 0 0.810346, uid 2 0.111162, uid 5
+0.078477, matching round 19's set (0.810351, 0.111165, 0.078484), and the
+validator has dividends 1.0.
 
 **Restart of a stalled validator on the Mac container (Dec 6, 9:55 PM PT).**
 The validator stalled by the stuck compile child (below) was stopped and

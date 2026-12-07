@@ -64,6 +64,11 @@ class ScoreBook:
     def set(self, uid: int, hotkey: str, value: float, round_: int) -> None:
         self.entries[str(uid)] = {"hotkey": hotkey, "S": value, "round": round_}
 
+    @property
+    def last_round(self) -> Optional[int]:
+        """The newest round already scored, so a restart does not score it twice."""
+        return max((e["round"] for e in self.entries.values()), default=None)
+
     def save(self) -> None:
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(self.entries, indent=1, sort_keys=True))
@@ -222,7 +227,7 @@ class Validator:
         async with bt.Client(self.args.network) as client, aiohttp.ClientSession() as session:
             await self.commit_config(client)
             done = 0
-            last_round = None
+            last_round = self.scores.last_round
             while self.args.rounds == 0 or done < self.args.rounds:
                 mg_tempo = self.args.tempo or self.cfg.tempo_blocks
                 round_ = await client.block() // mg_tempo

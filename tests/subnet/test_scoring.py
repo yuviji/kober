@@ -155,3 +155,17 @@ class TestWeights:
     def test_q_target_definition(self):
         assert SEASON_1.q_target == pytest.approx(8 * 0.95)
         assert math.isclose(SEASON_1.q_target, 7.6)
+
+
+class TestScoreBook:
+    def test_persists_resets_on_new_hotkey_and_remembers_round(self, tmp_path):
+        from kober_subnet.validator import ScoreBook
+
+        book = ScoreBook(tmp_path / "scores.json")
+        assert book.last_round is None
+        book.set(2, "hk-a", 0.4, round_=7)
+        book.save()
+        again = ScoreBook(tmp_path / "scores.json")
+        assert again.get(2, "hk-a") == 0.4
+        assert again.get(2, "hk-b") == 0.0  # uid re-registered by someone else
+        assert again.last_round == 7

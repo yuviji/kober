@@ -182,14 +182,15 @@ def strip(mutant: Mutant, task_hash: str) -> Stripped:
     for e in ast.ext:
         if isinstance(e, c_ast.FuncDef):
             funcs.append(e)
-            proto = cfront.prototype_of(e)
-            for p in (proto.type.args.params if proto.type.args else []):
-                if isinstance(p, c_ast.Decl):  # parameter names would only leak the original source
-                    p.name = None
-                    set_declname(p.type, None)
-            header_items.append(proto)
+            header_items.append(cfront.prototype_of(e))
         else:
             header_items.append(e)
+    for n in cfront.walk(c_ast.FileAST(header_items)):
+        if isinstance(n, c_ast.FuncDecl) and n.args is not None:
+            for p in n.args.params:  # parameter names in declarations would only leak the original source
+                if isinstance(p, c_ast.Decl):
+                    p.name = None
+                    set_declname(p.type, None)
     header = cfront.generate(header_items)
     body = cfront.generate(funcs)
     helpers = [fd.decl.name for fd in funcs if fd.decl.name != symbol]

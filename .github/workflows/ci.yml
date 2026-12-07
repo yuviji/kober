@@ -256,6 +256,7 @@ jobs:
             uv run python -m kober.taskgen.attacks.helpers --tasks corpus/sample-tasks --out results/helpers-sample.json
             uv run python -m kober.taskgen.report --results results --out docs/taskgen-measurements.json --samples-only --run-id '"$RUN_ID"'
             cp out/*.log results/
+            echo "determinism status DET=$DET"
             exit $DET
           '
           else
@@ -281,6 +282,7 @@ jobs:
             uv run python -m kober.taskgen.attacks.helpers --tasks out/batch --out results/helpers-batch.json
             uv run python -m kober.taskgen.report --results results --out docs/taskgen-measurements.json --run-id '"$RUN_ID"'
             cp out/*.log results/
+            echo "determinism status DET=$DET"
             exit $DET
           '
           fi

@@ -4,7 +4,7 @@ static void fn_f22a6ac7e5_5(double ***v0, volatile double ***v1)
   *(*(*v1)) = *(*(*v0));
 }
 
-static void fn_f22a6ac7e5_6(double *v5, volatile double *v6)
+static void fn_f22a6ac7e5_9(double *v5, volatile double *v6)
 {
   unsigned long v0 = 44588;
   {
@@ -41,13 +41,13 @@ static void fn_f22a6ac7e5_6(double *v5, volatile double *v6)
   }
 }
 
-inline static void fn_f22a6ac7e5_7(double v0)
+inline static void fn_f22a6ac7e5_1(double v0)
 {
   volatile double v1;
-  fn_f22a6ac7e5_6(&v0, &v1);
+  fn_f22a6ac7e5_9(&v0, &v1);
 }
 
-__attribute__((noinline)) static void fn_f22a6ac7e5_8(long double *v1, volatile long double *v2)
+__attribute__((noinline)) static void fn_f22a6ac7e5_7(long double *v1, volatile long double *v2)
 {
   unsigned long v0 = 23837;
   *v2 = *v1;
@@ -68,10 +68,10 @@ __attribute__((noinline)) static void fn_f22a6ac7e5_8(long double *v1, volatile 
   }
 }
 
-inline static void fn_f22a6ac7e5_9(long double v0)
+inline static void fn_f22a6ac7e5_8(long double v0)
 {
   volatile long double v1;
-  fn_f22a6ac7e5_8(&v0, &v1);
+  fn_f22a6ac7e5_7(&v0, &v1);
 }
 
 static const double_t d_f22a6ac7e5_1 = 91 / 0x1.d8c3fcc60e179p-53;
@@ -153,7 +153,7 @@ void fn_f22a6ac7e5(t2 v8, const t2 v9, long v6)
     {
       union 
       {
-        double f0;
+        double f2;
         uint64_t f1;
       } v22 = {v25};
       int v7 = (v22.f1 >> 52) & 0x7ff;
@@ -189,11 +189,11 @@ void fn_f22a6ac7e5(t2 v8, const t2 v9, long v6)
           else
             if ((sizeof(v27)) == (sizeof(double)))
           {
-            fn_f22a6ac7e5_7(v27);
+            fn_f22a6ac7e5_1(v27);
           }
           else
           {
-            fn_f22a6ac7e5_9(v27);
+            fn_f22a6ac7e5_8(v27);
           }
         }
         while (0);

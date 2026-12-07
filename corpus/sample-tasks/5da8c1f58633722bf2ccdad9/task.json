@@ -1,0 +1,37 @@
+{
+ "task_id": "5da8c1f58633722bf2ccdad9",
+ "symbol": "fn_d8b8ace315",
+ "tier": "O2",
+ "flags": [
+  "-c",
+  "-O2",
+  "-std=c11",
+  "-nostdinc",
+  "-isystem",
+  "/kober/include",
+  "-march=x86-64",
+  "-mtune=generic",
+  "-fno-pie",
+  "-ffunction-sections",
+  "-fdata-sections",
+  "-fno-reorder-blocks-and-partition",
+  "-fmerge-constants",
+  "-fno-stack-protector",
+  "-fno-stack-clash-protection",
+  "-fcf-protection=none",
+  "-fno-asynchronous-unwind-tables",
+  "-fno-unwind-tables",
+  "-g0",
+  "-fno-ident",
+  "-Werror=date-time"
+ ],
+ "toolchain_id": "gcc-13.3.0-16-x86_64-linux-gnu",
+ "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d",
+ "n_insns": 143,
+ "helpers": [
+  "fn_d8b8ace315_2"
+ ],
+ "notices": "corpus/NOTICES.txt sha256:36bdf484d103fc7f8a8e111ace76028727ec473ecc66c80276a5dc424462b166",
+ "object_file": "target.o",
+ "context_header_file": "context.h"
+}

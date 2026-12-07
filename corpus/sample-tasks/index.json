@@ -10,7 +10,7 @@
  "tempo": 0,
  "tasks": [
   {
-   "task_id": "5d80b7dc9bdf09ad318a5ce9",
+   "task_id": "aa4ef407570eaac4b220b244",
    "tier": "O0",
    "n_insns": 832,
    "symbol": "fn_b85187bafc",
@@ -20,7 +20,7 @@
    ]
   },
   {
-   "task_id": "4fca255b8b233a7ddf025c8b",
+   "task_id": "193d7569fe11bfacb44a12e2",
    "tier": "O2",
    "n_insns": 213,
    "symbol": "fn_68fa26a8ae",
@@ -40,27 +40,27 @@
    ]
   },
   {
-   "task_id": "13ea10a776c78421a24f3a38",
+   "task_id": "ec6fdaa0ff8cfcd7d0ea0353",
    "tier": "Os",
-   "n_insns": 381,
-   "symbol": "fn_42544b878f",
-   "host": "zlib/trees/gen_bitlen",
+   "n_insns": 96,
+   "symbol": "fn_1caee9efa0",
+   "host": "bearssl/symcipher_aes_small_dec/gf256red",
    "donors": [
-    "musl/math_fmal/add_adjusted"
+    "bearssl/rsa_rsa_i31_keygen_inner/trial_divisions"
    ]
   },
   {
-   "task_id": "15d465c5d1ef6aa645a285b6",
+   "task_id": "e214f13f4d56e34a85131cb8",
    "tier": "O2",
-   "n_insns": 148,
-   "symbol": "fn_d527235206",
-   "host": "musl/network_dn_comp/getoffs",
+   "n_insns": 177,
+   "symbol": "fn_4b7ca25627",
+   "host": "monocypher/monocypher/extended_hash",
    "donors": [
-    "bearssl/ssl_ssl_engine_default_descbc/br_ssl_engine_set_default_des_cbc"
+    "musl/string_wcpncpy/wcpncpy"
    ]
   },
   {
-   "task_id": "00e5b5f52b9baf86dd037b36",
+   "task_id": "0f7c21d78a40dd3bbc18d7a2",
    "tier": "O1",
    "n_insns": 278,
    "symbol": "fn_f86311f25d",
@@ -81,7 +81,7 @@
    ]
   },
   {
-   "task_id": "86e9243aa2eca362c907098a",
+   "task_id": "2c69ccf21673584abd0ec0b7",
    "tier": "O2",
    "n_insns": 306,
    "symbol": "fn_7911d64126",
@@ -92,7 +92,7 @@
    ]
   },
   {
-   "task_id": "5cc246b33c4414297a7c9113",
+   "task_id": "e290c0cec0a672f8283708d9",
    "tier": "O0",
    "n_insns": 535,
    "symbol": "fn_03ed8d6566",
@@ -102,18 +102,17 @@
    ]
   },
   {
-   "task_id": "f26dcc3f8b9e7647db3aee4f",
+   "task_id": "5da8c1f58633722bf2ccdad9",
    "tier": "O2",
-   "n_insns": 369,
-   "symbol": "fn_b8bdcd3f16",
-   "host": "bearssl/ec_ec_p256_m15/be8_to_le13",
+   "n_insns": 143,
+   "symbol": "fn_d8b8ace315",
+   "host": "bearssl/ssl_ssl_ccert_single_ec/cc_do_keyx",
    "donors": [
-    "bearssl/aead_ccm/br_ccm_aad_inject",
-    "bearssl/ssl_ssl_engine/sendrec_ack"
+    "musl/math_copysignl/copysignl"
    ]
   },
   {
-   "task_id": "62a1a3a257b3c64fd536c39b",
+   "task_id": "5aec8c22b008dd93869d8fcb",
    "tier": "Os",
    "n_insns": 279,
    "symbol": "fn_b5f3f8f87a",
@@ -124,18 +123,17 @@
    ]
   },
   {
-   "task_id": "dc676da1f610e8c71300e3af",
+   "task_id": "d7d9f94ff2b78d135a2f3ee9",
    "tier": "O2",
-   "n_insns": 285,
-   "symbol": "fn_7948c23982",
-   "host": "bearssl/ec_ecdsa_rta/asn1_int_length",
+   "n_insns": 164,
+   "symbol": "fn_f87dce72b4",
+   "host": "bearssl/ec_ec_c25519_i15/byteswap",
    "donors": [
-    "musl/prng_rand_r/temper",
-    "zlib/deflate/flush_pending"
+    "bearssl/int_i31_decode/br_i31_decode"
    ]
   },
   {
-   "task_id": "ad06178b9e81eb0be8bcf594",
+   "task_id": "73295fa1705be01c3f11b64e",
    "tier": "O2",
    "n_insns": 661,
    "symbol": "fn_50ddbabf45",
@@ -146,17 +144,17 @@
    ]
   },
   {
-   "task_id": "8c2d09b1b5d33a8e12cfdfc8",
+   "task_id": "0fc3543e492ada81156a9525",
    "tier": "O2",
-   "n_insns": 219,
-   "symbol": "fn_56dbb3a482",
-   "host": "musl/network_dn_comp/getoffs",
+   "n_insns": 401,
+   "symbol": "fn_cc1ec2ddb9",
+   "host": "bearssl/ssl_ssl_hs_client/verify_SKE_sig",
    "donors": [
-    "bearssl/ec_ec_c25519_i15/c255_add"
+    "bearssl/ec_ec_p256_m15/le13_to_be8"
    ]
   },
   {
-   "task_id": "faebdebc6b90e7df51005b2f",
+   "task_id": "48d3fb46e320e3826fefa0f4",
    "tier": "O0",
    "n_insns": 555,
    "symbol": "fn_eb9887f054",
@@ -176,7 +174,7 @@
    ]
   },
   {
-   "task_id": "3e2123545cfb6cec8ee5c2e3",
+   "task_id": "458aa63539ebc29506284728",
    "tier": "O2",
    "n_insns": 369,
    "symbol": "fn_5a8b2e894e",
@@ -186,17 +184,17 @@
    ]
   },
   {
-   "task_id": "826ddc0337edb0eb7c353ac0",
+   "task_id": "6b59123f860682dc7e71f9c9",
    "tier": "Os",
-   "n_insns": 221,
-   "symbol": "fn_0a1abd0d3f",
-   "host": "bearssl/ssl_ssl_engine/jump_handshake",
+   "n_insns": 270,
+   "symbol": "fn_8c1b512dc5",
+   "host": "bearssl/aead_ccm/br_ccm_get_tag",
    "donors": [
-    "bearssl/symcipher_des_ct/br_des_ct_keysched"
+    "musl/math_sqrt/sqrt"
    ]
   },
   {
-   "task_id": "dc4f0bff721750734c32eafe",
+   "task_id": "ca3fd3b732a8766c0e3afeeb",
    "tier": "O2",
    "n_insns": 494,
    "symbol": "fn_b7d3d6c36f",
@@ -207,17 +205,17 @@
    ]
   },
   {
-   "task_id": "87e3e3738f4515b10f87a074",
+   "task_id": "da34e1526a4043631ba818dd",
    "tier": "O2",
-   "n_insns": 230,
-   "symbol": "fn_a23857fdc4",
-   "host": "bearssl/rsa_rsa_i31_modulus/br_rsa_i31_compute_modulus",
+   "n_insns": 212,
+   "symbol": "fn_22737f0d35",
+   "host": "bearssl/ec_ec_p256_m31/le30_to_be8",
    "donors": [
-    "musl/math_sincos/sincos"
+    "bearssl/symcipher_aes_ct64/br_aes_ct64_interleave_out"
    ]
   },
   {
-   "task_id": "466ad177f07d6e3a3ddd6d61",
+   "task_id": "7031fb6511196323edf4c000",
    "tier": "O1",
    "n_insns": 150,
    "symbol": "fn_5247234026",
@@ -228,7 +226,7 @@
    ]
   },
   {
-   "task_id": "e44ff8f36666d7fefdbaec7c",
+   "task_id": "ad1036500469037cbd0520d0",
    "tier": "O0",
    "n_insns": 528,
    "symbol": "fn_0183d4145a",
@@ -238,7 +236,7 @@
    ]
   },
   {
-   "task_id": "33a7cd8f910b16ec31d9a216",
+   "task_id": "9f2007a8dd0539dbefc0db53",
    "tier": "O2",
    "n_insns": 457,
    "symbol": "fn_4b1820dddb",
@@ -249,18 +247,17 @@
    ]
   },
   {
-   "task_id": "13d94215bc779b1fa46d7921",
+   "task_id": "1e5dff3a4fc014549b80bc11",
    "tier": "Os",
-   "n_insns": 111,
-   "symbol": "fn_4a11b71caf",
-   "host": "musl/prng_rand_r/rand_r",
+   "n_insns": 336,
+   "symbol": "fn_12b75d0577",
+   "host": "musl/math_sqrt/mul64",
    "donors": [
-    "musl/string_strnlen/strnlen",
-    "bearssl/symcipher_aes_ct64_dec/inv_shift_rows"
+    "musl/math_pow/log_inline"
    ]
   },
   {
-   "task_id": "0afd724a5f40db3bf7dbeafb",
+   "task_id": "cce85f319f4377ed0eb96fb6",
    "tier": "O0",
    "n_insns": 579,
    "symbol": "fn_6da3c25db2",
@@ -270,18 +267,17 @@
    ]
   },
   {
-   "task_id": "22c2cc701ae38021f8f6a315",
+   "task_id": "851aaf013fa4b8ada0da6b7b",
    "tier": "O2",
-   "n_insns": 332,
-   "symbol": "fn_a3aea75feb",
-   "host": "bearssl/symcipher_aes_big_dec/mulb",
+   "n_insns": 261,
+   "symbol": "fn_5d289a93f2",
+   "host": "musl/locale_pleval/parseop",
    "donors": [
-    "bearssl/symcipher_aes_big_ctrcbc/br_aes_big_ctrcbc_decrypt",
-    "bearssl/ssl_ssl_rec_chapol/gen_chapol_process"
+    "bearssl/int_i31_reduce/br_i31_reduce"
    ]
   },
   {
-   "task_id": "1a28e33bec2b0d2d24aa6058",
+   "task_id": "7b23f0bd2bac874ad8646f56",
    "tier": "O2",
    "n_insns": 113,
    "symbol": "fn_8861075218",
@@ -292,7 +288,7 @@
    ]
   },
   {
-   "task_id": "e26bcbcf34f36dc90a4db277",
+   "task_id": "445fd1b4132ceafd4d759d95",
    "tier": "Os",
    "n_insns": 138,
    "symbol": "fn_5d034677d5",
@@ -302,18 +298,17 @@
    ]
   },
   {
-   "task_id": "b61a2840b74cd346aa038da1",
+   "task_id": "94b22e06a1ba81d3d604f158",
    "tier": "O2",
-   "n_insns": 283,
-   "symbol": "fn_e9a10beca9",
-   "host": "bearssl/int_i62_modpow2/br_i62_modpow_opt",
+   "n_insns": 544,
+   "symbol": "fn_3c9eec96f3",
+   "host": "bearssl/rsa_rsa_i31_keygen_inner/miller_rabin",
    "donors": [
-    "musl/math_sinh/sinh",
-    "musl/time_gmtime_r/__gmtime_r"
+    "musl/network_dn_comp/match"
    ]
   },
   {
-   "task_id": "f6eeeeea9c44486feec08b94",
+   "task_id": "ed961b483f6221a51012d828",
    "tier": "Os",
    "n_insns": 100,
    "symbol": "fn_28e3eb26d4",
@@ -323,7 +318,7 @@
    ]
   },
   {
-   "task_id": "b6dd9f4e02fd510094764ad5",
+   "task_id": "a4cf431b658f55a0f51980c7",
    "tier": "O1",
    "n_insns": 155,
    "symbol": "fn_2beaae1000",
@@ -333,7 +328,7 @@
    ]
   },
   {
-   "task_id": "7ea9d16017dc0b14c96d8b17",
+   "task_id": "b9ef3ead78bc6ba7c5de5a10",
    "tier": "Os",
    "n_insns": 145,
    "symbol": "fn_aef48e2ce1",

@@ -1,31 +1,31 @@
 #include "context.h"
 int fn_b51c8acfac_1(long double);
-inline static unsigned int fn_b51c8acfac_2(float v0)
+inline static unsigned int fn_b51c8acfac_3(float v0)
 {
   union 
   {
-    float f0;
-    unsigned int f1;
+    float f2;
+    unsigned int f4;
   } v1;
-  v1.f0 = v0;
-  return v1.f1;
+  v1.f2 = v0;
+  return v1.f4;
 }
 
-inline static unsigned long long fn_b51c8acfac_3(double v0)
+inline static unsigned long long fn_b51c8acfac_2(double v0)
 {
   union 
   {
-    double f0;
-    unsigned long long f1;
+    double f2;
+    unsigned long long f4;
   } v1;
-  v1.f0 = v0;
-  return v1.f1;
+  v1.f2 = v0;
+  return v1.f4;
 }
 
 double atan(double);
 double fabs(double);
-static const double d_b51c8acfac_1 = 0x1.2250e9f2f7debp+1;
-static const double d_b51c8acfac_2 = 0x1.65be1092d7084p-54;
+static const double d_b51c8acfac_2 = 0x1.2250e9f2f7debp+1;
+static const double d_b51c8acfac_1 = 0x1.65be1092d7084p-54;
 int fn_b51c8acfac(uint32_t v11)
 {
   unsigned long v8 = 14446;
@@ -74,7 +74,7 @@ int fn_b51c8acfac(uint32_t v11)
       uint32_t v18;
       uint32_t v10;
       uint32_t v12;
-      if ((((sizeof(v32)) == (sizeof(float))) ? ((fn_b51c8acfac_2(v32) & 0x7fffffff) > 0x7f800000) : (((sizeof(v32)) == (sizeof(double))) ? ((fn_b51c8acfac_3(v32) & ((-1ULL) << 1)) > (0x7ffULL << 52)) : (fn_b51c8acfac_1(v32) == 0))) || (((sizeof(v33)) == (sizeof(float))) ? ((fn_b51c8acfac_2(v33) & 0x7fffffff) > 0x7f800000) : (((sizeof(v33)) == (sizeof(double))) ? ((fn_b51c8acfac_3(v33) & ((-1ULL) >> 1)) > (0x7ffULL << 52)) : (fn_b51c8acfac_1(v33) == 0))))
+      if ((((sizeof(v32)) == (sizeof(float))) ? ((fn_b51c8acfac_3(v32) & 0x7fffffff) > 0x7f800000) : (((sizeof(v32)) == (sizeof(double))) ? ((fn_b51c8acfac_2(v32) & ((-1ULL) << 1)) > (0x7ffULL << 52)) : (fn_b51c8acfac_1(v32) == 0))) || (((sizeof(v33)) == (sizeof(float))) ? ((fn_b51c8acfac_3(v33) & 0x7fffffff) > 0x7f800000) : (((sizeof(v33)) == (sizeof(double))) ? ((fn_b51c8acfac_2(v33) & ((-1ULL) >> 1)) > (0x7ffULL << 52)) : (fn_b51c8acfac_1(v33) == 0))))
       {
         v20 = (double) (v32 + v33);
         goto L0;
@@ -83,9 +83,9 @@ int fn_b51c8acfac(uint32_t v11)
       {
         uint64_t v0 = ((union 
         {
-          double f2;
-          uint64_t f3;
-        }){v32}).f3;
+          double f3;
+          uint64_t f1;
+        }){v32}).f1;
         v10 = v0 >> 32;
         v17 = (uint32_t) v0;
       }
@@ -94,9 +94,9 @@ int fn_b51c8acfac(uint32_t v11)
       {
         uint64_t v0 = ((union 
         {
-          double f2;
-          uint64_t f3;
-        }){v33}).f3;
+          double f3;
+          uint64_t f1;
+        }){v33}).f1;
         v18 = (uint32_t) v0;
         v12 = v0 >> 32;
       }
@@ -124,13 +124,13 @@ int fn_b51c8acfac(uint32_t v11)
 
           case 2:
           {
-            v20 = (double) d_b51c8acfac_1;
+            v20 = (double) d_b51c8acfac_2;
             goto L0;
           }
 
           case 3:
           {
-            v20 = (double) (-d_b51c8acfac_1);
+            v20 = (double) (-d_b51c8acfac_2);
             goto L0;
           }
 
@@ -140,7 +140,7 @@ int fn_b51c8acfac(uint32_t v11)
       if ((v10 | v17) == 0)
       {
         long v31 = v19 & 1;
-        v20 = (double) ((v31) ? ((-d_b51c8acfac_1) / 2) : (d_b51c8acfac_1 / 2));
+        v20 = (double) ((v31) ? ((-d_b51c8acfac_2) / 2) : (d_b51c8acfac_2 / 2));
         goto L0;
       }
       if (v10 == 0x7ff00000)
@@ -151,25 +151,25 @@ int fn_b51c8acfac(uint32_t v11)
           {
             case 0:
             {
-              v20 = (double) (d_b51c8acfac_1 / 4);
+              v20 = (double) (d_b51c8acfac_2 / 4);
               goto L0;
             }
 
             case 1:
             {
-              v20 = (double) ((-d_b51c8acfac_1) / 4);
+              v20 = (double) ((-d_b51c8acfac_2) / 4);
               goto L0;
             }
 
             case 2:
             {
-              v20 = (double) ((3 * d_b51c8acfac_1) / 4);
+              v20 = (double) ((3 * d_b51c8acfac_2) / 4);
               goto L0;
             }
 
             case 3:
             {
-              v20 = (double) (((-3) * d_b51c8acfac_1) / 4);
+              v20 = (double) (((-3) * d_b51c8acfac_2) / 4);
               goto L0;
             }
 
@@ -218,13 +218,13 @@ int fn_b51c8acfac(uint32_t v11)
               {
                 return ((int) v2) + ((int) v3);
               }
-              v20 = (double) d_b51c8acfac_1;
+              v20 = (double) d_b51c8acfac_2;
               goto L0;
             }
 
             case 3:
             {
-              v20 = (double) (-d_b51c8acfac_1);
+              v20 = (double) (-d_b51c8acfac_2);
               goto L0;
             }
 
@@ -234,7 +234,7 @@ int fn_b51c8acfac(uint32_t v11)
       }
       if (((v10 + (64 << 20)) < v12) || (v12 == 0x7ff00000))
       {
-        v20 = (double) ((v19 & 1) ? ((-d_b51c8acfac_1) / 2) : (d_b51c8acfac_1 / 2));
+        v20 = (double) ((v19 & 1) ? ((-d_b51c8acfac_2) / 2) : (d_b51c8acfac_2 / 2));
         {
           unsigned long v24 = ((unsigned long) v2) - 0x80d494967c3c8eeful;
           for (unsigned int v15 = 0; v15 < 6u; v15++)
@@ -287,13 +287,13 @@ int fn_b51c8acfac(uint32_t v11)
 
         case 2:
         {
-          v20 = (double) (d_b51c8acfac_1 - (v34 - d_b51c8acfac_2));
+          v20 = (double) (d_b51c8acfac_2 - (v34 - d_b51c8acfac_1));
           goto L0;
         }
 
         default:
         {
-          v20 = (double) ((v34 - d_b51c8acfac_2) - d_b51c8acfac_1);
+          v20 = (double) ((v34 - d_b51c8acfac_1) - d_b51c8acfac_2);
           goto L0;
         }
 

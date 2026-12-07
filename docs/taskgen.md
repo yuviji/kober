@@ -156,65 +156,92 @@ A candidate whose compile keeps hitting a sandbox limit (three tries) rejects th
 
 ## Measurements
 
-All numbers below come from one CI run on the Season toolchain (native x86-64, `gcc-13.3.0-16-x86_64-linux-gnu`): [run 47778252838](https://github.com/yuviji/kober/actions/runs/47778252838), at commit `0aad387`. Raw data, per-task rows included, is in `docs/taskgen-measurements.json`. Two task sets from the public demo seed `kober-public-demo-seed-v1`, tempo 0:
+Two CI runs on the Season toolchain (native x86-64, `gcc-13.3.0-16-x86_64-linux-gnu`), both from the public demo seed `kober-public-demo-seed-v1`, tempo 0. Raw data, per-task rows included, is in `docs/taskgen-measurements.json`, which records the run each part came from.
 
-- **sample**: hotkeys `demo-hotkey-0` to `-3`, the 32 tasks committed in `corpus/sample-tasks/`;
-- **batch**: a fresh 128 tasks, hotkeys `demo-hotkey-4` to `-19`.
+| Run | Commit | What it covers | Cost |
+| --- | --- | --- | --- |
+| [47793671158](https://github.com/yuviji/kober/actions/runs/47793671158) (`taskgen_scope=samples`) | `57bde22` | the 32 samples, regenerated with the current code, rechecked under a second hash seed; inversion, fragment-oracle, header and helper attacks | 202 runner-minutes (198 of shard time, 5 of merge), 52 min wall time |
+| [47778252838](https://github.com/yuviji/kober/actions/runs/47778252838) (`taskgen_scope=full`) | `0aad387` | the 32 samples and a fresh 128-task batch (hotkeys `demo-hotkey-4` to `-19`) with the code before the tag-stripping, name-numbering and scored-candidate-floor changes | 410 runner-minutes, 52 min wall time |
 
-The runners are GitHub's standard Linux runners for a private repository: **2 vCPUs** (AMD EPYC 7763 or 9V45), 7.7 GiB. 10 shard jobs each generated 2 hotkeys (16 tasks) and attacked them (2 for the samples, 8 for the batch); 2 more `recheck` shards regenerated the samples under `PYTHONHASHSEED=12345` without attacking; a merge job assembled everything and ran the header and helper attacks. The shards took 11 to 46 minutes each, the whole run 52 minutes of wall time and 410 runner-minutes.
+**Every sample number below is from run 47793671158. Every batch number is from run 47778252838**, so the batch columns predate those three changes and the batch was not regenerated; the batch objects are not committed, so its header attack could not be rerun. The batch inversion attack ran with the constant solver gated at m >= 0.6, which never fired.
+
+The runners are GitHub's standard Linux runners for a private repository: **2 vCPUs** (AMD EPYC 7763, 9V45 or 9V74, Intel Xeon), 7.7 GiB. In run 47793671158, 4 shards generated one hotkey (8 tasks) each and attacked it, 4 `recheck` shards regenerated the samples under `PYTHONHASHSEED=12345` without attacking, and a merge job assembled everything and ran the header and helper attacks. In run 47778252838, 10 shards generated 2 hotkeys (16 tasks) each and attacked them (2 for the samples, 8 for the batch), 2 `recheck` shards regenerated the samples, and a merge job assembled everything; the shards took 11 to 46 minutes each.
 
 ### Inversion attack: no exact match, no task score
 
-`attacks.invert` in oracle mode: it is handed the task's host, donors, visible seed (struct layouts, data values, literals) and function signatures, then makes 64 fresh grammar draws, climbs 300 single-edit steps from the best draw, and would run a greedy constant solver on any task whose climb reached m >= 0.6. None did, so the solver never ran in that run.
+`attacks.invert` in oracle mode is handed the task's host, donors, visible seed (struct layouts, data values, literals) and function signatures, makes 64 fresh grammar draws, climbs 300 single-edit steps from the best draw, then runs a greedy constant solver. In run 47793671158 the solver ran on every task (`--solver-min-m 0`), capped at 45 s per task: it hit that cap on all 32 and tried 91 of the 3,925 integer constant sites (2%), in a fixed shuffled order. The solver result is therefore a floor, not the solver's full power. In run 47778252838 the solver was gated at m >= 0.6, which no task reached, so it never ran.
 
 | | sample (32) | batch (128) |
 | --- | --- | --- |
 | exact matches | **0** | **0** |
 | task score s > 0 (needs m >= 0.9) | 0 | 0 |
 | batch score B per hotkey (min / max) | 0 / 0 | 0 / 0 |
-| best m: median / p90 / max | 0.12 / 0.21 / 0.23 | 0.15 / 0.21 / 0.46 |
+| best m: median / p90 / max | 0.14 / 0.19 / 0.25 | 0.15 / 0.21 / 0.46 |
 | tasks with best m >= 0.6 | 0 | 0 |
-| best mnemonic-only similarity: median / max | 0.35 / 0.53 | 0.37 / 0.56 |
-| attacker time per task: median / p90 (one process) | 90 s / 230 s | 79 s / 234 s |
+| best mnemonic-only similarity: median / max | 0.38 / 0.56 | 0.37 / 0.56 |
+| attacker time per task: median / p90 (one process) | 157 s / 308 s | 79 s / 234 s |
 
-The baseline, on the previous generator's 32 samples with the same attack: 4 exact matches from 64 draws alone (5 with the hand-guided constant solver), 9 of 32 at m >= 0.9, 26 of 32 at m >= 0.6.
+The baseline, on the previous generator's 32 samples with the same attack: 4 exact matches from 64 draws alone (5 with a hand-guided constant solver), 9 of 32 at m >= 0.9, 26 of 32 at m >= 0.6.
 
-Task score s follows proposal 4.4: s = 1 for an exact match, 0.2 * ((m - 0.9) / 0.1)^2 for 0.9 <= m < 1, else 0. B = sum(w * s) / sum(w) with w = sqrt(instructions) * opt_factor. With the best m at 0.46, the attacker is nowhere near the 0.9 pay band.
+Task score s follows proposal 4.4: s = 1 for an exact match, 0.2 * ((m - 0.9) / 0.1)^2 for 0.9 <= m < 1, else 0. B = sum(w * s) / sum(w) with w = sqrt(instructions) * opt_factor.
 
-What this does **not** show: the attacker uses the same grammar the resample gate already searched, with a similar budget, so a pass is partly by construction. It says the gate holds against this attack at this budget. A smarter search, such as solving the synthesised fragments' constants directly or an LLM decompiler pass, is not measured here.
+What this does **not** show: the attacker uses the same grammar the resample gate already searched, with a similar budget, so a pass is partly by construction.
+
+### Fragment-lifting oracle attack: where the attacker gets close
+
+The resample gate's "30% unaligned" rule holds only because of the synthesised fragments, and a fragment's constants sit in the object as immediates. `attacks.invert --mode fragments` models a miner who has lifted every fragment out of the object: each of its 64 draws and every climb step carries the task's *true* synthesised fragments (it is handed the stream they were drawn from, the strongest form of the lift: placement still varies with the draw), plus the host, donors, visible seed and signatures. It then searches only the remaining edits, with the same 64-draw, 300-step budget and the same capped constant solver as the inversion attack above. Run 47793671158, 32 samples:
+
+| | fragment oracle | inversion attack (no fragments) |
+| --- | --- | --- |
+| exact matches | **0** | 0 |
+| tasks with best m >= 0.9 (s > 0) | **2** (0.929 and 0.961; s = 0.017 and 0.075) | 0 |
+| tasks with best m >= 0.6 | **14 of 32** | 0 |
+| best m: median / p90 / max | 0.56 / 0.85 / 0.96 | 0.14 / 0.19 / 0.25 |
+| best mnemonic-only similarity: median / max | 0.79 / 1.00 | 0.38 / 0.56 |
+| batch score B per hotkey (max) | 0.008 | 0 |
+
+So handing the attacker the fragments moves the median best m from 0.14 to 0.56 and puts 14 of 32 tasks above the 0.6 gate threshold. The 14 span every tier (1 at `-O0`, 3 at `-O1`, 5 at `-O2`, 5 at `-Os`) and the two that reached the pay band have 113 and 155 instructions, the small end of the range (median 266). No exact match, but near-miss pay starts at m = 0.9, so a fragment lifter would be paid a little on small tasks. What the number does and does not say:
+
+- It is an upper bound on an attacker who has lifted the fragments perfectly. Nothing here lifts them: that is a separate decompilation problem, and the oracle gets it for free. The fragments are a small published template (mixing, rotation, xorshift, odd multiplier, select, bit branch, counted loop, byte load), so a decompiler or pattern matcher aimed at them is plausible, and this is the open risk for the incentive mechanism.
+- The constant solver was capped (2% of sites tried), so the true upper bound for this attacker is higher.
+- Combined with the header attack (host ranked first for half the tasks), a miner who can both find the host and lift the fragments is the attacker to worry about. Closing the gap needs fragment constants that are not plain immediates, richer fragment shapes, or fragments that fold into the host's own data flow. None of that is built.
+- This was measured on the 32 samples only.
 
 ### Header attack: the host is still easy to find
 
-`attacks.header` ranks the 1,290 corpus units by IDF-weighted containment of their stripped header items in the task's `context.h` (ties counted against the attacker):
+`attacks.header` ranks the 1,290 corpus units by IDF-weighted containment of their stripped header items in the task's `context.h` (ties counted against the attacker). It normalises every stripped name to `_`, so it does not use the order or the numbers of the names (they are drawn from the seed and carry no information; see Strip).
 
-| | sample (32) | batch (128) |
+| | sample (32), run 47793671158 | batch (128), run 47778252838 |
 | --- | --- | --- |
-| host ranked #1 | 17 (53%) | 52 (41%) |
-| host in the top 3 | 22 | 79 |
+| host ranked #1 | 16 (50%) | 52 (41%) |
+| host in the top 3 | 24 | 79 |
 | host in the top 10 | 27 | 107 |
-| host and every donor in the top 10 | 6 | 32 |
+| host and every donor in the top 10 | 8 | 32 |
 
-Before (old samples): host #1 for 26 of 32. The header no longer carries data or initial values, and its items are shuffled, but struct definitions still name their source: a struct's member types survive the member shuffle, and a quarter of the headers run to 650 to 900 lines of type definitions, which give a lot to match on. Proposal 4.3 already treats retrieval as a starting point, and the inversion result above is what makes it worth nothing. Hiding the host would need type-level mutation (merging, splitting or padding structs), which is not built.
+Before (old samples): host #1 for 26 of 32. The header no longer carries data or initial values, its items are shuffled, and every tag is stripped, but struct definitions still name their source: a struct's member types survive the member shuffle, and a quarter of the headers run to 650 to 900 lines of type definitions, which give a lot to match on. Hiding the host would need type-level mutation (merging, splitting or padding structs) and redrawn enum values (an enum constant such as `16180` is the upstream's own value), which are not built.
 
 ### Helpers
 
-Every helper that survives in a task object was checked against every function the unmutated host and donor units compile to: 0 of 25 (sample) and 0 of 97 (batch) are identical. Before: 29 of 29.
+Every helper that survives in a task object was checked against every function the unmutated host and donor units compile to: 0 of 23 (sample, run 47793671158) and 0 of 97 (batch, run 47778252838) are identical. Before: 29 of 29.
 
 ### Generation
 
-| | sample | batch |
+| | sample (run 47793671158) | batch (run 47778252838) |
 | --- | --- | --- |
-| tasks / attempts (acceptance) | 32 / 132 (24%) | 128 / 332 (39%) |
-| per tier, tasks (acceptance) | O0 5 (8%), O1 4 (100%), O2 16 (40%), Os 7 (28%) | O0 10 (11%), O1 36 (41%), O2 47 (56%), Os 35 (53%) |
-| wall seconds per task on 2 vCPUs: median / p90 / max | 55 / 120 / 162 | 54 / 122 / 464 |
-| resample evaluations per task: median / max | 352 / 438 | 352 / 449 |
-| instructions per task: min / median / max | 100 / 279 / 832 | 115 / 289 / 955 |
+| tasks / attempts (acceptance) | 32 / 159 (20%) | 128 / 332 (39%) |
+| per tier, tasks (acceptance) | O0 5 (8%), O1 4 (100%), O2 16 (27%), Os 7 (21%) | O0 10 (11%), O1 36 (41%), O2 47 (56%), Os 35 (53%) |
+| wall seconds per task on 2 vCPUs: median / p90 / max | 71 / 148 / 190 | 54 / 122 / 464 |
+| resample evaluations per task: median / max | 358 / 495 | 352 / 449 |
+| instructions per task: min / median / max | 96 / 266 / 832 | 115 / 289 / 955 |
+| tasks with a surviving helper | 18 of 32 | 62 of 128 |
 | failed tasks (64 attempts used up) | 0 | 0 |
 
 Rejections across all attempts:
 
-- sample: `resample_aligned` 38, `helper_close_to_corpus` 17, `helper_in_corpus` 17, `fuse` 13, `compile` 5, `resample_mnemonic` 3, `corpus_data` 3, `too_long` 2, `too_short` 2;
+- sample: `resample_aligned` 42, `helper_close_to_corpus` 18, `helper_in_corpus` 17, `fuse` 15, `resample_incomplete` 14, `compile` 8, `resample_mnemonic` 4, `corpus_data` 3, `too_short` 3, `too_long` 2, `resample_m` 1;
 - batch: `resample_aligned` 78, `helper_in_corpus` 35, `fuse` 32, `helper_close_to_corpus` 25, `compile` 13, `too_short` 8, `corpus_data` 7, `resample_m` 3, `close_to_original` 3.
+
+The new scored-candidate floor rejected 14 of 159 sample attempts (`resample_incomplete`), which the batch run did not have. Of the 32 sample slots, 22 were issued with the same host and donors as before and 10 differ, most likely because the floor rejected attempts the earlier run had issued, which moves a slot to a later attempt (not verified slot by slot). Those 22 tasks compile to the same section contents as before (the same machine code, read-only data and data bytes) and differ only in the symbols and header names; that is why every task id changed (a task id hashes the header). The slower per-task time comes from these extra rejected attempts.
 
 `resample_aligned` dominates: the draw-plus-climb search lines up more than 70% of the target's instructions often enough that one attempt in four fails on it. `-O0` is the expensive tier, because its targets carry every helper and those rarely clear the helper gates.
 
@@ -222,32 +249,34 @@ The gates' margins on the issued tasks:
 
 | | sample: median / max | batch: median / max |
 | --- | --- | --- |
-| m to own host | 0.04 / 0.09 | 0.04 / 0.23 |
+| m to own host | 0.05 / 0.09 | 0.04 / 0.23 |
 | m to nearest corpus function (exhaustive) | 0.07 / 0.14 | 0.07 / 0.23 |
-| best resample m (gate's own search) | 0.11 / 0.22 | 0.14 / 0.37 |
+| best resample m (gate's own search) | 0.12 / 0.23 | 0.14 / 0.37 |
 | best resample mnemonic similarity | 0.39 / 0.55 | 0.41 / 0.61 |
-| smallest unaligned share | 0.41 / 0.54 (min 0.30) | 0.38 / 0.53 (min 0.30) |
+| smallest unaligned share | 0.40 / 0.54 (min 0.31) | 0.38 / 0.53 (min 0.30) |
 
 The exhaustive nearest-neighbour search never disagreed with the gate.
 
 ### Determinism and the arm64 dev host
 
-- The CI run generated the 32 samples twice, under `PYTHONHASHSEED=0` and `12345`; `diff -r` found the two trees byte-identical (`results/determinism.txt` in the run's artifact).
-- On the arm64 dev host (Debian's x86-64 cross gcc-13, `gcc-13.3.0-16cross1-x86_64-on-aarch64`), the same command produced the same 32 task ids. Every `target.o`, `context.h`, `secret.c`, `secret.json` and `index.json` is byte-identical to CI's. Each `task.json` differs only in `toolchain_id` and `checker_version`, which record the host. That run took a median of 67 s per task under a 2-CPU container limit.
+- Run 47793671158 generated the 32 samples twice, under `PYTHONHASHSEED=0` and `12345`; `diff -r` found the two trees byte-identical (`results/determinism.txt` in the run's artifact), and the merge step now fails the job on any difference. (That run's merge job reported exit code 1 after it had written every output, the determinism file reading "byte-identical"; the cause is not found, and the step now prints `DET` before exiting so the next run shows it.)
+- On the arm64 dev host (Debian's x86-64 cross gcc-13, `gcc-13.3.0-16cross1-x86_64-on-aarch64`), the earlier generation of the 32 samples produced the same task ids with every `target.o`, `context.h`, `secret.c`, `secret.json` and `index.json` byte-identical to CI's; each `task.json` differed only in `toolchain_id` and `checker_version`, which record the host. The regenerated samples have not been re-run on arm64; the unit tests verify each one with `kober.checker.check` there.
 - `tests/taskgen/test_samples.py` verifies every committed sample with `kober.checker.check` on either host. It requires the samples to come from the Season toolchain, and compares `checker_version` only when it runs on that toolchain.
 
 ### How to reproduce
 
-Dispatch the CI workflow with `taskgen` set (`gh workflow run ci.yml --ref <branch> -f taskgen=true`). The `taskgen-results` artifact holds `corpus/sample-tasks/`, `docs/taskgen-measurements.json` and every raw report and log. A shard runs, inside `scripts/dev/linux.sh`:
+Dispatch the CI workflow with `taskgen` set. `taskgen_scope=samples` regenerates and attacks the 32 samples only (202 runner-minutes in run 47793671158); `taskgen_scope=full` (the default) also generates and attacks a 128-task batch (410 runner-minutes). For example `gh workflow run ci.yml --ref <branch> -f taskgen=true -f taskgen_scope=samples`. The `taskgen-results` artifact holds `corpus/sample-tasks/`, `docs/taskgen-measurements.json` and every raw report and log. A shard runs, inside `scripts/dev/linux.sh`:
 
 ```
-PYTHONHASHSEED=0 uv run python -m kober.taskgen.measure --first-hotkey <h> --hotkeys 2 \
+PYTHONHASHSEED=0 uv run python -m kober.taskgen.measure --first-hotkey <h> --hotkeys <1 or 2> \
     --emit out/<set> --progress out/<set>.progress --report out/<set>-shard-<h>.json
-uv run python -m kober.taskgen.attacks.invert --tasks out/<set> --draws 64 --climb 300 --solver-min-m 0.6 \
-    --out out/invert-<set>-<h>.json
+uv run python -m kober.taskgen.attacks.invert --tasks out/<set> --draws 64 --climb 300 \
+    --solver-min-m 0 --solver-seconds 45 --out out/invert-<set>-<h>.json
+uv run python -m kober.taskgen.attacks.invert --tasks out/<set> --draws 64 --climb 300 --mode fragments \
+    --solver-min-m 0 --solver-seconds 45 --out out/fragments-<set>-<h>.json
 ```
 
-and the merge job reruns `measure` over the combined progress records (which skips generation and writes the reports), then runs `attacks.header`, `attacks.helpers` and `python -m kober.taskgen.report`. `.github/workflows/ci.yml` has the exact commands.
+(the full scope runs the first attack only, with `--solver-min-m 0.6` and no cap). The merge job reruns `measure` over the combined progress records (which skips generation and writes the reports), then runs `attacks.header`, `attacks.helpers` and `python -m kober.taskgen.report` (`--samples-only` merges the new sample numbers into the existing measurements file and keeps its batch). `.github/workflows/ci.yml` has the exact commands.
 
 ## Attackers
 
@@ -259,7 +288,7 @@ and the merge job reruns `measure` over the combined progress records (which ski
 
 ## Sample tasks
 
-`corpus/sample-tasks/` holds 32 tasks from the public demo seed `kober-public-demo-seed-v1`: hotkeys `demo-hotkey-0` to `demo-hotkey-3`, tempo 0. Each task directory has `task.json` (exactly what a miner gets, minus the inline bytes), `target.o`, `context.h` and, because the seed is public, `secret.c` and `secret.json` (host, donors, operator log, similarities, resample statistics, task seed). They come from the CI run described under Measurements, on the Season toolchain.
+`corpus/sample-tasks/` holds 32 tasks from the public demo seed `kober-public-demo-seed-v1`: hotkeys `demo-hotkey-0` to `demo-hotkey-3`, tempo 0. Each task directory has `task.json` (exactly what a miner gets, minus the inline bytes), `target.o`, `context.h` and, because the seed is public, `secret.c` and `secret.json` (host, donors, operator log, similarities, resample statistics, task seed). They come from run 47793671158 (see Measurements), on the Season toolchain.
 
 ## Toolchain
 
@@ -291,8 +320,10 @@ They cover:
 
 ## Known limits
 
-- **The attack measured is the one the gate already models.** The inversion attacker found nothing at m >= 0.6 on 160 tasks, but it searches the same grammar as the resample gate. Stronger attacks (a solver aimed at the synthesised fragments' constants, an LLM or decompiler pass, more compute) have not been measured.
-- **The host is still retrievable from `context.h`** in about half the tasks (see the header attack). Struct types are shuffled but not otherwise mutated.
+- **Fragments are the weak spot.** The inversion attacker found nothing at m >= 0.6 on 192 tasks (32 samples, 128 batch tasks and the 32 regenerated samples), but handed the true synthesised fragments it reaches m >= 0.6 on 14 of 32 samples and m >= 0.9 on 2 (no exact match). Nothing lifts fragments out of an object yet, so this is an upper bound, but the fragment grammar is a small published template and the fragment oracle is measured on the samples only. An LLM or decompiler pass and a larger compute budget are not measured, and the constant solver was capped at 45 s (2% of sites).
+- **The host is still retrievable from `context.h`** in about half the tasks (see the header attack). Struct types are shuffled but not otherwise mutated, enum values are the upstream's, and members that shared an upstream name share a number across structs.
+- **The reference-miner gate is not built.** Proposal 4.3 step 4 also drops tasks that the public reference miner matches; until the floor miner exists, a task can be one it solves.
+- **Per-miner privacy at scale is not designed.** Per-miner tasks cost about 110 CPU-seconds each; a shared base pool with cheap final mutations would let two miners receive siblings of one base task, and a solution to one would be close to a solution to the other. A sibling-solution attacker has not been built or measured.
 - **Cost.** About 110 CPU-seconds per issued task on the CI runners, more for `-O0` (8% to 11% of attempts pass). That suits an offline base pool built once per season (proposal 4.3 step 4). The cheap per-validator final mutation on top of that pool is not built, so today every task pays the full gate.
 - The corpus leans on crypto and libm code (BearSSL 41%, musl math 18%). More general-purpose sources (sqlite, lua, stb) would widen it.
 - A validator whose compiles keep hitting sandbox limits or host faults rejects more mutants, so it may issue different tasks from a faster one. That changes which tasks are issued, never whether a gate is skipped.

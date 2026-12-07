@@ -1,0 +1,15 @@
+struct dd
+{
+  long double hi;
+  long double lo;
+};
+struct dd dd_add(long double a, long double b)
+{
+  struct dd ret;
+  long double s;
+  ret.hi = a + b;
+  s = ret.hi - a;
+  ret.lo = (a - (ret.hi - s)) + (b - s);
+  return ret;
+}
+

@@ -1,0 +1,13 @@
+long double __p1evll(long double x, const long double *P, int n)
+{
+  long double y;
+  n -= 1;
+  y = x + (*(P++));
+  do
+  {
+    y = (y * x) + (*(P++));
+  }
+  while (--n);
+  return y;
+}
+

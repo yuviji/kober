@@ -1,0 +1,14 @@
+typedef unsigned long size_t;
+void shl(size_t p[2], int n)
+{
+  if (n >= (8 * (sizeof(size_t))))
+  {
+    n -= 8 * (sizeof(size_t));
+    p[1] = p[0];
+    p[0] = 0;
+  }
+  p[1] <<= n;
+  p[1] |= p[0] >> (((sizeof(size_t)) * 8) - n);
+  p[0] <<= n;
+}
+

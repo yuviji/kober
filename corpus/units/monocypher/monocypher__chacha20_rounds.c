@@ -1,0 +1,112 @@
+typedef unsigned long size_t;
+typedef unsigned int uint32_t;
+typedef uint32_t u32;
+static u32 rotl32(u32 x, u32 n)
+{
+  return (x << n) ^ (x >> (32 - n));
+}
+
+void chacha20_rounds(u32 out[16], const u32 in[16])
+{
+  u32 t0 = in[0];
+  u32 t1 = in[1];
+  u32 t2 = in[2];
+  u32 t3 = in[3];
+  u32 t4 = in[4];
+  u32 t5 = in[5];
+  u32 t6 = in[6];
+  u32 t7 = in[7];
+  u32 t8 = in[8];
+  u32 t9 = in[9];
+  u32 t10 = in[10];
+  u32 t11 = in[11];
+  u32 t12 = in[12];
+  u32 t13 = in[13];
+  u32 t14 = in[14];
+  u32 t15 = in[15];
+  for (size_t i = 0; i < 10; i++)
+  {
+    t0 += t4;
+    t12 = rotl32(t12 ^ t0, 16);
+    t8 += t12;
+    t4 = rotl32(t4 ^ t8, 12);
+    t0 += t4;
+    t12 = rotl32(t12 ^ t0, 8);
+    t8 += t12;
+    t4 = rotl32(t4 ^ t8, 7);
+    t1 += t5;
+    t13 = rotl32(t13 ^ t1, 16);
+    t9 += t13;
+    t5 = rotl32(t5 ^ t9, 12);
+    t1 += t5;
+    t13 = rotl32(t13 ^ t1, 8);
+    t9 += t13;
+    t5 = rotl32(t5 ^ t9, 7);
+    t2 += t6;
+    t14 = rotl32(t14 ^ t2, 16);
+    t10 += t14;
+    t6 = rotl32(t6 ^ t10, 12);
+    t2 += t6;
+    t14 = rotl32(t14 ^ t2, 8);
+    t10 += t14;
+    t6 = rotl32(t6 ^ t10, 7);
+    t3 += t7;
+    t15 = rotl32(t15 ^ t3, 16);
+    t11 += t15;
+    t7 = rotl32(t7 ^ t11, 12);
+    t3 += t7;
+    t15 = rotl32(t15 ^ t3, 8);
+    t11 += t15;
+    t7 = rotl32(t7 ^ t11, 7);
+    t0 += t5;
+    t15 = rotl32(t15 ^ t0, 16);
+    t10 += t15;
+    t5 = rotl32(t5 ^ t10, 12);
+    t0 += t5;
+    t15 = rotl32(t15 ^ t0, 8);
+    t10 += t15;
+    t5 = rotl32(t5 ^ t10, 7);
+    t1 += t6;
+    t12 = rotl32(t12 ^ t1, 16);
+    t11 += t12;
+    t6 = rotl32(t6 ^ t11, 12);
+    t1 += t6;
+    t12 = rotl32(t12 ^ t1, 8);
+    t11 += t12;
+    t6 = rotl32(t6 ^ t11, 7);
+    t2 += t7;
+    t13 = rotl32(t13 ^ t2, 16);
+    t8 += t13;
+    t7 = rotl32(t7 ^ t8, 12);
+    t2 += t7;
+    t13 = rotl32(t13 ^ t2, 8);
+    t8 += t13;
+    t7 = rotl32(t7 ^ t8, 7);
+    t3 += t4;
+    t14 = rotl32(t14 ^ t3, 16);
+    t9 += t14;
+    t4 = rotl32(t4 ^ t9, 12);
+    t3 += t4;
+    t14 = rotl32(t14 ^ t3, 8);
+    t9 += t14;
+    t4 = rotl32(t4 ^ t9, 7);
+  }
+
+  out[0] = t0;
+  out[1] = t1;
+  out[2] = t2;
+  out[3] = t3;
+  out[4] = t4;
+  out[5] = t5;
+  out[6] = t6;
+  out[7] = t7;
+  out[8] = t8;
+  out[9] = t9;
+  out[10] = t10;
+  out[11] = t11;
+  out[12] = t12;
+  out[13] = t13;
+  out[14] = t14;
+  out[15] = t15;
+}
+

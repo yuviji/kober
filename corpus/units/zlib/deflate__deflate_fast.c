@@ -1,0 +1,475 @@
+typedef unsigned long size_t;
+typedef unsigned char Byte;
+typedef unsigned int uInt;
+typedef unsigned long uLong;
+typedef Byte Bytef;
+typedef char charf;
+typedef void *voidpf;
+typedef voidpf (*alloc_func)(voidpf opaque, uInt items, uInt size);
+typedef void (*free_func)(voidpf opaque, voidpf address);
+struct internal_state;
+typedef struct z_stream_s
+{
+  Bytef *next_in;
+  uInt avail_in;
+  uLong total_in;
+  Bytef *next_out;
+  uInt avail_out;
+  uLong total_out;
+  char *msg;
+  struct internal_state *state;
+  alloc_func zalloc;
+  free_func zfree;
+  voidpf opaque;
+  int data_type;
+  uLong adler;
+  uLong reserved;
+} z_stream;
+typedef z_stream *z_streamp;
+typedef struct gz_header_s
+{
+  int text;
+  uLong time;
+  int xflags;
+  int os;
+  Bytef *extra;
+  uInt extra_len;
+  uInt extra_max;
+  Bytef *name;
+  uInt name_max;
+  Bytef *comment;
+  uInt comm_max;
+  int hcrc;
+  int done;
+} gz_header;
+typedef gz_header *gz_headerp;
+extern uLong adler32(uLong adler, const Bytef *buf, uInt len);
+extern uLong crc32(uLong crc, const Bytef *buf, uInt len);
+void *memcpy(void * restrict, const void * restrict, size_t);
+void *memset(void *, int, size_t);
+typedef unsigned char uch;
+typedef uch uchf;
+typedef unsigned short ush;
+typedef unsigned long ulg;
+typedef struct ct_data_s
+{
+  union 
+  {
+    ush freq;
+    ush code;
+  } fc;
+  union 
+  {
+    ush dad;
+    ush len;
+  } dl;
+} ct_data;
+typedef struct static_tree_desc_s static_tree_desc;
+typedef struct tree_desc_s
+{
+  ct_data *dyn_tree;
+  int max_code;
+  const static_tree_desc *stat_desc;
+} tree_desc;
+typedef ush Pos;
+typedef Pos Posf;
+typedef unsigned int IPos;
+typedef struct internal_state
+{
+  z_streamp strm;
+  int status;
+  Bytef *pending_buf;
+  ulg pending_buf_size;
+  Bytef *pending_out;
+  ulg pending;
+  int wrap;
+  gz_headerp gzhead;
+  ulg gzindex;
+  Byte method;
+  int last_flush;
+  uInt w_size;
+  uInt w_bits;
+  uInt w_mask;
+  Bytef *window;
+  ulg window_size;
+  Posf *prev;
+  Posf *head;
+  uInt ins_h;
+  uInt hash_size;
+  uInt hash_bits;
+  uInt hash_mask;
+  uInt hash_shift;
+  long block_start;
+  uInt match_length;
+  IPos prev_match;
+  int match_available;
+  uInt strstart;
+  uInt match_start;
+  uInt lookahead;
+  uInt prev_length;
+  uInt max_chain_length;
+  uInt max_lazy_match;
+  int level;
+  int strategy;
+  uInt good_match;
+  int nice_match;
+  struct ct_data_s dyn_ltree[(2 * ((256 + 1) + 29)) + 1];
+  struct ct_data_s dyn_dtree[(2 * 30) + 1];
+  struct ct_data_s bl_tree[(2 * 19) + 1];
+  struct tree_desc_s l_desc;
+  struct tree_desc_s d_desc;
+  struct tree_desc_s bl_desc;
+  ush bl_count[15 + 1];
+  int heap[(2 * ((256 + 1) + 29)) + 1];
+  int heap_len;
+  int heap_max;
+  uch depth[(2 * ((256 + 1) + 29)) + 1];
+  uchf *sym_buf;
+  uInt lit_bufsize;
+  uInt sym_next;
+  uInt sym_end;
+  ulg opt_len;
+  ulg static_len;
+  uInt matches;
+  uInt insert;
+  ush bi_buf;
+  int bi_valid;
+  ulg high_water;
+} deflate_state;
+void _tr_flush_block(deflate_state *s, charf *buf, ulg stored_len, int last);
+void _tr_flush_bits(deflate_state *s);
+extern const uch _length_code[];
+extern const uch _dist_code[];
+typedef enum 
+{
+  need_more,
+  block_done,
+  finish_started,
+  finish_done
+} block_state;
+static void slide_hash(deflate_state *s)
+{
+  unsigned int n;
+  unsigned int m;
+  Posf *p;
+  uInt wsize = s->w_size;
+  n = s->hash_size;
+  p = &s->head[n];
+  do
+  {
+    m = *(--p);
+    *p = (Pos) ((m >= wsize) ? (m - wsize) : (0));
+  }
+  while (--n);
+  n = wsize;
+  p = &s->prev[n];
+  do
+  {
+    m = *(--p);
+    *p = (Pos) ((m >= wsize) ? (m - wsize) : (0));
+  }
+  while (--n);
+}
+
+static unsigned int read_buf(z_streamp strm, Bytef *buf, unsigned int size)
+{
+  unsigned int len = strm->avail_in;
+  if (len > size)
+    len = size;
+  if (len == 0)
+    return 0;
+  strm->avail_in -= len;
+  memcpy(buf, strm->next_in, len);
+  if (strm->state->wrap == 1)
+  {
+    strm->adler = adler32(strm->adler, buf, len);
+  }
+  else
+    if (strm->state->wrap == 2)
+  {
+    strm->adler = crc32(strm->adler, buf, len);
+  }
+  strm->next_in += len;
+  strm->total_in += len;
+  return len;
+}
+
+static void fill_window(deflate_state *s)
+{
+  unsigned int n;
+  unsigned int more;
+  uInt wsize = s->w_size;
+  ;
+  do
+  {
+    more = (unsigned int) ((s->window_size - ((ulg) s->lookahead)) - ((ulg) s->strstart));
+    if ((sizeof(int)) <= 2)
+    {
+      if (((more == 0) && (s->strstart == 0)) && (s->lookahead == 0))
+      {
+        more = wsize;
+      }
+      else
+        if (more == ((unsigned int) (-1)))
+      {
+        more--;
+      }
+    }
+    if (s->strstart >= (wsize + (s->w_size - ((258 + 3) + 1))))
+    {
+      memcpy(s->window, s->window + wsize, ((unsigned int) wsize) - more);
+      s->match_start -= wsize;
+      s->strstart -= wsize;
+      s->block_start -= (long) wsize;
+      if (s->insert > s->strstart)
+        s->insert = s->strstart;
+      slide_hash(s);
+      more += wsize;
+    }
+    if (s->strm->avail_in == 0)
+      break;
+    ;
+    n = read_buf(s->strm, (s->window + s->strstart) + s->lookahead, more);
+    s->lookahead += n;
+    if ((s->lookahead + s->insert) >= 3)
+    {
+      uInt str = s->strstart - s->insert;
+      s->ins_h = s->window[str];
+      s->ins_h = ((s->ins_h << s->hash_shift) ^ s->window[str + 1]) & s->hash_mask;
+      while (s->insert)
+      {
+        s->ins_h = ((s->ins_h << s->hash_shift) ^ s->window[(str + 3) - 1]) & s->hash_mask;
+        s->prev[str & s->w_mask] = s->head[s->ins_h];
+        s->head[s->ins_h] = (Pos) str;
+        str++;
+        s->insert--;
+        if ((s->lookahead + s->insert) < 3)
+          break;
+      }
+
+    }
+  }
+  while ((s->lookahead < ((258 + 3) + 1)) && (s->strm->avail_in != 0));
+  if (s->high_water < s->window_size)
+  {
+    ulg curr = s->strstart + ((ulg) s->lookahead);
+    ulg init;
+    if (s->high_water < curr)
+    {
+      init = s->window_size - curr;
+      if (init > 258)
+        init = 258;
+      memset(s->window + curr, 0, (unsigned int) init);
+      s->high_water = curr + init;
+    }
+    else
+      if (s->high_water < (((ulg) curr) + 258))
+    {
+      init = (((ulg) curr) + 258) - s->high_water;
+      if (init > (s->window_size - s->high_water))
+        init = s->window_size - s->high_water;
+      memset(s->window + s->high_water, 0, (unsigned int) init);
+      s->high_water += init;
+    }
+  }
+  ;
+}
+
+static void flush_pending(z_streamp strm)
+{
+  unsigned int len;
+  deflate_state *s = strm->state;
+  _tr_flush_bits(s);
+  len = s->pending;
+  if (len > strm->avail_out)
+    len = strm->avail_out;
+  if (len == 0)
+    return;
+  memcpy(strm->next_out, s->pending_out, len);
+  strm->next_out += len;
+  s->pending_out += len;
+  strm->total_out += len;
+  strm->avail_out -= len;
+  s->pending -= len;
+  if (s->pending == 0)
+  {
+    s->pending_out = s->pending_buf;
+  }
+}
+
+static uInt longest_match(deflate_state *s, IPos cur_match)
+{
+  unsigned int chain_length = s->max_chain_length;
+  register Bytef *scan = s->window + s->strstart;
+  register Bytef *match;
+  register int len;
+  int best_len = (int) s->prev_length;
+  int nice_match = s->nice_match;
+  IPos limit = (s->strstart > ((IPos) (s->w_size - ((258 + 3) + 1)))) ? (s->strstart - ((IPos) (s->w_size - ((258 + 3) + 1)))) : (0);
+  Posf *prev = s->prev;
+  uInt wmask = s->w_mask;
+  register Bytef *strend = (s->window + s->strstart) + 258;
+  register Byte scan_end1 = scan[best_len - 1];
+  register Byte scan_end = scan[best_len];
+  ;
+  if (s->prev_length >= s->good_match)
+  {
+    chain_length >>= 2;
+  }
+  if (((uInt) nice_match) > s->lookahead)
+    nice_match = (int) s->lookahead;
+  ;
+  do
+  {
+    ;
+    match = s->window + cur_match;
+    if ((((match[best_len] != scan_end) || (match[best_len - 1] != scan_end1)) || ((*match) != (*scan))) || ((*(++match)) != scan[1]))
+      continue;
+    scan += 2, match++;
+    ;
+    do
+    {
+    }
+    while ((((((((((*(++scan)) == (*(++match))) && ((*(++scan)) == (*(++match)))) && ((*(++scan)) == (*(++match)))) && ((*(++scan)) == (*(++match)))) && ((*(++scan)) == (*(++match)))) && ((*(++scan)) == (*(++match)))) && ((*(++scan)) == (*(++match)))) && ((*(++scan)) == (*(++match)))) && (scan < strend));
+    ;
+    len = 258 - ((int) (strend - scan));
+    scan = strend - 258;
+    if (len > best_len)
+    {
+      s->match_start = cur_match;
+      best_len = len;
+      if (len >= nice_match)
+        break;
+      scan_end1 = scan[best_len - 1];
+      scan_end = scan[best_len];
+    }
+  }
+  while (((cur_match = prev[cur_match & wmask]) > limit) && ((--chain_length) != 0));
+  if (((uInt) best_len) <= s->lookahead)
+    return (uInt) best_len;
+  return s->lookahead;
+}
+
+block_state deflate_fast(deflate_state *s, int flush)
+{
+  IPos hash_head;
+  int bflush;
+  for (;;)
+  {
+    if (s->lookahead < ((258 + 3) + 1))
+    {
+      fill_window(s);
+      if ((s->lookahead < ((258 + 3) + 1)) && (flush == 0))
+      {
+        return need_more;
+      }
+      if (s->lookahead == 0)
+        break;
+    }
+    hash_head = 0;
+    if (s->lookahead >= 3)
+    {
+      s->ins_h = ((s->ins_h << s->hash_shift) ^ s->window[s->strstart + (3 - 1)]) & s->hash_mask, hash_head = (s->prev[s->strstart & s->w_mask] = s->head[s->ins_h]), s->head[s->ins_h] = (Pos) s->strstart;
+    }
+    if ((hash_head != 0) && ((s->strstart - hash_head) <= (s->w_size - ((258 + 3) + 1))))
+    {
+      s->match_length = longest_match(s, hash_head);
+    }
+    if (s->match_length >= 3)
+    {
+      ;
+      {
+        uch len = (uch) (s->match_length - 3);
+        ush dist = (ush) (s->strstart - s->match_start);
+        s->sym_buf[s->sym_next++] = (uch) dist;
+        s->sym_buf[s->sym_next++] = (uch) (dist >> 8);
+        s->sym_buf[s->sym_next++] = len;
+        dist--;
+        s->dyn_ltree[(_length_code[len] + 256) + 1].fc.freq++;
+        s->dyn_dtree[(dist < 256) ? (_dist_code[dist]) : (_dist_code[256 + (dist >> 7)])].fc.freq++;
+        bflush = s->sym_next == s->sym_end;
+      }
+      ;
+      s->lookahead -= s->match_length;
+      if ((s->match_length <= s->max_lazy_match) && (s->lookahead >= 3))
+      {
+        s->match_length--;
+        do
+        {
+          s->strstart++;
+          s->ins_h = ((s->ins_h << s->hash_shift) ^ s->window[s->strstart + (3 - 1)]) & s->hash_mask, hash_head = (s->prev[s->strstart & s->w_mask] = s->head[s->ins_h]), s->head[s->ins_h] = (Pos) s->strstart;
+        }
+        while ((--s->match_length) != 0);
+        s->strstart++;
+      }
+      else
+      {
+        s->strstart += s->match_length;
+        s->match_length = 0;
+        s->ins_h = s->window[s->strstart];
+        s->ins_h = ((s->ins_h << s->hash_shift) ^ s->window[s->strstart + 1]) & s->hash_mask;
+      }
+    }
+    else
+    {
+      ;
+      {
+        uch cc = s->window[s->strstart];
+        s->sym_buf[s->sym_next++] = 0;
+        s->sym_buf[s->sym_next++] = 0;
+        s->sym_buf[s->sym_next++] = cc;
+        s->dyn_ltree[cc].fc.freq++;
+        bflush = s->sym_next == s->sym_end;
+      }
+      ;
+      s->lookahead--;
+      s->strstart++;
+    }
+    if (bflush)
+    {
+      {
+        _tr_flush_block(s, (s->block_start >= 0L) ? ((charf *) (&s->window[(unsigned int) s->block_start])) : ((charf *) 0), (ulg) (((long) s->strstart) - s->block_start), 0);
+        s->block_start = s->strstart;
+        flush_pending(s->strm);
+        ;
+      }
+      ;
+      if (s->strm->avail_out == 0)
+        return (0) ? (finish_started) : (need_more);
+    }
+    ;
+  }
+
+  s->insert = (s->strstart < (3 - 1)) ? (s->strstart) : (3 - 1);
+  if (flush == 4)
+  {
+    {
+      {
+        _tr_flush_block(s, (s->block_start >= 0L) ? ((charf *) (&s->window[(unsigned int) s->block_start])) : ((charf *) 0), (ulg) (((long) s->strstart) - s->block_start), 1);
+        s->block_start = s->strstart;
+        flush_pending(s->strm);
+        ;
+      }
+      ;
+      if (s->strm->avail_out == 0)
+        return (1) ? (finish_started) : (need_more);
+    }
+    ;
+    return finish_done;
+  }
+  if (s->sym_next)
+  {
+    {
+      _tr_flush_block(s, (s->block_start >= 0L) ? ((charf *) (&s->window[(unsigned int) s->block_start])) : ((charf *) 0), (ulg) (((long) s->strstart) - s->block_start), 0);
+      s->block_start = s->strstart;
+      flush_pending(s->strm);
+      ;
+    }
+    ;
+    if (s->strm->avail_out == 0)
+      return (0) ? (finish_started) : (need_more);
+  }
+  ;
+  return block_done;
+}
+

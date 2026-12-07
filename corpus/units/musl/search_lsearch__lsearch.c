@@ -1,0 +1,15 @@
+typedef unsigned long size_t;
+void *memcpy(void * restrict, const void * restrict, size_t);
+void *lsearch(const void *key, void *base, size_t *nelp, size_t width, int (*compar)(const void *, const void *))
+{
+  char (*p)[width] = base;
+  size_t n = *nelp;
+  size_t i;
+  for (i = 0; i < n; i++)
+    if (compar(key, p[i]) == 0)
+    return p[i];
+
+  *nelp = n + 1;
+  return memcpy(p[n], key, width);
+}
+

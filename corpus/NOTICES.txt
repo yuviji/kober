@@ -1,5 +1,11 @@
 Third-party notices for the Kober corpus and every Proving Ground task built from it.
 
+ALTERED SOURCE: every unit in corpus/units and every task built from one is an altered extract of the
+projects named below, not the original software. Each unit was preprocessed, regenerated as plain C
+without comments, and reduced to one function and what it references by kober/taskgen/corpus_build.py.
+Tasks are further mutated and renamed by kober/taskgen. The notices and licences below apply to the
+original sources and are reproduced as their terms require.
+
 ===== licenses/bearssl.txt =====
 
 Copyright (c) 2016 Thomas Pornin <pornin@bolet.org>

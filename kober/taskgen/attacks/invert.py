@@ -19,6 +19,11 @@ Two attacker models:
   layouts, data values, string literals) and function signatures. A real
   miner reads all of these off `context.h` and the object's data, so this is
   an upper bound on that work, given for free.
+- `e2e`: no oracle input at all. The host is the header attack's top-ranked unit and the donors are drawn from
+  the next-ranked ones (no visible seed, no signatures, no fragment stream, every draw re-randomised); half of the
+  climb steps propose a fresh fragment from the published `synth.py` grammar instead of a host edit. The
+  immediate-harvest solver then reads the constants off the object. It has no template-matching lifter: a fragment
+  is found only if a random proposal happens to improve m.
 - `fragments`: `oracle`, plus the task's true synthesised fragments (the
   stream they are drawn from is handed over, so every draw carries the same
   fragment text the task has). This models a miner who lifted the fragments
@@ -42,10 +47,13 @@ from pycparser import c_ast
 
 from kober.checker import check
 from kober.taskgen import cfront
+from kober.taskgen.attacks.harvest import harvest
+from kober.taskgen.attacks.header import idf_of, items_of, ranking, unit_items
 from kober.taskgen.corpus import Corpus
 from kober.taskgen.gate import strip
 from kober.taskgen.mutate import Rng, edit_once, find_funcdef, int_const, mutate, suffix_of
 from kober.taskgen.pipeline import fragment_seed, mutant_for
+from kober.taskgen.synth import synth_fragment
 from kober.taskgen.toolchain import Toolchain, available_cpus, mnemonic_similarity, similarity
 from kober.taskgen.visible import adopt_signatures, signatures, sync_prototypes
 
@@ -58,13 +66,18 @@ def load_task(td: Path) -> dict:
     return {"id": td.name, "dir": str(td), "pub": pub, "sec": sec}
 
 
-def score(m, task_hash: str, tier: str, target, tc: Toolchain):
+def score_full(m, task_hash: str, tier: str, target, tc: Toolchain):
     s = strip(m, task_hash)
     obj = tc.compile(s.source, tier, s.header())
     img = tc.image(obj, s.symbol) if obj else None
     if img is None:
         return None
-    return img.same_as(target), similarity(img, target), mnemonic_similarity(img, target)
+    return img.same_as(target), similarity(img, target), mnemonic_similarity(img, target), img
+
+
+def score(m, task_hash: str, tier: str, target, tc: Toolchain):
+    r = score_full(m, task_hash, tier, target, tc)
+    return r[:3] if r else None
 
 
 def attack(job: tuple) -> dict:
@@ -77,7 +90,7 @@ def attack(job: tuple) -> dict:
 
 
 def _attack(job: tuple) -> dict:
-    td, draws, climb, mode, solver_min_m, solver_seconds = job
+    td, draws, climb, mode, solver_min_m, solver_seconds, harvest_seconds, guesses = job
     t = load_task(Path(td))
     pub, sec = t["pub"], t["sec"]
     tc = Toolchain()
@@ -172,6 +185,30 @@ def _attack(job: tuple) -> dict:
             break
     if out["solver_ran"]:
         out.update(solver_sites=n_sites, solver_sites_tried=sites_tried, solver_capped=capped)
+    if harvest_seconds > 0 and not cur_r[0]:
+        full = score_full(cur, h, tier, target, tc)
+        if full:
+            hrng = Rng(hashlib.sha256(f"harvest-{t['id']}".encode()).digest())
+
+        def shuffled(xs: list[int]) -> list[int]:
+            xs = list(xs)
+            for i in range(len(xs) - 1, 0, -1):
+                j = hrng.below(i + 1)
+                xs[i], xs[j] = xs[j], xs[i]
+            return xs
+
+        def with_value(m, k: int, v: int):
+            cand = copy.deepcopy(m)
+            c = const_sites(cand)[k]
+            c.value = (hex(v) if c.value.lower().startswith("0x") else str(v)) + suffix_of(c)
+            return cand
+
+        if full:
+            cur, full, hres = harvest(
+                cur, full, target.fn, harvest_seconds, lambda m: len(const_sites(m)), with_value,
+                lambda m, k: int_const(const_sites(m)[k]), lambda m: score_full(m, h, tier, target, tc), shuffled)
+            cur_r = full[:3]
+            out["harvest"] = hres.asdict()
     out.update(exact=bool(cur_r[0]), best_m=round(cur_r[1], 4), best_mnemonic=round(cur_r[2], 4),
                seconds=round(time.perf_counter() - started, 1))
     if cur_r[0]:
@@ -203,12 +240,15 @@ def main() -> None:
                     help="run the constant solver only from this climb m up (default 0: always)")
     ap.add_argument("--solver-seconds", type=float, default=0,
                     help="stop the constant solver after this many seconds per task (default 0: no cap)")
+    ap.add_argument("--harvest-seconds", type=float, default=600,
+                    help="CPU budget per task for the immediate-harvest solver, run after the climb and the "
+                         "bit-flip solver (default 600; 0 disables)")
     ap.add_argument("--workers", type=int, default=available_cpus())
     ap.add_argument("--out", type=Path)
     args = ap.parse_args()
     CORPUS = Corpus()
     dirs = sorted(str(p) for p in args.tasks.iterdir() if (p / "task.json").exists())
-    jobs = [(d, args.draws, args.climb, args.mode, args.solver_min_m, args.solver_seconds) for d in dirs]
+    jobs = [(d, args.draws, args.climb, args.mode, args.solver_min_m, args.solver_seconds, args.harvest_seconds) for d in dirs]
     rows = []
     with ProcessPoolExecutor(args.workers, mp_context=multiprocessing.get_context("fork")) as pool:
         for row in pool.map(attack, jobs):
@@ -221,6 +261,13 @@ def main() -> None:
         "climb": args.climb,
         "solver_min_m": args.solver_min_m,
         "solver_seconds": args.solver_seconds,
+        "harvest_seconds": args.harvest_seconds,
+        "harvest_ran": sum("harvest" in r for r in rows),
+        "harvest_all_sites_tried": sum("harvest" in r and r["harvest"]["sites_tried"] == r["harvest"]["sites_total"]
+                                       for r in rows),
+        "harvest_sites_tried_share": round(
+            sum(r["harvest"]["sites_tried"] for r in rows if "harvest" in r)
+            / max(1, sum(r["harvest"]["sites_total"] for r in rows if "harvest" in r)), 4),
         "solver_capped": sum(r.get("solver_capped", False) for r in rows),
         "solver_ran": sum(r.get("solver_ran", False) for r in rows),
         "errors": sum("error" in r for r in rows),

@@ -44,6 +44,22 @@ def unit_items(corpus: Corpus) -> dict[str, set[str]]:
     return out
 
 
+def idf_of(units: dict[str, set[str]]) -> dict[str, float]:
+    df = collections.Counter(i for s in units.values() for i in s)
+    return {i: math.log(len(units) / c) for i, c in df.items()}
+
+
+def ranking(units: dict[str, set[str]], idf: dict[str, float], items: set[str]) -> list[str]:
+    """Corpus unit ids, best header match first (ties broken by id, which is the attacker's luck)."""
+    scores = []
+    for uid, s in units.items():
+        tot = sum(idf[i] for i in s)
+        if tot > 0:
+            hit = sum(idf[i] for i in s & items)
+            scores.append((-hit / tot, -hit, uid))
+    return [uid for _, _, uid in sorted(scores)]
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--tasks", type=Path, required=True)

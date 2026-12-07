@@ -100,7 +100,7 @@ def test_resample_gate_rejects_a_target_that_a_grammar_draw_reproduces(gen):
     host = gen.corpus.by_id["zlib/adler32/adler32_z"]
     donor = gen.corpus.by_id["musl/string_strlen/strlen"]
     m = mutate(host.id, (host.ast, host.function), [(donor.id, donor.ast, donor.function)], Rng(b"task"))
-    gate = ResampleGate(draws=4, rounds=0, chunk=4)
+    gate = ResampleGate(draws=4, rounds=0, chunk=4, fragment_oracle=False, max_m=2, max_mnemonic=2, min_unaligned=-1)
     draw_seed = Rng(m.visible).child("resample").child("draw2").seed
     twin = mutate(host.id, (host.ast, host.function), [(donor.id, donor.ast, donor.function)], Rng(draw_seed),
                   visible=m.visible, sigs=signatures(m.unit))
@@ -110,11 +110,27 @@ def test_resample_gate_rejects_a_target_that_a_grammar_draw_reproduces(gen):
     assert verdict == "resample_exact" and stats["evaluations"] == 3
 
 
+def test_fragment_oracle_rejects_a_target_a_draw_with_the_true_fragments_reproduces(gen):
+    host = gen.corpus.by_id["zlib/adler32/adler32_z"]
+    donor = gen.corpus.by_id["musl/string_strlen/strlen"]
+    m = mutate(host.id, (host.ast, host.function), [(donor.id, donor.ast, donor.function)], Rng(b"task"))
+    assert m.fragment_seed
+    gate = ResampleGate(draws=4, rounds=0, chunk=4, max_m=2, max_mnemonic=2, min_unaligned=-1)
+    draw_seed = Rng(m.visible).child("fragoracle").child("draw1").seed
+    twin = mutate(host.id, (host.ast, host.function), [(donor.id, donor.ast, donor.function)], Rng(draw_seed),
+                  visible=m.visible, sigs=signatures(m.unit), fragment_seed=m.fragment_seed)
+    s = strip(twin, "0123456789")
+    target = gen.toolchain.image(gen.toolchain.compile(s.source, "O2", s.header()), s.symbol)
+    verdict, stats = gate.run(m, "O2", "0123456789", target)
+    assert verdict == "fragoracle_exact" and stats["evaluations"] == 2
+
+
 def test_resample_gate_rejects_a_search_that_could_not_score_candidates(gen):
     host = gen.corpus.by_id["zlib/adler32/adler32_z"]
     donor = gen.corpus.by_id["musl/string_strlen/strlen"]
     m = mutate(host.id, (host.ast, host.function), [(donor.id, donor.ast, donor.function)], Rng(b"task"))
-    gate = ResampleGate(draws=8, rounds=1, batch=4, chunk=8, evaluate=lambda jobs: [None] * len(jobs))
+    gate = ResampleGate(draws=8, rounds=1, batch=4, chunk=8, evaluate=lambda jobs: [None] * len(jobs),
+                         fragment_oracle=False)
     verdict, stats = gate.run(m, "O2", "0123456789", None)
     assert verdict == "resample_incomplete" and stats["scored"] == 0
 
@@ -130,9 +146,10 @@ def test_resample_gate_rejects_when_the_climb_scores_too_little(gen):
         calls.append(len(jobs))
         return [fine] * len(jobs) if len(calls) <= 1 else [None] * len(jobs)
 
-    gate = ResampleGate(draws=8, rounds=2, batch=4, chunk=8, evaluate=evaluate)
+    gate = ResampleGate(draws=8, rounds=2, batch=4, chunk=8, evaluate=evaluate, fragment_oracle=False)
     assert gate.run(m, "O2", "0123456789", None)[0] == "resample_incomplete"
-    full = ResampleGate(draws=8, rounds=2, batch=4, chunk=8, evaluate=lambda jobs: [fine] * len(jobs))
+    full = ResampleGate(draws=8, rounds=2, batch=4, chunk=8, evaluate=lambda jobs: [fine] * len(jobs),
+                         fragment_oracle=False)
     assert full.run(m, "O2", "0123456789", None)[0] is None
 
 

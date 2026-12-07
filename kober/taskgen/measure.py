@@ -111,6 +111,7 @@ def similarity_report(gen: Generator, tasks: list[Task]) -> dict:
     """How far issued tasks are from the corpus and from the best grammar resample."""
     sim_host, nn_gate, nn_exact, mn_host, helpers, header_lines = [], [], [], [], [], []
     rs_m, rs_mn, rs_un = [], [], []
+    fo_m, fo_mn, fo_un = [], [], []
     with_helpers = Counter()
     for t in tasks:
         nn = gen.nn(t.tier)
@@ -128,6 +129,10 @@ def similarity_report(gen: Generator, tasks: list[Task]) -> dict:
             rs_m.append(rs["best_m"])
             rs_mn.append(rs["best_mnemonic"])
             rs_un.append(rs["min_unaligned"])
+            if fo := rs.get("fragment_oracle"):
+                fo_m.append(fo["best_m"])
+                fo_mn.append(fo["best_mnemonic"])
+                fo_un.append(fo["min_unaligned"])
     return {
         "tasks_checked": len(tasks),
         "sim_to_host": summary(sim_host),
@@ -138,6 +143,9 @@ def similarity_report(gen: Generator, tasks: list[Task]) -> dict:
         "resample_best_m": summary(rs_m),
         "resample_best_mnemonic": summary(rs_mn),
         "resample_min_unaligned": summary(rs_un),
+        "fragoracle_best_m": summary(fo_m),
+        "fragoracle_best_mnemonic": summary(fo_mn),
+        "fragoracle_min_unaligned": summary(fo_un),
         "surviving_helpers_per_task": summary(helpers),
         "tasks_with_surviving_helpers_by_tier": dict(sorted(with_helpers.items())),
         "context_header_lines": summary(header_lines),
@@ -225,7 +233,8 @@ def main() -> None:
               "machine": machine(),
               "workers": gen.evaluator.workers if gen.evaluator else 1,
               "resample_gate": {k: getattr(gen.resample, k) for k in
-                                ("draws", "starts", "rounds", "batch", "max_m", "max_mnemonic", "min_unaligned")},
+                                ("draws", "starts", "rounds", "batch", "max_m", "max_mnemonic", "min_unaligned",
+                                 "fragment_oracle")},
               **report_from_rows(rows), "similarity": similarity_report(gen, tasks), "rows": rows}
     if args.report:
         args.report.parent.mkdir(parents=True, exist_ok=True)

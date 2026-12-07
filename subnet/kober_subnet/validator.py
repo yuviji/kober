@@ -267,19 +267,18 @@ def chain_key(identity: dict) -> str:
     return f"{identity['genesis'][:10]}-{identity['netuid']}-{identity['subnet_registered_at']}"
 
 
-def adopt_legacy_state(state_dir: Path, chain_dir: Path, identity: dict) -> bool:
+def adopt_legacy_state(state_dir: Path, chain_dir: Path, identity: dict) -> None:
     """Move state written before per-chain directories into chain_dir, only if its scores are for this chain."""
     scores = state_dir / "scores.json"
     if not scores.exists() or (chain_dir / "scores.json").exists():
-        return False
+        return
     if json.loads(scores.read_text()).get("chain") != identity:
         log.warning("%s is for another chain; leaving it where it is", scores)
-        return False
+        return
     for name in LEGACY_STATE:
         if (state_dir / name).exists():
             (state_dir / name).rename(chain_dir / name)
     log.info("moved this chain's state from %s into %s", state_dir, chain_dir)
-    return True
 
 
 @dataclass(frozen=True)
@@ -409,7 +408,7 @@ class Validator:
         async with self.recheck_lock:
             return await self._check_once(task, source)
 
-    async def settle(self, task: Task, source: str, first: Verdict, may_exclude: bool) -> Verdict:
+    async def settle(self, task: Task, source: str, may_exclude: bool) -> Verdict:
         """Second look at a NOT_JUDGED answer, one check at a time across the validator, after the
         miner's own checks have drained, so the conditions are not the miner's to choose.
 
@@ -493,7 +492,7 @@ class Validator:
             o = out[t.task_id]
             if o.verdict.judged:
                 continue
-            verdict = await self.settle(t, o.source, o.verdict, excluded < self.cfg.max_unjudged_tasks)
+            verdict = await self.settle(t, o.source, excluded < self.cfg.max_unjudged_tasks)
             excluded += not verdict.judged
             out[t.task_id] = replace(o, verdict=verdict)
         return out

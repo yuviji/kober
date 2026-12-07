@@ -170,18 +170,26 @@ def _evaluate_in_worker(job: Job) -> Score | None:
     return evaluate_one(job, _WORKER_CORPUS)
 
 
+def _ready() -> None:
+    pass
+
+
 class ProcessEvaluator:
-    """Scores jobs on a pool of forked workers that share the parent's corpus. Results keep job order."""
+    """Scores jobs on a pool of forked workers that share the parent's corpus. Results keep job order.
+
+    The workers are forked here, before the parent loads any corpus images, so
+    each one holds only the corpus units it parses itself.
+    """
 
     def __init__(self, corpus, workers: int | None = None):
         global _WORKER_CORPUS
         _WORKER_CORPUS = corpus  # inherited by the forked workers
         self.workers = workers or os.cpu_count() or 4
-        self._pool: ProcessPoolExecutor | None = None
+        self._pool: ProcessPoolExecutor | None = ProcessPoolExecutor(
+            self.workers, mp_context=multiprocessing.get_context("fork"))
+        self._pool.submit(_ready).result()  # with fork, the first submit starts every worker
 
     def __call__(self, jobs: list[Job]) -> list[Score | None]:
-        if self._pool is None:
-            self._pool = ProcessPoolExecutor(self.workers, mp_context=multiprocessing.get_context("fork"))
         return list(self._pool.map(_evaluate_in_worker, jobs))
 
     def close(self) -> None:

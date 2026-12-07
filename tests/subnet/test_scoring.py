@@ -229,3 +229,18 @@ class TestScoreBook:
         path = tmp_path / "scores.json"
         path.write_text('{"2": {"S": 0.9, "hotkey": "hk-a", "round": 29}}')
         assert ScoreBook(path, self.CHAIN).entries == {}
+
+
+# Every validator commits this hash on chain. Changing it is a Season change:
+# update it on purpose, together with the announcement.
+SEASON_1_HASH = "56886209efd00f82a71b65fce691d7de058575c966b5da25a12545e92deca5d9"
+
+
+def test_the_season_1_config_hash_is_pinned():
+    assert SEASON_1.config_hash() == SEASON_1_HASH
+    assert SEASON_1.commitment_payload() == f"kober:cfg:{SEASON_1_HASH}"
+
+
+@pytest.mark.parametrize("change", [{"floor": 0.06}, {"checker_version": "kober-checker/1"}, {"settle_budget_s": 31.0}])
+def test_any_config_change_moves_the_hash(change):
+    assert SeasonConfig(**change).config_hash() != SEASON_1_HASH

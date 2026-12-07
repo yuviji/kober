@@ -13,9 +13,11 @@ deadline:
 3. poll each miner for signed answers until all are in, with one poll landing
    on the deadline block itself, then keep polling a short grace period only
    to record late answers; each answer is checked as it arrives,
-4. write the round's verdict lines once (one per (round, hotkey, task_id)),
+4. once every miner's checks are done, settle the checks the checker could
+   not judge, one at a time on the idle pool (see `settle_round`),
+5. write the round's verdict lines once (one per (round, hotkey, task_id)),
    store each submitted source and the miner-signed response it came in,
-5. update running scores and set weights (the SDK picks commit-reveal when
+6. update running scores and set weights (the SDK picks commit-reveal when
    the subnet has it on).
 
 A check that fails on the validator's side is recorded NOT_JUDGED and left
@@ -332,7 +334,6 @@ class Validator:
         self.weight_log: Path | None = None
         self.scores: ScoreBook | None = None
         self.pool = ThreadPoolExecutor(max_workers=args.workers)
-        self.recheck_lock = asyncio.Lock()  # second checks run one at a time
         self.reference_failures = 0
         self.round_batches: dict[tuple[int, str], list[Task]] = {}
         self.rounds_done = 0
@@ -399,37 +400,70 @@ class Validator:
 
     async def check(self, task: Task, source: str) -> Verdict:
         """First check of one answer, as it arrives (concurrently with other answers). A NOT_JUDGED
-        result is settled later by `settle`, once the miner's other checks are done."""
+        result is settled by `settle_round`, once every miner's checks are done."""
         if len(source.encode()) > MAX_SOURCE_BYTES:
             return Verdict(False, 0.0, "too_large", self.checker.version)
         return await self._check_once(task, source)
 
-    async def _quiet_check(self, task: Task, source: str) -> Verdict:
-        async with self.recheck_lock:
-            return await self._check_once(task, source)
-
     async def settle(self, task: Task, source: str, may_exclude: bool) -> Verdict:
-        """Second look at a NOT_JUDGED answer, one check at a time across the validator, after the
-        miner's own checks have drained, so the conditions are not the miner's to choose.
+        """Second look at a NOT_JUDGED answer, with nothing else on the pool (`settle_round`).
 
         Retried once. If still not judged: past the miner's exclusion cap it scores 0 (over_cap);
-        otherwise the task's own source is checked, and if that is an exact match the fault follows
-        the submission, which scores 0. Only if the checker fails its own source too is the task
-        left NOT_JUDGED (excluded from B) as the validator's fault.
+        otherwise the task's own source is checked right after, under the same quiet conditions,
+        and if that is an exact match the fault follows the submission, which scores 0. Only if the
+        checker fails its own source too is the task left NOT_JUDGED (excluded from B) as the
+        validator's fault.
         """
-        verdict = await self._quiet_check(task, source)
+        verdict = await self._check_once(task, source)
         if verdict.judged:
             return replace(verdict, settled="retried")
         if not may_exclude:
             log.warning("task %s still not judged past the per-miner cap: scored 0", task.task_id)
             return Verdict(False, 0.0, verdict.reject_reason, verdict.checker_version, settled="over_cap")
-        reference = await self._quiet_check(task, task.source)
+        reference = await self._check_once(task, task.source)
         if reference.judged and reference.exact:
             log.warning("task %s: the checker fails only on the submission: scored as %s", task.task_id, verdict.reject_reason)
             return Verdict(False, 0.0, verdict.reject_reason, verdict.checker_version, settled="fault_follows_submission")
         self.reference_failures += 1
         log.error("task %s not judged (%s): validator-side fault", task.task_id, verdict.reject_reason)
         return verdict
+
+    async def settle_round(self, client, outcomes: dict[int, dict[str, Outcome]], tasks: dict[int, list[Task]],
+                           cutoff: int) -> dict[int, dict]:
+        """Phase 2 of a round: settle every NOT_JUDGED first check, one check at a time, after every
+        miner's first checks have finished. Nothing a miner sent is still running, so a retry and
+        the reference check that follows it see the same quiet host, and one miner's load cannot
+        turn another's answers into zeros.
+
+        Miners go in order of fewest unjudged answers, then uid. Each gets cfg.settle_budget_s of
+        check time: once spent, its remaining unjudged answers score 0 (over_budget), as an answer
+        that is slow on a quiet host is the miner's own. No settle check starts at or after block
+        `cutoff`: the rest are left NOT_JUDGED (out_of_time) and those miners are not scored this
+        round, so a crowd of bombers can push the weight set past the cutoff by at most one settle
+        (a retry and a reference check).
+        Updates `outcomes` in place; returns uid -> {"checks", "seconds"} for the weights record.
+        """
+        spent: dict[int, dict] = {}
+        unjudged = {uid: [t for t in tasks[uid] if not o[t.task_id].verdict.judged] for uid, o in outcomes.items()}
+        for uid in sorted((u for u in unjudged if unjudged[u]), key=lambda u: (len(unjudged[u]), u)):
+            out, used, checks, excluded = outcomes[uid], 0.0, 0, 0
+            for t in unjudged[uid]:
+                o = out[t.task_id]
+                if await client.block() >= cutoff:
+                    verdict = replace(o.verdict, settled="out_of_time")
+                elif used >= self.cfg.settle_budget_s:
+                    verdict = Verdict(False, 0.0, o.verdict.reject_reason, o.verdict.checker_version, settled="over_budget")
+                else:
+                    started = time.monotonic()
+                    verdict = await self.settle(t, o.source, excluded < self.cfg.max_unjudged_tasks)
+                    used += time.monotonic() - started
+                    checks += 1
+                    excluded += not verdict.judged
+                out[t.task_id] = replace(o, verdict=verdict)
+            spent[uid] = {"checks": checks, "seconds": round(used, 3)}
+            if used >= self.cfg.settle_budget_s:
+                log.warning("uid %d: settle budget of %.0f s spent", uid, self.cfg.settle_budget_s)
+        return spent
 
     async def self_check(self, task: Task) -> None:
         """Before issuing anything: the checker must judge a task's own source an exact match."""
@@ -448,7 +482,7 @@ class Validator:
         most link.REQUEST_TIMEOUT); after the deadline, polling goes on for
         late_grace_blocks only to record answers as late. Every answer is
         stored with the signed response it came in. Answers are checked as they
-        arrive; not-judged ones are settled after all of them are in.
+        arrive; the verdicts returned are those first checks, not yet settled.
         """
         no_answer = Verdict(False, 0.0, "no_answer", self.checker.version)
         out = {t.task_id: Outcome(None, no_answer) for t in tasks}
@@ -487,22 +521,14 @@ class Validator:
             block = await wait_for_block(client, target, block_time)
         for task_id, fut in checks.items():
             out[task_id] = replace(out[task_id], verdict=await fut)
-        excluded = 0
-        for t in tasks:
-            o = out[t.task_id]
-            if o.verdict.judged:
-                continue
-            verdict = await self.settle(t, o.source, excluded < self.cfg.max_unjudged_tasks)
-            excluded += not verdict.judged
-            out[t.task_id] = replace(o, verdict=verdict)
         return out
 
-    async def score_miner(self, client, link: MinerLink, round_: int, n, tasks: list[Task], deadline: int) -> MinerResult:
-        """Run one miner's batch: its batch score B over judged tasks, and its verdict lines."""
-        results = await self.collect(client, link, n.axon, n.hotkey, tasks, deadline, round_)
+    def miner_result(self, round_: int, n, tasks: list[Task], outcomes: dict[str, Outcome], deadline: int) -> MinerResult:
+        """One miner's batch score B over its judged tasks, and its verdict lines. A miner with an answer
+        left out_of_time is not scored this round."""
         scored, records = [], []
         for task in tasks:
-            o = results[task.task_id]
+            o = outcomes[task.task_id]
             v = o.verdict
             w = task_weight(task.instruction_count, task.tier, self.cfg)
             s = task_score(v.exact, v.m, v.reject_reason is not None, self.cfg) if v.judged else None
@@ -515,7 +541,8 @@ class Validator:
                 deadline_block=deadline, answer_block=o.answer_block, response_sha256=o.response_sha256,
             )
             records.append(record)
-        return MinerResult(batch_score(scored) if scored else None, records)
+        unsettled = any(outcomes[t.task_id].verdict.settled == "out_of_time" for t in tasks)
+        return MinerResult(batch_score(scored) if scored and not unsettled else None, records)
 
     async def too_late(self, client, round_: int, epoch_start: int) -> bool:
         """True once issuing would cut the miners' window by more than max_issue_lag blocks
@@ -618,22 +645,26 @@ class Validator:
             round_, epoch_start, issue_block, len(miners), len(serving), burn.uid, deadline,
         )
         self.reference_failures = 0
-        results = await asyncio.gather(
-            *(self.score_miner(client, link, round_, n, tasks[n.uid], deadline) for n in serving),
+        collected = await asyncio.gather(
+            *(self.collect(client, link, n.axon, n.hotkey, tasks[n.uid], deadline, round_) for n in serving),
             return_exceptions=True,
         )
+        outcomes = {n.uid: c for n, c in zip(serving, collected) if not isinstance(c, BaseException)}
+        settle_cutoff = epoch_start + status["tempo"] - self.args.settle_margin_blocks
+        settle = await self.settle_round(client, outcomes, tasks, settle_cutoff)
         if self.reference_failures and reference is not None:
             # Every check is done, so this runs on an idle pool: a checker that fails its own
             # source now is broken for everyone, and the round is not scored.
             await self.self_check(reference)
-        by_uid: dict[int, MinerResult | BaseException] = dict(zip((n.uid for n in serving), results))
+        by_uid: dict[int, MinerResult | BaseException] = {}
         records, errors = [], {}
-        for n in serving:
-            r = by_uid[n.uid]
-            if isinstance(r, BaseException):
-                log.error("uid %d: scoring failed, running score left as is", n.uid, exc_info=r)
-                errors[str(n.uid)] = f"{type(r).__name__}: {r}"
+        for n, c in zip(serving, collected):
+            if isinstance(c, BaseException):
+                log.error("uid %d: scoring failed, running score left as is", n.uid, exc_info=c)
+                errors[str(n.uid)] = f"{type(c).__name__}: {c}"
+                by_uid[n.uid] = c
             else:
+                by_uid[n.uid] = r = self.miner_result(round_, n, tasks[n.uid], outcomes[n.uid], deadline)
                 records.extend(r.records)
         written = self.verdicts.append_round(round_, records)
 
@@ -665,6 +696,8 @@ class Validator:
         record = self.weights_record(
             round_, epoch_start, issue_block, deadline, burn.uid, running, batch, wv,
             scored=True, verdict_lines=written, errors=errors,
+            settle={"cutoff_block": settle_cutoff, "budget_s": self.cfg.settle_budget_s,
+                    "spent": {str(u): s for u, s in settle.items()}},
         )
         return wv, record
 
@@ -827,6 +860,8 @@ def main() -> None:
                    help="skip a round rather than issue it more than this many blocks after its epoch started")
     p.add_argument("--keep-source-rounds", type=int, default=24,
                    help="rounds of stored sources and signed responses to keep (24 is a day on testnet)")
+    p.add_argument("--settle-margin-blocks", type=int, default=20,
+                   help="start no settle check later than this many blocks before the epoch ends")
     p.add_argument("--workers", type=int, default=4, help="parallel compiles")
     p.add_argument("--min-validator-stake", type=float, default=CallerPolicy().min_stake,
                    help="the miners' absolute caller floor in alpha, for this validator's own eligibility check")

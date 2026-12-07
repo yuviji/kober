@@ -10,6 +10,7 @@ import json
 import threading
 import time
 from collections import Counter
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -88,7 +89,7 @@ def miner_chain():
     return FakeChain(epoch_start=EPOCH_START)
 
 
-def run_round(tmp_path, judge, rounds=1, start=EPOCH_START, me=None, task_source=None, cfg=CFG, seed=None):
+def run_round(tmp_path, judge, rounds=1, start=EPOCH_START, me=None, task_source=None, cfg=CFG, seed=None, **overrides):
     """Score ROUND `rounds` times (a retry repeats it) against two real miners; returns (results, verdict lines)."""
 
     async def go():
@@ -100,7 +101,7 @@ def run_round(tmp_path, judge, rounds=1, start=EPOCH_START, me=None, task_source
             node(2, OUTSIDER.ss58_address, axon=a2),
             me or validator_node(),
         ]
-        v = make_validator(tmp_path, checker(judge), cfg=cfg, task_source=task_source or TwoTasks())
+        v = make_validator(tmp_path, checker(judge), cfg=cfg, task_source=task_source or TwoTasks(), **overrides)
         if seed:
             v.scores.commit(ROUND - 1, {uid: (n.hotkey, 1, S) for uid, S in seed.items() for n in neurons if n.uid == uid})
         results = []
@@ -254,7 +255,7 @@ def solve_one_and(rest):
 @pytest.mark.parametrize("rest", ["WRONG", "BOMB"])
 def test_overloading_the_checker_does_not_raise_the_batch_score(tmp_path, rest):
     """A miner solves 1 of 8 tasks. Answering the other 7 with checker bombs must score no better than
-    answering them wrong: settle checks run after the miner's own checks drain, one at a time."""
+    answering them wrong: settle checks run after every check of the round, one at a time."""
 
     async def go():
         m, srv, axon = await start_miner(strat=solve_one_and(rest), signer=OUTSIDER, chain=miner_chain(), cfg=CFG)
@@ -268,6 +269,59 @@ def test_overloading_the_checker_does_not_raise_the_batch_score(tmp_path, rest):
     record, lines = asyncio.run(go())
     assert record["batch"] == {"2": 0.125}
     assert sum(l["status"] == "not_judged" for l in lines) == 0
+
+
+def bomber_round(tmp_path, neighbour, cfg=CFG, **overrides):
+    """One round: `neighbour` (MINER, uid 1) next to a miner answering every task with a checker bomb
+    (OUTSIDER, uid 2), on the overload fault model; returns (weights record, verdict lines)."""
+
+    async def go():
+        _, s1, a1 = await start_miner(strat=neighbour, signer=MINER, chain=miner_chain(), cfg=cfg)
+        _, s2, a2 = await start_miner(strat=strategy(lambda t: "BOMB"), signer=OUTSIDER, chain=miner_chain(), cfg=cfg)
+        neurons = [node(0, OWNER), node(1, MINER.ss58_address, axon=a1), node(2, OUTSIDER.ss58_address, axon=a2),
+                   validator_node()]
+        v = make_validator(tmp_path, checker(overload_judge()), cfg=cfg, task_source=EightTasks(), workers=4, **overrides)
+        async with new_session() as session:
+            _, record = await v.score_round(RoundChain(neurons), MinerLink(VALIDATOR, session), ROUND)
+        await s1.close()
+        await s2.close()
+        return record, [json.loads(l) for l in v.verdicts.path.read_text().splitlines()]
+
+    return asyncio.run(go())
+
+
+@pytest.mark.parametrize(
+    "neighbour, batch",
+    [(strategy(lambda t: "SOLVED"), 1.0), (solve_one_and("WRONG"), 0.125)],
+    ids=["honest", "sybil-partner"],
+)
+def test_a_bombers_load_does_not_move_its_neighbours_score(tmp_path, neighbour, batch):
+    """Before the round-wide settle phase, a bomber's load got an honest 8-of-8 neighbour's correct
+    answers settled under that load: B = 0.875, 0.875, 0.714 over three runs. Its Sybil partner
+    (1 of 8) got one exclusion: B = 0.143. Now both score exactly what they solved, and nothing
+    is left out."""
+    record, lines = bomber_round(tmp_path, neighbour)
+    assert record["batch"] == {"1": batch, "2": 0.0}
+    assert sum(l["status"] == "not_judged" for l in lines) == 0
+    assert {l["settled"] for l in lines if l["uid"] == 2} == {"fault_follows_submission"}
+
+
+def test_past_the_settle_budget_unjudged_answers_score_zero(tmp_path):
+    """Each bomb's retry holds the pool 0.4 s; with a 0.7 s budget the bomber gets two settles, and the
+    rest score 0 unchecked. The honest neighbour has fewer unjudged answers, so it is settled first."""
+    record, lines = bomber_round(tmp_path, strategy(lambda t: "SOLVED"), cfg=replace(CFG, settle_budget_s=0.7))
+    assert record["batch"] == {"1": 1.0, "2": 0.0}
+    bomber = Counter(l["settled"] for l in lines if l["uid"] == 2)
+    assert bomber == {"fault_follows_submission": 2, "over_budget": 6}
+    assert record["settle"]["spent"]["2"]["checks"] == 2
+
+
+def test_settle_checks_stop_at_the_cutoff_and_leave_the_miner_unscored(tmp_path):
+    """A cutoff already passed (margin = the whole tempo): OUTSIDER's unjudged answers are not settled,
+    and it is not scored this round instead of being scored on what is left."""
+    _, [(_, record)], lines = run_round(tmp_path, unjudged_on("bad"), seed={2: 0.5}, settle_margin_blocks=CFG.tempo_blocks)
+    assert record["batch"] == {"1": 0.5, "2": None} and record["running"]["2"] == 0.5
+    assert {(l["status"], l["settled"], l["s"]) for l in by_uid(lines)[2]} == {("not_judged", "out_of_time", None)}
 
 
 def test_a_retried_round_keeps_its_deadline_and_writes_each_line_once(tmp_path):

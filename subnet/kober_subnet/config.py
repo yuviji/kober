@@ -58,6 +58,11 @@ class SeasonConfig:
     # a miner cannot turn unsolved tasks into exclusions by loading the host.
     max_unjudged_tasks: int = 1
 
+    # Once every miner's checks are done, the unjudged ones are re-checked one
+    # at a time; each miner gets this much check time per round for that
+    # (3x the checker's 10 s CPU limit), and past it they score 0.
+    settle_budget_s: float = 30.0
+
     # Floor and utilisation (4.5). Q_target = target_miners * (1 - floor): the
     # sum of q when target_miners miners each match every task, so each has
     # B = 1 every tempo and its running score has converged to S = 1.

@@ -55,9 +55,11 @@ def compile_source(
     tier = normalize_tier(flags_tier)
     flags = compile_flags(tier)
 
-    reason = allowlist.check_text(source)
-    if reason is None and context_header is not None:
-        reason = allowlist.check_text(context_header, what="context_header")
+    reason = (
+        allowlist.check_text(source)
+        or (context_header is not None and allowlist.check_text(context_header, what="context_header"))
+        or allowlist.scan_raw(source, context_header)
+    )
     if reason:
         return CompileResult(None, reason)
 
@@ -65,8 +67,7 @@ def compile_source(
     if context_header is not None:
         files[CONTEXT_HEADER_NAME] = context_header
 
-    # Preprocess first, inside the sandbox and its limits, so a macro bomb
-    # never reaches libclang in this process.
+    # Macro expansion happens only here, inside the sandbox and its limits.
     pp_args = [a for a in flags if a != "-c"]
     pp = run_gcc(
         [*pp_args, *_DIAGNOSTIC_FLAGS, "-E", "-P", "-MD", "-MF", DEPS_NAME, "-o", PREPROCESSED_NAME, SOURCE_NAME],
@@ -75,18 +76,11 @@ def compile_source(
         limits,
     )
     if pp.returncode != 0 or PREPROCESSED_NAME not in pp.outputs:
-        code = _failure_reason(pp, "preprocess")
-        if code == "preprocess_error":
-            # Name the banned construct if there is one (a missing banned
-            # include fails here before any scan would see it).
-            code = allowlist.scan_raw(source, context_header) or code
-        return CompileResult(None, code, pp.stderr)
+        return CompileResult(None, _failure_reason(pp, "preprocess"), pp.stderr)
 
-    reason = (
-        allowlist.scan_raw(source, context_header)
-        or allowlist.check_dependencies(pp.outputs.get(DEPS_NAME, b"").decode(), context_header is not None)
-        or allowlist.scan_preprocessed(pp.outputs[PREPROCESSED_NAME].decode("utf-8", errors="replace"))
-    )
+    reason = allowlist.check_dependencies(
+        pp.outputs.get(DEPS_NAME, b"").decode(), context_header is not None
+    ) or allowlist.scan_preprocessed(pp.outputs[PREPROCESSED_NAME].decode("utf-8", errors="replace"))
     if reason:
         return CompileResult(None, reason, pp.stderr)
 

@@ -2,12 +2,18 @@
 
 Three passes, each returning a stable reject code or None:
 
-* ``check_text``: byte-level rules on the raw text (size, NUL, trigraphs).
+* ``check_text``: rules on the raw text (size, NUL, trigraphs, ``_Pragma``).
 * ``scan_raw``: libclang tokens of the unexpanded source. This is the only
-  place directives are visible, so it owns ``#include``/``#pragma`` rules.
-* ``scan_preprocessed``: libclang tokens of GCC's ``-E -P`` output. Token
-  pasting or macros cannot hide anything here, so it owns attributes, and
-  repeats the banned-identifier rules.
+  place directives are visible, so it owns the ``#include``/``#pragma`` rules.
+* ``scan_preprocessed``: libclang tokens of GCC's ``-E -P`` output (GCC runs
+  inside the sandbox). Macros and token pasting cannot hide anything there,
+  so it owns the attribute rules and repeats the identifier rules.
+
+libclang runs in this process, so it never sees a live directive: every
+``#`` and ``%:`` is replaced by ``@`` before parsing. Clang then defines no
+macros, opens no includes and executes no pragmas (``#pragma clang __debug
+crash`` would otherwise take the validator down), and the parse is linear in
+the input size. ``@`` stands in for ``#`` in the token rules below.
 
 Reject codes look like ``banned_token:__asm__`` or ``banned_attribute:section``
 and never contain host paths, so two validators produce the same string.
@@ -21,10 +27,12 @@ from functools import lru_cache
 
 from clang import cindex
 
-from kober.checker.flags import CONTEXT_HEADER_NAME, SOURCE_NAME
+from kober.checker.flags import CONTEXT_HEADER_NAME, SANDBOX_INCLUDE, SOURCE_NAME
 
 MAX_SOURCE_BYTES = 64 * 1024
-MAX_PREPROCESSED_BYTES = 2 * 1024 * 1024
+# Legit sources expand to a few times their size at most; this bounds the
+# in-process libclang pass however clever the macros are.
+MAX_PREPROCESSED_BYTES = 256 * 1024
 
 BANNED_IDENTIFIERS = frozenset(
     {
@@ -105,8 +113,10 @@ ALLOWED_BUILTINS = frozenset(
     }
 )
 
-_TRIGRAPH = re.compile(rb"\?\?[=/'()!<>\-]")
-_VIRTUAL_DIR = "/kober-virtual"
+_TRIGRAPH = re.compile(r"\?\?[=/'()!<>\-]")
+_PRAGMA_OPERATOR = re.compile(r"\b_Pragma\b")
+_SPLICE = re.compile(r"\\[ \t]*\r?\n")
+_DIRECTIVE_MARK = "@"
 
 
 @lru_cache(maxsize=1)
@@ -122,26 +132,27 @@ def pinned_header_names() -> frozenset[str]:
     return frozenset(p.relative_to(root).as_posix() for p in root.rglob("*.h"))
 
 
-def check_text(text: str, *, what: str = "source") -> str | None:
+def check_text(text: str, *, what: str = "source", limit: int = MAX_SOURCE_BYTES) -> str | None:
     data = text.encode("utf-8", errors="surrogatepass")
-    if len(data) > MAX_SOURCE_BYTES:
+    if len(data) > limit:
         return f"{what}_too_large"
-    if b"\0" in data:
+    if "\0" in text:
         return f"{what}_has_nul"
-    if _TRIGRAPH.search(data):
+    if _TRIGRAPH.search(text):
         return "banned_token:trigraph"
+    if _PRAGMA_OPERATOR.search(_SPLICE.sub("", text)):
+        return "banned_token:_Pragma"
     return None
 
 
-def _tokens(name: str, text: str, extra_files: Sequence[tuple[str, str]] = ()) -> list[cindex.Token]:
-    from kober.checker.toolchain import headers_dir
-
-    path = f"{_VIRTUAL_DIR}/{name}"
-    unsaved = [(path, text), *((f"{_VIRTUAL_DIR}/{n}", t) for n, t in extra_files)]
+def _tokens(text: str) -> list[cindex.Token]:
+    """libclang tokens of ``text`` with every directive neutralized (see module doc)."""
+    inert = text.replace("%:", _DIRECTIVE_MARK).replace("#", _DIRECTIVE_MARK)
+    path = "/kober-virtual/input.c"
     tu = _index().parse(
         path,
-        args=["-x", "c", "-std=c11", "-nostdinc", "-isystem", str(headers_dir())],
-        unsaved_files=unsaved,
+        args=["-x", "c", "-std=c11", "-nostdinc"],
+        unsaved_files=[(path, inert)],
         options=cindex.TranslationUnit.PARSE_SKIP_FUNCTION_BODIES,
     )
     return [t for t in tu.get_tokens(extent=tu.cursor.extent) if t.kind != cindex.TokenKind.COMMENT]
@@ -166,15 +177,14 @@ def _common_rules(tokens: Sequence[cindex.Token]) -> str | None:
             reason = _identifier_rule(s)
             if reason:
                 return reason
-        elif tok.kind == cindex.TokenKind.PUNCTUATION:
-            if s == "[" and prev == "[":
-                return "banned_token:[["
+        elif s in ("[", "<:") and prev in ("[", "<:"):
+            return "banned_token:[["
         prev = s
     return None
 
 
 def _include_target(tokens: Sequence[cindex.Token], i: int) -> str | None:
-    """Spelling of the operand of the #include at tokens[i] (the `include`)."""
+    """Spelling of the operand of the #include whose ``include`` token is tokens[i]."""
     line = tokens[i].location.line
     rest = [t for t in tokens[i + 1 : i + 64] if t.location.line == line]
     if not rest:
@@ -193,30 +203,27 @@ def _include_target(tokens: Sequence[cindex.Token], i: int) -> str | None:
 
 def scan_raw(source: str, context_header: str | None) -> str | None:
     """Directive, include and identifier rules on the unexpanded token stream."""
-    files = [(SOURCE_NAME, source)]
+    allowed = {f"<{n}>" for n in pinned_header_names()}
+    files = [(SOURCE_NAME, source, allowed | ({f'"{CONTEXT_HEADER_NAME}"'} if context_header is not None else set()))]
     if context_header is not None:
-        files.append((CONTEXT_HEADER_NAME, context_header))
-    allowed_includes = {f"<{n}>" for n in pinned_header_names()}
-    if context_header is not None:
-        allowed_includes.add(f'"{CONTEXT_HEADER_NAME}"')
+        files.append((CONTEXT_HEADER_NAME, context_header, allowed))
 
-    for name, text in files:
-        others = [f for f in files if f[0] != name]
-        tokens = _tokens(name, text, others)
+    for _, text, allowed_includes in files:
+        tokens = _tokens(text)
         reason = _common_rules(tokens)
         if reason:
             return reason
         for i, tok in enumerate(tokens[:-1]):
-            if tok.spelling not in ("#", "%:"):
+            if tok.spelling != _DIRECTIVE_MARK:
                 continue
-            nxt = tokens[i + 1]
-            if nxt.spelling in BANNED_DIRECTIVES:
-                return f"banned_directive:{nxt.spelling}"
-            if nxt.spelling == "include":
+            word = tokens[i + 1].spelling
+            if word in BANNED_DIRECTIVES:
+                return f"banned_directive:{word}"
+            if word == "include":
                 target = _include_target(tokens, i + 1)
                 if target is None:
                     return "banned_include:computed"
-                if target not in allowed_includes or name == CONTEXT_HEADER_NAME and target.startswith('"'):
+                if target not in allowed_includes:
                     return f"banned_include:{target}"
     return None
 
@@ -247,14 +254,15 @@ def _attribute_names(tokens: Sequence[cindex.Token], i: int) -> Iterable[str] | 
 
 def scan_preprocessed(text: str) -> str | None:
     """Attribute and identifier rules on GCC's -E -P output (all macros expanded)."""
-    if len(text.encode()) > MAX_PREPROCESSED_BYTES:
-        return "preprocessed_too_large"
+    reason = check_text(text, what="preprocessed", limit=MAX_PREPROCESSED_BYTES)
+    if reason:
+        return reason
     for line in text.splitlines():
         stripped = line.lstrip()
         if stripped.startswith("#") or stripped.startswith("%:"):
             word = stripped.lstrip("#%: \t").split(" ", 1)[0] or "unknown"
             return f"banned_directive:{word}"
-    tokens = _tokens("preprocessed.i", text)
+    tokens = _tokens(text)
     reason = _common_rules(tokens)
     if reason:
         return reason
@@ -273,8 +281,6 @@ def scan_preprocessed(text: str) -> str | None:
 
 def check_dependencies(deps_text: str, has_context: bool) -> str | None:
     """Every file GCC opened must be the source, the context header, or a pinned header."""
-    from kober.checker.flags import SANDBOX_INCLUDE
-
     body = deps_text.replace("\\\n", " ")
     _, _, files = body.partition(":")
     allowed = {SOURCE_NAME} | {f"{SANDBOX_INCLUDE}/{n}" for n in pinned_header_names()}

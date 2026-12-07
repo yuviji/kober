@@ -1,0 +1,33 @@
+[project]
+name = "kober"
+version = "0.1.0"
+description = "Kober: a Bittensor subnet for matching decompilation. The checker compiles C in a sandbox and compares bytes."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Kober team", email = "11yuviji@gmail.com" }]
+dependencies = [
+    "libclang==18.1.1",
+    "pyelftools==0.33",
+    "capstone==5.0.9",
+    "rapidfuzz==3.14.7",
+]
+
+[project.scripts]
+kober = "kober.cli:main"
+
+[dependency-groups]
+dev = ["pytest==9.2.0"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["kober"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"toolchain" = "kober/_toolchain"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

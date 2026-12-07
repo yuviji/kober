@@ -1,0 +1,20 @@
+# Kober Season 1 toolchain: GCC 13.3.0-16 (Debian 13 trixie), x86-64.
+# Every .deb is pinned by exact version and sha256. The fetcher tries the
+# primary pool URL first, then snapshot.debian.org by content hash, and refuses
+# any file whose sha256 differs. Unpacked together these form a minimal root
+# filesystem that the sandbox mounts as /usr, so the compile does not depend on
+# whatever the host has installed.
+#
+# package	version	sha256	url
+gcc-13-x86-64-linux-gnu	13.3.0-16	11a6636a24780eaec7194e45760c612a3bbb42de7b310005b5033760b2154455	https://deb.debian.org/debian/pool/main/g/gcc-13/gcc-13-x86-64-linux-gnu_13.3.0-16_amd64.deb
+cpp-13-x86-64-linux-gnu	13.3.0-16	8c6efaa4557b6311c22530f5b64dcb739d0338d317161c73f0bce791a3e45c2f	https://deb.debian.org/debian/pool/main/g/gcc-13/cpp-13-x86-64-linux-gnu_13.3.0-16_amd64.deb
+binutils-x86-64-linux-gnu	2.44-3	e6741ce95ff0f7a131c8d9faa3528ccbbc453078bbc62a97da81340ed7462c53	https://deb.debian.org/debian/pool/main/b/binutils/binutils-x86-64-linux-gnu_2.44-3_amd64.deb
+libbinutils	2.44-3	4f4664c8a8f0ad0c8631c39fab02e3d8d86ccc6f4436a1d59f059dbcb0492679	https://deb.debian.org/debian/pool/main/b/binutils/libbinutils_2.44-3_amd64.deb
+libsframe1	2.44-3	38f625dfdc582717029ac3a3e97c51d994ec2e7a0e9b230c6b44e40d1276311f	https://deb.debian.org/debian/pool/main/b/binutils/libsframe1_2.44-3_amd64.deb
+libisl23	0.27-1	ac8518042e81c00de1effb72bba7e88ac4ecd488f7ea8b9e3ebc63159cb53b35	https://deb.debian.org/debian/pool/main/i/isl/libisl23_0.27-1_amd64.deb
+libmpc3	1.3.1-1+b3	2af0a5c128e03694a41c0b011bd8a958b7297436cdb3a15ddad7866dae8c300b	https://deb.debian.org/debian/pool/main/m/mpclib3/libmpc3_1.3.1-1+b3_amd64.deb
+libmpfr6	4.2.2-1	75dddce11dabc7fc543712c33dc27b7f2ee66a111763eb5eac654d010b42cd92	https://deb.debian.org/debian/pool/main/m/mpfr4/libmpfr6_4.2.2-1_amd64.deb
+libgmp10	2:6.3.0+dfsg-3	d0d0265eb01770f17afd0f7c8c0622f80479dcfbbe13653a0debeec61464e622	https://deb.debian.org/debian/pool/main/g/gmp/libgmp10_6.3.0+dfsg-3_amd64.deb
+zlib1g	1:1.3.dfsg+really1.3.1-1+deb13u1	8c27c342230503b73dfde629642c3b352e87b554e06d60cf58772f236a305ceb	https://deb.debian.org/debian/pool/main/z/zlib/zlib1g_1.3.dfsg+really1.3.1-1+deb13u1_amd64.deb
+libzstd1	1.5.7+dfsg-1+deb13u1	23a6f8a774d5dceda5f759b4ecdcdd652dfbefbf8271912e6a7ab0ee3250dc75	https://security.debian.org/debian-security/pool/updates/main/libz/libzstd/libzstd1_1.5.7+dfsg-1+deb13u1_amd64.deb
+libc6	2.41-12+deb13u5	b59b0625cd1a791375d40dab23a4d5d3d0641e3d0a773501becdc3725b7f99cf	https://deb.debian.org/debian/pool/main/g/glibc/libc6_2.41-12+deb13u5_amd64.deb

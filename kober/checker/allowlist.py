@@ -94,8 +94,6 @@ def _run_child(op: str, args: list, limits: Limits) -> tuple[str | None, str]:
         reason = json.loads(proc.stdout)["reason"]
     except (ValueError, KeyError, TypeError):
         return None, f"unreadable reply {proc.stdout[:200]!r}"
-    if reason is not None and not isinstance(reason, str):
-        return None, f"unreadable reason {reason!r}"
     return reason, ""
 
 

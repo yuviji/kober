@@ -256,7 +256,7 @@ def main() -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     t = sub.add_parser("table", help="compile every source at every tier and write the table")
     t.add_argument("--out", required=True)
-    t.add_argument("--corpus-ref", default="origin/lead/taskgen", help="git ref holding corpus/units")
+    t.add_argument("--corpus-ref", default="origin/main", help="git ref holding corpus/units")
     t.add_argument("--no-tests", dest="tests", action="store_false", help="skip the checker suite's sources")
     t.add_argument("--jobs", type=int, default=2)
     t.set_defaults(func=table)

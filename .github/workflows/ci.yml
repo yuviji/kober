@@ -1,0 +1,92 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main, "lead/**"]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    outputs:
+      web: ${{ steps.filter.outputs.web }}
+      python: ${{ steps.filter.outputs.python }}
+      subnet: ${{ steps.filter.outputs.subnet }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            web:
+              - 'web/**'
+              - '.github/workflows/ci.yml'
+            python:
+              - 'kober/**'
+              - 'tests/checker/**'
+              - 'tests/taskgen/**'
+              - 'toolchain/**'
+              - 'corpus/**'
+              - 'pyproject.toml'
+              - 'uv.lock'
+              - 'scripts/dev/**'
+              - '.github/workflows/ci.yml'
+            subnet:
+              - 'subnet/**'
+              - 'tests/subnet/**'
+              - 'kober/**'
+              - 'scripts/dev/**'
+              - '.github/workflows/ci.yml'
+
+  web:
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+      - run: npx tsc --noEmit
+
+  checker-taskgen:
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Allow unprivileged user namespaces (bubblewrap sandbox)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Tests in the pinned Linux image
+        run: |
+          if [ ! -f pyproject.toml ]; then echo "no Python package on this ref"; exit 0; fi
+          scripts/dev/linux.sh 'uv sync --frozen && ./toolchain/fetch.sh && uv run pytest -q tests/checker $( [ -d tests/taskgen ] && echo tests/taskgen )'
+
+  subnet:
+    needs: changes
+    if: needs.changes.outputs.subnet == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Allow unprivileged user namespaces (bubblewrap sandbox)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Tests in the pinned Linux image
+        run: |
+          if [ ! -f subnet/pyproject.toml ]; then echo "no subnet package on this ref"; exit 0; fi
+          scripts/dev/linux.sh 'cd subnet && uv sync --frozen && cd .. && uv run --project subnet pytest -q tests/subnet'

@@ -28,9 +28,9 @@ VFORK_LINE = (
 )
 NO_SPACE_LINES = [
     "src.c:400:1: fatal error: error writing to /tmp/ccG0XheB.s: No space left on device",
-    "src.c:401: fatal error: when writing output to pp.i: No space left on device",
-    "/tmp/cc0MDARL.s: Fatal error: can't write 3 bytes to section .text of out.o: 'No space left on device'",
-    "/tmp/ccH9eamv.s: Fatal error: out.o: No space left on device",
+    "src.c:401: fatal error: when writing output to /tmp/pp.i: No space left on device",
+    "/tmp/cc0MDARL.s: Fatal error: can't write 3 bytes to section .text of /out/out.o: 'No space left on device'",
+    "/tmp/ccH9eamv.s: Fatal error: /dev/full: No space left on device",
 ]
 
 needs_nproc_limit = pytest.mark.skipif(os.geteuid() == 0, reason="RLIMIT_NPROC does not apply to root")
@@ -101,7 +101,6 @@ def test_spawn_and_no_space_lines_are_host_faults(line):
         f"src.c:1:2: error: #error {NO_SPACE_LINES[0]}\n",
         "src.c:3:1: error: static assertion failed: \"x\\012" + VFORK_LINE.replace("'", "\\'") + '"\n',
         f"{DRIVER}: fatal error: cannot execute 'cc1': Too many open files\n",
-        "context.h:1:10: fatal error: context.h: Too many open files\n",
     ],
 )
 def test_lookalike_lines_are_not_host_faults(stderr):

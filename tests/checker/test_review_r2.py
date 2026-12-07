@@ -201,7 +201,10 @@ def test_cpp_bombs_stop_within_the_preprocess_budget(target):
         elapsed = time.perf_counter() - start
         assert verdict.judged
         assert verdict.reject_reason in {"preprocessed_too_large", "limit_cpu", "limit_memory", "source_too_large"}
-        if elapsed >= 6.0:
+        # On a 2-vCPU x86-64 CI runner these took up to 7.0 s at one worker, cpp sleeping
+        # off-CPU for about as long as it ran (toolchain/limitprobe.py). 10 s is the
+        # preprocess wall clock: past it the check would not be judged at all.
+        if elapsed >= 10.0:
             scan_start = time.perf_counter()
             allowlist.scan_raw(source, None)
             scan = time.perf_counter() - scan_start

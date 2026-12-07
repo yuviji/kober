@@ -127,6 +127,7 @@
 
 @media (max-width: 720px) {
   .code {
+    padding: 16px 14px;
     font-size: var(--text-small);
   }
 

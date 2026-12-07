@@ -17,8 +17,10 @@ validator's checker compiles and reads:
 from __future__ import annotations
 
 import io
+import os
 from dataclasses import dataclass
 from functools import cached_property
+from pathlib import Path
 
 import capstone
 from elftools.elf.elffile import ELFFile
@@ -37,7 +39,7 @@ from kober.checker import (
 from kober.checker.compare import instruction_tokens
 from kober.checker.compile import _failure_reason
 from kober.checker.flags import CONTEXT_HEADER_NAME, SOURCE_NAME
-from kober.checker.sandbox import run_gcc
+from kober.checker.sandbox import HostFault, run_gcc
 
 TIERS = tuple(OPT_TIERS)
 CONTEXT_INCLUDE = f'#include "{CONTEXT_HEADER_NAME}"\n'
@@ -47,8 +49,20 @@ _DIAGNOSTIC_FLAGS = ["-fmax-errors=20"]
 LIMIT_RETRIES = 3
 
 
+def available_cpus() -> int:
+    """CPUs this process may use: the cgroup CPU quota if one is set (containers), else the affinity mask."""
+    n = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
+    try:
+        quota, period = Path("/sys/fs/cgroup/cpu.max").read_text().split()
+        if quota != "max":
+            n = min(n, max(1, int(quota) // int(period)))
+    except (OSError, ValueError):
+        pass
+    return n
+
+
 class CompileLimit(RuntimeError):
-    """A compile kept hitting a sandbox limit (wall clock, CPU, memory), so its outcome is unknown."""
+    """A compile kept hitting a sandbox limit or a host fault, so its outcome is unknown."""
 
 
 @dataclass(frozen=True)
@@ -150,7 +164,11 @@ class Toolchain:
         if context_header is not None:
             files[CONTEXT_HEADER_NAME] = context_header
         for _ in range(LIMIT_RETRIES):
-            run = run_gcc([*compile_flags(tier), *_DIAGNOSTIC_FLAGS, "-o", _OBJECT, SOURCE_NAME], files, [_OBJECT])
+            try:
+                run = run_gcc([*compile_flags(tier), *_DIAGNOSTIC_FLAGS, "-o", _OBJECT, SOURCE_NAME], files, [_OBJECT])
+            except HostFault as fault:  # the host stopped the run (wall clock, OOM killer, no fork)
+                reason = fault.reason
+                continue
             if run.returncode == 0:
                 return run.outputs.get(_OBJECT)
             reason = _failure_reason(run, "compile")

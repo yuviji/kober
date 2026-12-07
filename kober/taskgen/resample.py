@@ -23,7 +23,6 @@ are for: they are the share of each task that no resample can supply.
 from __future__ import annotations
 
 import multiprocessing
-import os
 from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
@@ -37,6 +36,7 @@ from kober.taskgen.toolchain import (
     CompileLimit,
     Image,
     Toolchain,
+    available_cpus,
     mnemonic_similarity,
     similarity,
     unaligned_share,
@@ -184,7 +184,7 @@ class ProcessEvaluator:
     def __init__(self, corpus, workers: int | None = None):
         global _WORKER_CORPUS
         _WORKER_CORPUS = corpus  # inherited by the forked workers
-        self.workers = workers or os.cpu_count() or 4
+        self.workers = workers or available_cpus()
         self._pool: ProcessPoolExecutor | None = ProcessPoolExecutor(
             self.workers, mp_context=multiprocessing.get_context("fork"))
         self._pool.submit(_ready).result()  # with fork, the first submit starts every worker

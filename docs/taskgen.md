@@ -56,6 +56,8 @@ uv run python -I kober/taskgen/corpus_build.py build --dir /tmp/kober-src --out 
 
 957 files were scanned, 1,925 candidate functions came out, 1,861 had distinct text, and 1,290 survived validation and deduplication. 103 files did not preprocess (headers this setup does not provide, for example syscall numbers or locale internals); they are listed in `corpus/build-log.txt`.
 
+Nine musl units (`fmaf`, `fmal`, `ilogb`, `ilogbf`, `ilogbl`, `llrintl`, `nearbyint`, `nearbyintf`, `nearbyintl`) open their function with `#pragma STDC FENV_ACCESS ON`, which the checker's allow-list rejects. GCC 13 does not implement that pragma, so the builder drops it (`drop_ignored_pragmas` in `corpus_build.py`). `tests/taskgen/test_corpus.py` puts it back and checks that each of the nine compiles to the identical object at all four tiers, on whichever toolchain runs the tests (CI runs it on the Season x86-64 toolchain and the arm64 dev host runs it on the cross compiler).
+
 ## Seeds
 
 ```
@@ -124,7 +126,7 @@ A mutant is issued only if, at its tier, all of these hold (`gate.py`, cheapest 
 
 m is the checker's fuzzy score: 1 - Levenshtein / max(length) over its instruction tokens (bytes with relocation sites zeroed, plus normalised relocations). The generator always computes it exactly; `kober.checker.similarity` returns the same value whenever the instruction counts are within 10% of each other.
 
-**Helpers: mutate and gate, not reject.** Every surviving helper is mutated (edits land on any function, and helpers draw fragments) and gated like the target. Rejecting every task with a surviving helper was the alternative; GCC inlines nothing at `-O0`, so that would have removed nearly every `-O0` task whose host or donor calls a static helper. How many tasks the helper gates reject is in the rejection counts of the measurement, once it is rerun.
+**Helpers: mutate and gate, not reject.** Every surviving helper is mutated (edits land on any function, and helpers draw fragments) and gated like the target. Rejecting every task with a surviving helper was the alternative; GCC inlines nothing at `-O0`, so that would have removed nearly every `-O0` task whose host or donor calls a static helper. Measured below: the two helper gates rejected 34 of 132 sample attempts and 60 of 332 batch attempts, and 18 of 32 samples (62 of 128 batch tasks) still ship at least one surviving, mutated helper.
 
 **Why 0.6 for the nearest-neighbour threshold.** Near-miss pay starts at m = 0.9, so a corpus function below 0.6 leaves at least 40% of the instruction sequence to change before near-miss pay even starts. For 181 sampled corpus functions at `-O2`, the nearest *other* corpus function has median m = 0.31, and 18% of real functions already have a neighbour at 0.6 or above (measured with the earlier objdump-based score, which tokenises the same instructions). It is the same number as the own-original gate, so there is one published threshold.
 
@@ -146,49 +148,102 @@ A task is rejected if any candidate
 
 A candidate whose compile keeps hitting a sandbox limit (three tries) rejects the task (`resample_incomplete`): an unknown score cannot pass the gate.
 
-**Cost and why these numbers.** At most 64 + 288 = 352 evaluations per issued mutant (mutate, strip, compile, extract, score). Each costs about 0.2 CPU-seconds on a native x86-64 core (mean over 25 mutants on the 8-vCPU Linux build box: 77 ms mutate, 49 ms strip, 70 ms compile, 5 ms extract), so about 70 CPU-seconds per accepted mutant, plus what rejected attempts spend before they stop (draws run in chunks of 16 and a rejection stops at the end of its chunk). That fits proposal 4.3 step 4, where expensive gating runs offline when a season's base pool is built. It is too expensive to run per tempo for every miner on a CPU-only validator; the split into an offline base pool plus cheap private final mutations is not built yet (see Known limits). 64 draws is the critic's measured setting, under which 4 of the 32 old samples fell to an exact match; doubling either number roughly doubles cost per task.
+**Cost and why these numbers.** At most 64 + 288 = 352 evaluations per issued mutant (mutate, strip, compile, extract, score), about 0.2 CPU-seconds each on a native x86-64 core, plus what rejected attempts spend before they stop (draws run in chunks of 16 and a rejection stops at the end of its chunk). Measured on a 2-vCPU GitHub runner: a median of 352 evaluations and 54 s of wall time per issued task (about 110 CPU-seconds), p90 about 120 s (see Measurements). That fits proposal 4.3 step 4, where expensive gating runs offline when a season's base pool is built. It is too expensive to run per tempo for every miner on a CPU-only validator; the split into an offline base pool plus cheap private final mutations is not built yet (see Known limits). 64 draws is the critic's measured setting, under which 4 of the 32 old samples fell to an exact match; doubling either number roughly doubles cost per task.
 
 ## Measurements
 
-**Status: not yet re-measured for this pipeline.** The committed 32 sample tasks in `corpus/sample-tasks/` and `docs/taskgen-measurements.json` are still the previous generator's output, made with the old flags and without the gates above, so `tests/taskgen/test_samples.py` fails on them until they are regenerated. Regenerating needs the pinned x86-64 toolchain. On the build box available now, amd64 containers are removed by the host's CPU policy, so nothing could be regenerated or attacked there. No number below is extrapolated.
+All numbers below come from one CI run on the Season toolchain (native x86-64, `gcc-13.3.0-16-x86_64-linux-gnu`): [run 47778252838](https://github.com/yuviji/kober/actions/runs/47778252838), at commit `0aad387`. Raw data, per-task rows included, is in `docs/taskgen-measurements.json`. Two task sets from the public demo seed `kober-public-demo-seed-v1`, tempo 0:
 
-**Baseline: what the attackers did to the old samples.** Recorded in the review of the previous generator, with the same attack scripts now in `kober/taskgen/attacks/`:
+- **sample**: hotkeys `demo-hotkey-0` to `-3`, the 32 tasks committed in `corpus/sample-tasks/`;
+- **batch**: a fresh 128 tasks, hotkeys `demo-hotkey-4` to `-19`.
 
-| Attack on the old 32 samples | Result |
-| --- | --- |
-| Grammar resample (64 draws) | 4 exact byte matches (`26178a1b`, `4e6f810a`, `a532d6dc`, `b1ae808e`); 9 of 32 at m >= 0.9; 26 of 32 at m >= 0.6; 23 of 32 at mnemonic similarity >= 0.9 |
-| Resample plus climb plus constant solver, by hand | 1 more exact match (`16c57264`) |
-| Header-only retrieval | host ranked #1 for 26 of 32, top 3 for 29 of 32 |
-| Surviving helpers | 29 of 29 byte-identical to an unmutated corpus helper |
+The runners are GitHub's standard Linux runners for a private repository: **2 vCPUs** (AMD EPYC 7763 or 9V45), 7.7 GiB. Each of 12 shard jobs generated 2 hotkeys (16 tasks) and attacked them; a merge job assembled everything and ran the header and helper attacks. The shards took 6 to 46 minutes each, the whole run 52 minutes of wall time and 410 runner-minutes.
 
-**What was measured with the new pipeline before the move,** on the 8-vCPU native x86-64 Linux build box, as spot checks only:
+### Inversion attack: no exact match, no task score
 
-- 6 tasks from a smoke seed with the full resample gate: 13 attempts (rejections: `fuse` 3, `too_short` 2, `resample_aligned` 1, `helper_in_corpus` 1), 402 s wall in all. The best resample candidate per issued task reached m 0.09 to 0.39, mnemonic similarity 0.36 to 0.56, and left 31% to 50% of the target unaligned.
-- Without the resample gate, 8 tasks took 31 attempts and 8.4 s.
-- The first sample tasks of `demo-hotkey-0` and `demo-hotkey-1`: 1 to 23 attempts and 313 to 551 resample evaluations per issued task, 10 to 57 s each.
-- Determinism: 64 tasks (8 hotkeys) generated under `PYTHONHASHSEED=1` and `=3`, with a reduced resample budget, gave the same sha256 over every task id, object, header and secret source.
-- Under x86-64 emulation (qemu) on the 10-core Mac, the first sample task took 456 s against 57 s natively, with the same task id and the same 551 evaluations.
+`attacks.invert` in oracle mode: it is handed the task's host, donors, visible seed (struct layouts, data values, literals) and function signatures, then makes 64 fresh grammar draws, climbs 300 single-edit steps from the best draw, and would run the critic's constant solver on any task whose climb reached m >= 0.6. None did, so the solver never ran.
 
-### How to produce the numbers
+| | sample (32) | batch (128) |
+| --- | --- | --- |
+| exact matches | **0** | **0** |
+| task score s > 0 (needs m >= 0.9) | 0 | 0 |
+| batch score B per hotkey (min / max) | 0 / 0 | 0 / 0 |
+| best m: median / p90 / max | 0.12 / 0.21 / 0.23 | 0.15 / 0.21 / 0.46 |
+| tasks with best m >= 0.6 | 0 | 0 |
+| best mnemonic-only similarity: median / max | 0.35 / 0.53 | 0.37 / 0.56 |
+| attacker time per task: median / p90 (one process) | 90 s / 230 s | 79 s / 234 s |
 
-On an x86-64 Linux host (or a container the host allows) with the checker toolchain fetched (`./toolchain/fetch.sh`):
+The baseline, on the previous generator's 32 samples with the same attack: 4 exact matches from 64 draws alone (5 with the hand-guided constant solver), 9 of 32 at m >= 0.9, 26 of 32 at m >= 0.6.
+
+Task score s follows proposal 4.4: s = 1 for an exact match, 0.2 * ((m - 0.9) / 0.1)^2 for 0.9 <= m < 1, else 0. B = sum(w * s) / sum(w) with w = sqrt(instructions) * opt_factor. With the best m at 0.46, the attacker is nowhere near the 0.9 pay band.
+
+What this does **not** show: the attacker uses the same grammar the resample gate already searched, with a similar budget, so a pass is partly by construction. It says the gate holds against the critic's attack at the critic's budget. A smarter search, such as solving the synthesised fragments' constants directly or an LLM decompiler pass, is not measured here.
+
+### Header attack: the host is still easy to find
+
+`attacks.header` ranks the 1,290 corpus units by IDF-weighted containment of their stripped header items in the task's `context.h` (ties counted against the attacker):
+
+| | sample (32) | batch (128) |
+| --- | --- | --- |
+| host ranked #1 | 17 (53%) | 52 (41%) |
+| host in the top 3 | 22 | 79 |
+| host in the top 10 | 27 | 107 |
+| host and every donor in the top 10 | 6 | 32 |
+
+Before (old samples): host #1 for 26 of 32. The header no longer carries data or initial values, and its items are shuffled, but struct definitions still name their source: a struct's member types survive the member shuffle, and a quarter of the headers run to 650 to 900 lines of type definitions, which give a lot to match on. Proposal 4.3 already treats retrieval as a starting point, and the inversion result above is what makes it worth nothing. Hiding the host would need type-level mutation (merging, splitting or padding structs), which is not built.
+
+### Helpers
+
+Every helper that survives in a task object was checked against every function the unmutated host and donor units compile to: 0 of 25 (sample) and 0 of 97 (batch) are identical. Before: 29 of 29.
+
+### Generation
+
+| | sample | batch |
+| --- | --- | --- |
+| tasks / attempts (acceptance) | 32 / 132 (24%) | 128 / 332 (39%) |
+| per tier, tasks (acceptance) | O0 5 (8%), O1 4 (100%), O2 16 (40%), Os 7 (28%) | O0 10 (11%), O1 36 (41%), O2 47 (56%), Os 35 (53%) |
+| wall seconds per task on 2 vCPUs: median / p90 / max | 55 / 120 / 162 | 54 / 122 / 464 |
+| resample evaluations per task: median / max | 352 / 438 | 352 / 449 |
+| instructions per task: min / median / max | 100 / 279 / 832 | 115 / 289 / 955 |
+| failed tasks (64 attempts used up) | 0 | 0 |
+
+Rejections across all attempts:
+
+- sample: `resample_aligned` 38, `helper_close_to_corpus` 17, `helper_in_corpus` 17, `fuse` 13, `compile` 5, `resample_mnemonic` 3, `corpus_data` 3, `too_long` 2, `too_short` 2;
+- batch: `resample_aligned` 78, `helper_in_corpus` 35, `fuse` 32, `helper_close_to_corpus` 25, `compile` 13, `too_short` 8, `corpus_data` 7, `resample_m` 3, `close_to_original` 3.
+
+`resample_aligned` dominates: the draw-plus-climb search lines up more than 70% of the target's instructions often enough that one attempt in four fails on it. `-O0` is the expensive tier, because its targets carry every helper and those rarely clear the helper gates.
+
+The gates' margins on the issued tasks:
+
+| | sample: median / max | batch: median / max |
+| --- | --- | --- |
+| m to own host | 0.04 / 0.09 | 0.04 / 0.23 |
+| m to nearest corpus function (exhaustive) | 0.07 / 0.14 | 0.07 / 0.23 |
+| best resample m (gate's own search) | 0.11 / 0.22 | 0.14 / 0.37 |
+| best resample mnemonic similarity | 0.39 / 0.55 | 0.41 / 0.61 |
+| smallest unaligned share | 0.41 / 0.54 (min 0.30) | 0.38 / 0.53 (min 0.30) |
+
+The exhaustive nearest-neighbour search never disagreed with the gate.
+
+### Determinism and the arm64 dev host
+
+- The CI run generated the 32 samples twice, under `PYTHONHASHSEED=0` and `12345`; `diff -r` found the two trees byte-identical (`results/determinism.txt` in the run's artifact).
+- On the arm64 dev host (Debian's x86-64 cross gcc-13, `gcc-13.3.0-16cross1-x86_64-on-aarch64`), the same command produced the same 32 task ids. Every `target.o`, `context.h`, `secret.c`, `secret.json` and `index.json` is byte-identical to CI's. Each `task.json` differs only in `toolchain_id` and `checker_version`, which record the host. That run took a median of 67 s per task under a 2-CPU container limit.
+- `tests/taskgen/test_samples.py` verifies every committed sample with `kober.checker.check` on either host. It requires the samples to come from the Season toolchain, and compares `checker_version` only when it runs on that toolchain.
+
+### How to reproduce
+
+Dispatch the CI workflow with `taskgen` set (`gh workflow run ci.yml --ref <branch> -f taskgen=true`). The `taskgen-results` artifact holds `corpus/sample-tasks/`, `docs/taskgen-measurements.json` and every raw report and log. A shard runs, inside `scripts/dev/linux.sh`:
 
 ```
-# the 32 public samples (hotkeys 0-3, tempo 0) and their cost report
-uv run python -m kober.taskgen.measure --hotkeys 4 --emit corpus/sample-tasks \
-    --progress /tmp/kober-sample.progress --report /tmp/kober-sample-report.json
-# a fresh 128-task batch (hotkeys 4-19)
-uv run python -m kober.taskgen.measure --first-hotkey 4 --hotkeys 16 --emit /tmp/kober-batch128 \
-    --report /tmp/kober-batch128-report.json
-# the attacks, on both sets
-for d in corpus/sample-tasks /tmp/kober-batch128; do
-  uv run python -m kober.taskgen.attacks.invert --tasks $d --draws 64 --climb 300 --out $d-invert.json
-  uv run python -m kober.taskgen.attacks.header --tasks $d --out $d-header.json
-  uv run python -m kober.taskgen.attacks.helpers --tasks $d --out $d-helpers.json
-done
+PYTHONHASHSEED=0 uv run python -m kober.taskgen.measure --first-hotkey <h> --hotkeys 2 \
+    --emit out/<set> --progress out/<set>.progress --report out/<set>-shard-<h>.json
+uv run python -m kober.taskgen.attacks.invert --tasks out/<set> --draws 64 --climb 300 --solver-min-m 0.6 \
+    --out out/invert-<set>-<h>.json
 ```
 
-`measure` writes each hotkey's tasks as soon as they exist and resumes a killed run. The reports and attack summaries go into `docs/taskgen-measurements.json` and the tables here, exact matches included if there are any.
+and the merge job reruns `measure` over the combined progress records (which skips generation and writes the reports), then runs `attacks.header`, `attacks.helpers` and `python -m kober.taskgen.report`. `.github/workflows/ci.yml` has the exact commands.
 
 ## Attackers
 
@@ -200,7 +255,7 @@ done
 
 ## Sample tasks
 
-`corpus/sample-tasks/` holds 32 tasks from the public demo seed `kober-public-demo-seed-v1`: hotkeys `demo-hotkey-0` to `demo-hotkey-3`, tempo 0. Each task directory has `task.json` (exactly what a miner gets, minus the inline bytes), `target.o`, `context.h` and, because the seed is public, `secret.c` and `secret.json` (host, donors, operator log, similarities, resample statistics, task seed). See Measurements for their current state.
+`corpus/sample-tasks/` holds 32 tasks from the public demo seed `kober-public-demo-seed-v1`: hotkeys `demo-hotkey-0` to `demo-hotkey-3`, tempo 0. Each task directory has `task.json` (exactly what a miner gets, minus the inline bytes), `target.o`, `context.h` and, because the seed is public, `secret.c` and `secret.json` (host, donors, operator log, similarities, resample statistics, task seed). They come from the CI run described under Measurements, on the Season toolchain.
 
 ## Toolchain
 
@@ -215,8 +270,8 @@ The corpus image cache (`~/.cache/kober/taskgen/`) is keyed by the corpus digest
 ## Tests
 
 ```
-uv run pytest tests/taskgen -m "not slow"      # fast tests
-uv run pytest tests/taskgen -m slow            # regenerates all 32 samples twice (long)
+scripts/dev/linux.sh 'uv sync --frozen && ./toolchain/fetch.sh && uv run pytest -q -m "not slow" tests/taskgen'
+scripts/dev/linux.sh 'uv run pytest -q -m slow tests/taskgen'   # regenerates all 32 samples twice (long)
 ```
 
 They cover:
@@ -232,7 +287,8 @@ They cover:
 
 ## Known limits
 
-- **Not yet measured** (see Measurements). Until the samples are regenerated and attacked, there is no evidence yet that the new gates hold against the inversion attack. The resample gate stops what a draw-plus-climb finds; a smarter search, such as a solver over the synthesised fragments' constants, is not modelled.
-- **Cost.** About 70 CPU-seconds per issued task natively, and more with rejected attempts. That suits an offline base pool built once per season (proposal 4.3 step 4). The cheap per-validator final mutation layered on that pool is not built yet, so today every task pays the full gate.
+- **The attack measured is the one the gate already models.** The inversion attacker found nothing at m >= 0.6 on 160 tasks, but it searches the same grammar as the resample gate. Stronger attacks (a solver aimed at the synthesised fragments' constants, an LLM or decompiler pass, more compute) have not been measured.
+- **The host is still retrievable from `context.h`** in about half the tasks (see the header attack). Struct types are shuffled but not otherwise mutated.
+- **Cost.** About 110 CPU-seconds per issued task on the CI runners, more for `-O0` (8% to 11% of attempts pass). That suits an offline base pool built once per season (proposal 4.3 step 4). The cheap per-validator final mutation on top of that pool is not built, so today every task pays the full gate.
 - The corpus leans on crypto and libm code (BearSSL 41%, musl math 18%). More general-purpose sources (sqlite, lua, stb) would widen it.
-- A validator whose compiles keep hitting sandbox limits rejects more mutants and so may issue different tasks from a faster one. That changes which tasks are issued, never whether a gate is skipped.
+- A validator whose compiles keep hitting sandbox limits or host faults rejects more mutants, so it may issue different tasks from a faster one. That changes which tasks are issued, never whether a gate is skipped.

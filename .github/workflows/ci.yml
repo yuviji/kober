@@ -137,3 +137,14 @@ jobs:
         run: |
           nproc; free -m; swapon --show || true
           scripts/dev/linux.sh 'uv sync --frozen && ./toolchain/fetch.sh && uv run python toolchain/limitprobe.py'
+
+  ci-ok:
+    if: always()
+    needs: [changes, web, checker-taskgen, subnet, parity, limitprobe]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Fail if any job failed or was cancelled (skipped counts as success)
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          echo "$NEEDS" | python3 -c 'import json,sys; r={k:v["result"] for k,v in json.load(sys.stdin).items()}; print(r); sys.exit(any(v in ("failure","cancelled") for v in r.values()))'

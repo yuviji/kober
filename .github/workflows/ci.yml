@@ -10,6 +10,10 @@ on:
         description: Write the toolchain parity table on native x86-64 (toolchain/parity.py)
         type: boolean
         default: false
+      limitprobe:
+        description: Measure the two preprocessor bombs at 1, 2 and 4 workers on native x86-64 (toolchain/limitprobe.py)
+        type: boolean
+        default: false
       corpus_ref:
         description: Git ref holding corpus/units
         type: string
@@ -121,3 +125,15 @@ jobs:
         with:
           name: parity-amd64
           path: parity-amd64.tsv
+
+  limitprobe:
+    if: github.event_name == 'workflow_dispatch' && inputs.limitprobe
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Allow unprivileged user namespaces (bubblewrap sandbox)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Limit probe in the pinned Linux image
+        run: |
+          nproc; free -m; swapon --show || true
+          scripts/dev/linux.sh 'uv sync --frozen && ./toolchain/fetch.sh && uv run python toolchain/limitprobe.py'

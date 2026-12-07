@@ -160,7 +160,7 @@ gh run download <run id> -n parity-amd64
 scripts/dev/linux.sh 'uv run python toolchain/parity.py diff parity-amd64.tsv parity-arm64.tsv'
 
 # the preprocessor bombs at 1, 2 and 4 workers, on native x86-64
-gh workflow run ci.yml --ref lead/checker -f limitprobe=true
+gh workflow run ci.yml --ref main -f limitprobe=true
 ```
 
 ## Open points

@@ -102,6 +102,8 @@ jobs:
         run: |
           scripts/dev/linux.sh 'set -euo pipefail; exit 0'
           if scripts/dev/linux.sh 'set -euo pipefail; exit 1'; then echo "exit 1 was lost"; exit 1; fi
+          scripts/dev/linux.sh 'set -euo pipefail; DET=0; [ "$DET" -eq 0 ]'
+          if scripts/dev/linux.sh 'set -euo pipefail; DET=1; [ "$DET" -eq 0 ]'; then echo "DET=1 passed"; exit 1; fi
       - name: Tests in the pinned Linux image
         run: |
           if [ ! -f pyproject.toml ]; then echo "no Python package on this ref"; exit 0; fi

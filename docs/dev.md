@@ -12,6 +12,8 @@ scripts/dev/linux.sh            # interactive shell
 - The image (`scripts/dev/Dockerfile`) is Debian trixie for x86-64 with
   `gcc-13=13.3.0-16`, binutils, Python 3 and uv. On Apple Silicon it runs under
   Rosetta, about three to four times slower than native.
+- The checker needs `bwrap` and `prlimit` (util-linux, present on every
+  Debian and Ubuntu system) on the host.
 - bubblewrap comes from Debian bookworm (0.8). Trixie's 0.11 uses a mount
   syscall Rosetta does not translate. The sandbox is not part of any verdict.
 - The repository is mounted at its real path, so git worktrees resolve. The

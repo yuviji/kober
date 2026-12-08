@@ -1,9 +1,9 @@
 """PendingChecker: the checker slot of a validator that has no real checker yet.
 
-kober.checker needs the pinned x86-64 GCC 13 sandbox, which is not wired into
-the validator yet. This one carries the Season's own `checker_version` (the
-placeholder) so a validator on a live network can run, commit its config and
-set weights, but it judges nothing: it raises, and `load_components` refuses to
+For a validator host that has no pinned toolchain (use `--checker kober` where
+there is one). This one carries the Season's own `checker_version` so a
+validator on a live network can run, commit its config and set weights, but it
+judges nothing: it raises, and `load_components` refuses to
 pair it with a task source that issues tasks.
 """
 

@@ -80,10 +80,12 @@ class SeasonConfig:
     burn_uid_rule: str = "subnet_owner_hotkey"
 
     # The checker build every validator must run, part of the committed hash so
-    # a validator cannot swap checkers without changing its commitment. The
-    # placeholder stands until kober.checker is wired in; on any non-local
-    # network the validator refuses to run a checker whose version differs.
-    checker_version: str = "unpinned-placeholder"
+    # a validator cannot swap checkers without changing its commitment. It is
+    # what `kober checker-version` prints on a Season host (x86-64, pinned GCC
+    # 13, Python 3.13); an x86 CI test fails with the new value after any edit
+    # to kober/checker/*.py. On any non-local network the validator refuses to
+    # run a checker whose version differs.
+    checker_version: str = "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d"
 
     @property
     def q_target(self) -> float:

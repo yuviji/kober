@@ -32,4 +32,7 @@ packages = ["kober"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["slow: regenerates the whole demo sample twice (minutes); deselect with -m 'not slow'"]
+markers = [
+    "slow: regenerates the whole demo sample twice (minutes); deselect with -m 'not slow'",
+    "realcompile: compiles with the pinned toolchain on a four-unit corpus (seconds)",
+]

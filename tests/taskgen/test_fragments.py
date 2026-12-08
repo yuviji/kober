@@ -82,7 +82,10 @@ def test_sinks_are_only_names_whose_every_later_use_is_harmless():
     ("unsigned long x = a; unsigned long k = 0; while (k < b) { if (x) k++; } return k;", set()),  # gates progress
     ("unsigned long x = a; for (unsigned long i = 0; i < b; i++) { if (x > i) i--; } return b;", set()),
     ("unsigned long x = a; unsigned long k = 0; while (k < b) { k += x ? 1 : 2; } return k;", set()),  # ternary in a loop
-    ("unsigned long x = a; if (x > 3) b++; return b;", {"x"}),  # outside a loop it only steers a value
+    ("unsigned long x = a; if (x > 3) b++; return b;", {"x"}),
+    ("unsigned long x = a; unsigned long k = 0; while (k < b) { unsigned long t = x && k++; b += t; } return b;", set()),
+    ("unsigned long x = a; unsigned long k = 0; while (k < b) { unsigned long t = x || k++; b += t; } return b;", set()),
+    ("unsigned long x = a; unsigned long t = x && b; return t;", {"t", "x"}),  # outside a loop the value only flows on  # outside a loop it only steers a value
 ])
 def test_sink_analysis_cases(body, expect):
     src = ("unsigned long foo(unsigned long);\n"

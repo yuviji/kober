@@ -361,6 +361,8 @@ def safe_sinks(fd: c_ast.FuncDef, typedefs: dict, skip: set[int], unit_types: di
                 if p.op not in ("-", "~", "!", "+"):
                     return False
             elif isinstance(p, c_ast.BinaryOp):
+                if p.op in ("&&", "||") and name == "left" and in_loop(p):
+                    return False  # short-circuit: the left operand decides whether the right side's effects run
                 if p.op in _LEFT_ONLY:
                     if name != "left":
                         return False

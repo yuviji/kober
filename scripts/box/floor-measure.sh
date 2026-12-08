@@ -37,17 +37,17 @@ if [ "$dry" = 0 ]; then
   fi
 fi
 
-# Time per task: evaluations x ~0.05 to 0.2 s per sandboxed compile (about 0.05 s measured on an
-# Apple-silicon arm64 container with the cross compiler; the x86-64 box may differ, this is a guess).
+# Time per task: evaluations x ~0.07 to 0.2 s per sandboxed compile (0.07 to 0.19 s measured on one
+# throttled arm64 CPU with the cross compiler; the x86-64 box may differ, this is a guess).
 evals=$(( 2 * 6 + ${PERMUTE_EVALS:-300} ))
 if [ "$dry" = 1 ]; then n=${LIMIT:-$(( ungated > 0 ? ungated * 8 : 32 ))}; else
   n=$(find "$tasks" -maxdepth 2 -name task.json 2>/dev/null | wc -l); [ "$ungated" -gt 0 ] && n=$(( ungated * 8 ))
   [ -n "${LIMIT:-}" ] && [ "$LIMIT" -lt "$n" ] && n=$LIMIT
 fi
-lo=$(( n * evals * 5 / 100 / workers )); hi=$(( n * evals * 20 / 100 / workers ))
+lo=$(( n * evals * 7 / 100 / workers )); hi=$(( n * evals * 20 / 100 / workers ))
 echo "plan: $n tasks, up to $evals evaluations each, $workers workers"
 echo "estimate: floor run ${lo}s to ${hi}s; first run also builds the corpus image index (4 tiers x 1290 units, about 2 to 8 min)"
-[ "$ungated" -gt 0 ] && echo "ungated generation is serial (one hotkey at a time, resample gate off) and has no estimate yet; it resumes from groups.json if interrupted"
+[ "$ungated" -gt 0 ] && echo "ungated generation is serial and resumable; it took about 4 s per hotkey (8 tasks) in a smoke run on one arm64 CPU"
 
 run mkdir -p "$out"
 run uv sync --frozen

@@ -3,14 +3,16 @@
 #
 #   WORKERS=6 scripts/box/fraghard-measure.sh            # full run, about 14.5 hours at 6 workers
 #   scripts/box/fraghard-measure.sh --dry-run            # print the commands and estimates, run nothing
+#   scripts/box/fraghard-measure.sh --summary-only       # rewrite summary.md from the existing reports, nothing else
 #
 # Run it from anywhere inside the worktree; it changes to the worktree root. Everything it writes goes to
 # .kt/box-fraghard/ (reports, timestamped logs, phase-N.done markers, summary.md), except phase 1, which replaces
 # corpus/sample-tasks with the regenerated samples and deletes corpus/PRE_HARDENING_SAMPLES. A rerun skips every phase
 # whose marker exists, and inside a phase skips every attack whose report already exists and resumes generation from
 # measure's per-hotkey progress records; delete .kt/box-fraghard/phase-N.done to redo a phase. State from another
-# commit is refused (remove .kt/box-fraghard first). Commit the regenerated samples and
-# docs/taskgen.md yourself afterwards. Pass criteria (i)-(iii) are the ones in docs/taskgen.md "Fragment hardening".
+# commit is refused (remove .kt/box-fraghard first). Committing the regenerated samples moves HEAD, which makes a
+# later rerun refuse the old state: so commit them (and docs/taskgen.md) only after summary.md is final, and use
+# --summary-only to rewrite summary.md from the existing reports (it skips the commit check) before that. Pass criteria (i)-(iii) are the ones in docs/taskgen.md "Fragment hardening".
 #
 # Environment:
 #   WORKERS        parallel workers for every phase (default 6; must not exceed the box's cores, because the harvest
@@ -22,10 +24,12 @@
 set -euo pipefail
 
 DRY=0
+SUMMARY_ONLY=0
 case "${1:-}" in
   --dry-run) DRY=1 ;;
+  --summary-only) SUMMARY_ONLY=1 ;;
   "") ;;
-  *) echo "usage: $0 [--dry-run]" >&2; exit 2 ;;
+  *) echo "usage: $0 [--dry-run | --summary-only]" >&2; exit 2 ;;
 esac
 
 cd "$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"
@@ -273,6 +277,17 @@ PY
   say "wrote $OUT/summary.md"
 }
 
+positive_int() {  # positive_int NAME VALUE
+  case "$2" in ''|*[!0-9]*|0|0[0-9]*) echo "$1 must be a positive integer (got '$2')" >&2; exit 2 ;; esac
+}
+
+validate() {
+  positive_int WORKERS "$WORKERS"
+  positive_int PHASE4_HOURS "$PHASE4_HOURS"
+  positive_int HARVEST_SECONDS "$HARVEST_SECONDS"
+  [ -z "${HARVEST4:-}" ] || positive_int HARVEST4 "$HARVEST4"
+}
+
 preflight() {
   [ "$DRY" = 1 ] && return 0
   [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] || { echo "needs a native x86-64 Linux box (found $(uname -s) $(uname -m))" >&2; exit 1; }
@@ -301,6 +316,12 @@ print("preflight: sandboxed compile ok,", len(obj), "byte object")
 PY
 }
 
+validate
+if [ "$SUMMARY_ONLY" = 1 ]; then
+  [ -d "$OUT" ] || { echo "no $OUT to summarise" >&2; exit 1; }
+  summary
+  exit 0
+fi
 preflight
 W=$WORKERS
 p1=$(awk -v w="$W" -v c="$GEN_CPU_PER_TASK" 'BEGIN { print int(2 * 32 * c / w) }')

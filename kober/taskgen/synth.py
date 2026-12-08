@@ -20,7 +20,10 @@ object:
   signed and unsigned mixes, comparisons that feed arithmetic, nested and
   early-exit counted loops and small switches.
 
-Every operation is defined for every input: arithmetic is on unsigned
+Every operation is defined for every input, given a valid pointer wherever
+a fragment reads through a pointer parameter the host does not test (it
+reads fields and bytes up to offset 15, which assumes the caller passes a
+valid pointer, as the host itself does): arithmetic is on unsigned
 operands (signed casts only feed comparisons, `>>`, and division or modulo
 by a positive constant), shift counts are constants in range, divisors are
 non-zero constants, every loop is counted, and a host local is written only
@@ -101,7 +104,7 @@ def pointer_hazards(fd: c_ast.FuncDef, skip: set[int]) -> set[str]:
 
     Dereferencing a pointer the host also tests for null lets GCC conclude the pointer is non-null and delete the
     host's null branch (or, inside the branch that proved it null, the whole block: a `ud2`). So a parameter is a
-    hazard when it appears in any condition (`if`, loop, ternary, `&&`, `||`, `!`) other than as the base of a
+    hazard when it is an argument of any call (the callee may test it), appears in any condition (`if`, loop, ternary, `&&`, `||`, `!`) other than as the base of a
     member access, index or `*`, or when the host writes it (`p = ...`, `p++`, `&p`). The test is deliberately
     coarse: when in doubt the pointer is dropped.
     """
@@ -131,6 +134,8 @@ def pointer_hazards(fd: c_ast.FuncDef, skip: set[int]) -> set[str]:
             p = parent.get(id(child))
             if p is None:
                 return False
+            if isinstance(p, c_ast.FuncCall) and child is p.args:
+                return True  # a callee may test it (an inlined `q != 0` helper has the same effect as `p == 0` here)
             if isinstance(p, (c_ast.If, c_ast.While, c_ast.DoWhile, c_ast.For)) and child is getattr(p, "cond", None):
                 return True
             if isinstance(p, c_ast.TernaryOp) and child is p.cond:
@@ -283,9 +288,9 @@ def safe_sinks(fd: c_ast.FuncDef, typedefs: dict, skip: set[int], unit_types: di
     signed 64-bit) and `/`, `%`, shifts with the name on the left. The value
     of an assignment or ternary is followed to wherever it goes. Anything
     else (an index, a pointer, a call argument, a loop condition, a shift
-    count or divisor, an address, a store through a pointer, an `if` or
-    `switch` condition whose branch can break, continue, goto or return inside
-    a loop or a function with a goto) disqualifies it, so overwriting the
+    count or divisor, an address, a store through a pointer, an `if`, `switch`
+    or ternary condition inside a loop, or an `if` or `switch` condition whose
+    branch can jump in a function with a goto) disqualifies it, so overwriting the
     name can neither introduce undefined behaviour nor change how often a
     host loop runs.
     """
@@ -366,10 +371,12 @@ def safe_sinks(fd: c_ast.FuncDef, typedefs: dict, skip: set[int], unit_types: di
                     if not _benign(other, all_types, typedefs):
                         return False
             elif isinstance(p, c_ast.TernaryOp):
-                pass  # the chosen value is derived from the use: follow it
+                if in_loop(p):
+                    return False  # a condition inside a loop can change how often it runs (`if (x) k++;`)
+                # otherwise the chosen value is derived from the use: follow it
             elif isinstance(p, (c_ast.If, c_ast.Switch)):
-                # a condition that can leave or repeat a loop (or a goto region) fixes how often the host loop runs
-                return name == "cond" and not (jumps(p) and (in_loop(p) or has_goto))
+                # a condition inside a loop can change how often it runs (a jump, or a counter bumped under it); a condition that can jump in a function with a goto can repeat a goto loop
+                return name == "cond" and not in_loop(p) and not (jumps(p) and has_goto)
             elif isinstance(p, c_ast.Return):
                 return True
             elif isinstance(p, c_ast.Cast):

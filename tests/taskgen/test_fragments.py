@@ -25,7 +25,7 @@ unsigned long host(struct ctx *c, const unsigned char *buf, unsigned int n)
   unsigned int mix = c->a ^ 7u;
   for (unsigned int i = 0; i < n; i++) {
     sum += buf[i] * mix;
-    if (sum & 1) mix += 3u;
+    if (buf[i] & 1) mix += 3u;
   }
   if (mix > 100u) sum ^= c->b;
   return sum + mix;
@@ -77,8 +77,12 @@ def test_sinks_are_only_names_whose_every_later_use_is_harmless():
     ("unsigned long x = a; again: b++; x--; if (x) goto again; return b;", set()),
     ("unsigned long x = a; while (b < 9) { b++; if (x == 3) continue; b += 2; } return b;", set()),
     ("unsigned long x = a; for (unsigned long i = 0; i < b; i++) { if (x == 3) return i; } return b;", set()),
-    # an `if` inside a loop that only assigns cannot change the trip count
-    ("unsigned long x = a; for (unsigned long i = 0; i < b; i++) { if (x == 3) b += 0; } return b;", {"x"}),
+    # any condition inside a loop is out, even one that only assigns
+    ("unsigned long x = a; for (unsigned long i = 0; i < b; i++) { if (x == 3) b += 0; } return b;", set()),
+    ("unsigned long x = a; unsigned long k = 0; while (k < b) { if (x) k++; } return k;", set()),  # gates progress
+    ("unsigned long x = a; for (unsigned long i = 0; i < b; i++) { if (x > i) i--; } return b;", set()),
+    ("unsigned long x = a; unsigned long k = 0; while (k < b) { k += x ? 1 : 2; } return k;", set()),  # ternary in a loop
+    ("unsigned long x = a; if (x > 3) b++; return b;", {"x"}),  # outside a loop it only steers a value
 ])
 def test_sink_analysis_cases(body, expect):
     src = ("unsigned long foo(unsigned long);\n"
@@ -362,6 +366,20 @@ unsigned int f(struct s *p, unsigned int n)
   return r + p->b;
 }
 """,
+    "inlined-helper": """
+struct s { unsigned int a; unsigned int b; };
+static int ok(const struct s *q) { return q != 0; }
+unsigned int f(struct s *p, unsigned int n)
+{
+  unsigned int r = n;
+  if (!ok(p)) {
+    r = r + 1u;
+    return r;
+  }
+  r = r ^ p->a;
+  return r;
+}
+""",
     "walk": """
 struct node { struct node *next; unsigned int v; };
 unsigned int f(struct node *p, unsigned int n)
@@ -405,3 +423,5 @@ def test_an_untested_pointer_is_still_dereferenced():
     assert any(l["field_reads"] for _, _, c in fragments(30) for l in c["synth_log"])
     _, fd2, _ = prepared(NULL_HOSTS["walk"], "f")
     assert pointer_hazards(fd2, set()) == {"p"}
+    _, fd3, _ = prepared(NULL_HOSTS["inlined-helper"], "f")
+    assert pointer_hazards(fd3, set()) == {"p"}  # passed to a call

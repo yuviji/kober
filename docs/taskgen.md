@@ -302,7 +302,13 @@ uv run python -m kober.taskgen.attacks.invert --tasks out/<set> --draws 64 --cli
 
 (the full scope runs the first attack only, with `--solver-min-m 0.6` and no cap). The merge job reruns `measure` over the combined progress records (which skips generation and writes the reports), then runs `attacks.header`, `attacks.helpers` and `python -m kober.taskgen.report` (`--samples-only` merges the new sample numbers into the existing measurements file and keeps its batch). `.github/workflows/ci.yml` has the exact commands.
 
-**Re-measurement of the hardened generator (pending; run on a native x86-64 box, not a Mac).** From the worktree root, with `./toolchain/fetch.sh` done and `--workers 4` on a 4+ core machine:
+**Re-measurement of the hardened generator (pending; run on a native x86-64 box, not a Mac).** One script runs all of it:
+
+```
+WORKERS=6 scripts/box/fraghard-measure.sh          # scripts/box/fraghard-measure.sh --dry-run prints the commands and estimates
+```
+
+It needs a native x86-64 Linux box with `bwrap` and `uv`, no Docker, and runs four resumable phases (a `phase-N.done` marker under `.kt/box-fraghard/` skips a finished phase on rerun): (1) regenerate the 32 samples into `corpus/sample-tasks` (deleting `corpus/PRE_HARDENING_SAMPLES`) and the determinism recheck under another `PYTHONHASHSEED`; (2) the fragments, invert and e2e attacks (harvest 600 s per task), header and helpers on the samples; (3) the 128-task batch; (4) the fragments and e2e attacks and the header attack on the batch. Phase 4's harvest budget is derived so the phase takes about `PHASE4_HOURS` (default 8) at `WORKERS` workers: 525 CPU-seconds per task per attack at 6 workers, **below the 600 CPU-second target of criterion (i)**, so a zero on the batch at that budget does not satisfy (i) there; the script prints the implied budget and records it in `.kt/box-fraghard/phase4-budget.json` and `summary.md`. The per-phase time estimates it prints are assumptions (250 CPU-seconds per generated task, attacks spending their whole budget), not measurements. It ends with `.kt/box-fraghard/summary.md`: the criteria readings, measured numbers, commit SHA, commands and wall times. Nothing in this document is a measured claim about the hardened generator until that run is committed. The commands it runs, for reference (`--workers 4` on a 4+ core machine):
 
 ```
 # 1. the 32 public samples, regenerated into corpus/sample-tasks (replaces the pre-hardening tasks)

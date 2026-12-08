@@ -111,6 +111,8 @@ def harvest(cur, cur_r: tuple, target: FunctionImage, seconds: float,
         extra = {x for x in have if have[x] > Counter(tgt)[x]}
         sites = list(range(n_sites(cur)))
         old_vals = {k: value_at(cur, k) for k in sites}
+        if res.passes == 1:  # every site's candidate count up front, so a pass-1 cap cannot overstate the share tried
+            res.values_total = sum(len(ranked_values(tgt, have, old_vals[k])) for k in sites)
         suspect = [k for k in sites if any(old_vals[k] in source_values(x) for x in extra)]
         rest = order([k for k in sites if k not in set(suspect)])
         improved = False
@@ -123,8 +125,6 @@ def harvest(cur, cur_r: tuple, target: FunctionImage, seconds: float,
             cap = max(1, int(left / max(1, len(todo) - pos) / avg))
             old = value_at(cur, k)
             vals = ranked_values(tgt, have, old)
-            if res.passes == 1:
-                res.values_total += len(vals)
             best = None
             for v in vals[:cap]:
                 t0 = time.perf_counter()

@@ -19,11 +19,16 @@ Two attacker models:
   layouts, data values, string literals) and function signatures. A real
   miner reads all of these off `context.h` and the object's data, so this is
   an upper bound on that work, given for free.
-- `e2e`: no oracle input at all. The host is the header attack's top-ranked unit and the donors are drawn from
-  the next-ranked ones (no visible seed, no signatures, no fragment stream, every draw re-randomised); half of the
-  climb steps propose a fresh fragment from the published `synth.py` grammar instead of a host edit. The
-  immediate-harvest solver then reads the constants off the object. It has no template-matching lifter: a fragment
-  is found only if a random proposal happens to improve m.
+- `e2e`: the public layout is given for free, as in `oracle` (the visible seed, which fixes struct field order,
+  data and literals, and the signatures; a real miner reads all of this off `context.h` and the object), but the
+  true host, donors and fragment stream stay hidden: the host is the header attack's top-ranked unit and the donors
+  are drawn from the next-ranked ones, and every draw re-randomises everything else. Half of the climb steps
+  propose a fresh fragment from the published `synth.py` grammar instead of a host edit. The immediate-harvest
+  solver then reads the constants off the object. It has no template-matching lifter: a fragment is found only if
+  a random proposal happens to improve m. Each row records `host_guess_correct` (was the header top-1 the true
+  host) and `donor_guesses_hit`, computed from `secret.json` after the attack, for analysis only. With a wrong host
+  guess an exact match is out of reach whatever the fragments are, so read criterion (ii) together with the
+  `host_guess_correct` rate.
 - `fragments`: `oracle`, plus the task's true synthesised fragments (the
   stream they are drawn from is handed over, so every draw carries the same
   fragment text the task has). This models a miner who lifted the fragments
@@ -98,15 +103,20 @@ def _attack(job: tuple) -> dict:
     h = sym[3:]
     target = tc.image((Path(td) / "target.o").read_bytes(), sym)
     visible = sigs = frag = None
-    if mode == "e2e":  # nothing from secret.json: the header attack's ranking supplies host and donors
+    if mode == "e2e":  # the header attack's ranking supplies host and donors; secret.json is not read for them
         ranked = [CORPUS.by_id[u] for u in guesses]
         host = ranked[0]
         configs = [[ranked[1]], [ranked[1], ranked[2]], [ranked[2]], [ranked[3]]]
     else:
         host = CORPUS.by_id[sec["host"]]
         configs = [[CORPUS.by_id[d] for d in sec["donors"]]]
-    if mode in ("oracle", "fragments"):  # what context.h and the object's data show, taken from the task's own mutant
-        own = mutant_for(sec, host, configs[0])
+    if mode in ("oracle", "fragments", "e2e"):
+        # What context.h and the object's data show (public layout, given for free). In e2e the mutant is rebuilt
+        # from the true host only to read these two values off it; the attack's own host and donors stay the guess.
+        if mode == "e2e":
+            own = mutant_for(sec, CORPUS.by_id[sec["host"]], [CORPUS.by_id[d] for d in sec["donors"]])
+        else:
+            own = mutant_for(sec, host, configs[0])
         visible, sigs = own.visible, signatures(own.unit)
         if mode == "fragments":
             frag = fragment_seed(sec)
@@ -125,6 +135,9 @@ def _attack(job: tuple) -> dict:
     res = [r for r in (draw(i) for i in range(draws)) if r]
     out = {"task": t["id"], "tier": tier, "n_insns": pub["n_insns"], "mode": mode, "draws_compiled": len(res),
            "draw_exact": sum(1 for r, _ in res if r[0])}
+    if mode == "e2e":
+        out["host_guess_correct"] = guesses[0] == sec["host"]
+        out["donor_guesses_hit"] = len(set(guesses[1:]) & set(sec["donors"]))
     if not res:
         out.update(exact=False, best_m=0.0, best_mnemonic=0.0, seconds=round(time.perf_counter() - started, 1))
         return out
@@ -250,7 +263,7 @@ def main() -> None:
     ap.add_argument("--solver-seconds", type=float, default=0,
                     help="stop the constant solver after this many seconds per task (default 0: no cap)")
     ap.add_argument("--harvest-seconds", type=float, default=600,
-                    help="CPU budget per task for the immediate-harvest solver, run after the climb and the "
+                    help="wall-clock budget per task (per worker) for the immediate-harvest solver, run after the climb and the "
                          "bit-flip solver (default 600; 0 disables)")
     ap.add_argument("--workers", type=int, default=available_cpus())
     ap.add_argument("--out", type=Path)
@@ -279,6 +292,7 @@ def main() -> None:
         "solver_seconds": args.solver_seconds,
         "harvest_seconds": args.harvest_seconds,
         "harvest_ran": sum("harvest" in r for r in rows),
+        "host_guess_correct": sum(bool(r.get("host_guess_correct")) for r in rows) if args.mode == "e2e" else None,
         "harvest_all_sites_tried": sum("harvest" in r and r["harvest"]["sites_tried"] == r["harvest"]["sites_total"]
                                        for r in rows),
         "harvest_sites_tried_share": round(

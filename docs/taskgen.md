@@ -118,6 +118,7 @@ A mutant is issued only if, at its tier, all of these hold (`gate.py`, cheapest 
 | `compile` | the stripped source compiles and defines the target | the task must be solvable from C |
 | `too_short` / `too_long` | 12 <= instructions <= 1,000 | proposal 4.3 floor; the cap keeps regular tasks out of the long-horizon tier |
 | `bytes_equal` | not the checker's exact match to the unmutated host | otherwise the original is the answer |
+| `ud2_trap` | no `ud2` the unmutated host's function lacks | GCC proved undefined behaviour in the mutant and trapped on it; the fragment (and part of the host) is gone |
 | `close_to_original` | m(target, host) <= 0.6 | proposal 4.3 |
 | `close_to_corpus` | m(target, nearest corpus function or corpus helper) < 0.6 | proposal 4.3 |
 | `helper_in_corpus` | no surviving helper is an exact match to any function the corpus compiles to | a pasted corpus helper is free credit, and its hash names the host |

@@ -58,6 +58,8 @@ jobs:
               - 'kober/**'
               - 'tests/checker/**'
               - 'tests/taskgen/**'
+              - 'tests/floor/**'
+              - 'subnet/kober_subnet/**'
               - 'toolchain/**'
               - 'corpus/**'
               - 'pyproject.toml'

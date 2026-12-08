@@ -315,8 +315,8 @@ def load_components(
     task pool off a dev chain)."""
     if checker == "pending" and task_source == "pool":
         raise SystemExit("--task-source pool needs a real checker: use --checker kober (--checker pending judges nothing)")
-    if task_source == "dev" and checker not in ("dev", "kober"):
-        raise SystemExit("--task-source dev goes with --checker dev or kober (the dev tasks are localnet-only)")
+    if task_source == "dev" and checker != "dev":
+        raise SystemExit("--task-source dev goes with --checker dev (the dev tasks use dev flags, not the Season's)")
     if task_source == "pool":
         if not pool_dir or ledger is None:
             raise SystemExit("--task-source pool needs --pool-dir")

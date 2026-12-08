@@ -100,9 +100,16 @@ def _toolchain(args: argparse.Namespace) -> int:
 
 
 def _checker_version(args: argparse.Namespace) -> int:
-    from kober.checker import checker_version
+    from kober.checker import TOOLCHAIN_ID, checker_version
+    from kober.checker.toolchain import SEASON_TOOLCHAIN_ID
 
     print(checker_version())
+    if TOOLCHAIN_ID != SEASON_TOOLCHAIN_ID:
+        print(
+            f"kober: warning: this is not a Season host (toolchain {TOOLCHAIN_ID}, Season {SEASON_TOOLCHAIN_ID}); "
+            "do not use this string as the pin",
+            file=sys.stderr,
+        )
     return 0
 
 

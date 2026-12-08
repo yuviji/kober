@@ -126,8 +126,10 @@ its own pool from its own seed.
 ### The real checker
 
 `--checker kober` runs `kober.checker` (allow-list, bubblewrap sandbox, pinned GCC 13) on the validator host. It
-needs the pinned x86-64 toolchain (`uv run kober toolchain fetch`) and refuses to start anywhere else (an Apple
-Silicon Mac, an emulated x86 process). Target objects and symbols come from the pool task; a missing toolchain or an
+needs the pinned x86-64 toolchain (`uv run kober toolchain fetch`) and refuses to start anywhere else (a Mac, an
+emulated x86 process): at startup it fetches and verifies the toolchain and checks a probe function exact against
+itself. Season hosts run Python 3.13 on native x86-64 Linux (`subnet/.python-version`); `uv run --project subnet kober
+checker-version` must print exactly `SEASON_1.checker_version`. `--task-source dev` goes only with `--checker dev`. Target objects and symbols come from the pool task; a missing toolchain or an
 unusable target object is a validator fault and the check is recorded as not judged, never as a miner's zero.
 
 `SEASON_1.checker_version` in `subnet/kober_subnet/config.py` is the exact string `kober checker-version` prints on

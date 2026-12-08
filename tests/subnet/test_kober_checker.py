@@ -41,7 +41,7 @@ needs_toolchain = pytest.mark.skipif(not _toolchain_ok(), reason="needs the pinn
 def make_task() -> Task:
     req = TaskRequest(
         task_id="t1", round=1, object_b64=base64.b64encode(b"OBJ").decode(), symbol="fn_x", tier="O2",
-        flags=("-c", "-O2"), context_header="/* ctx */", deadline_block=0,
+        flags=tuple(kc.compile_flags("O2")), context_header="/* ctx */", deadline_block=0,
     )
     return Task(request=req, instruction_count=10, source="int fn_x(void){return 1;}")
 
@@ -50,6 +50,14 @@ def kv(**kw):
     base = dict(task_id="t1", hotkey="", exact=False, m=0.0, reject_reason=None, checker_version="V", status="judged")
     fields = {**base, **kw}
     return SimpleNamespace(**fields, judged=fields["status"] == "judged")
+
+
+def _fake_host(monkeypatch):
+    """A host that can compile: Linux, a verified toolchain, a probe object."""
+    monkeypatch.setattr(kober_checker, "_is_linux", lambda: True)
+    monkeypatch.setattr(kober_checker.toolchain, "root_dir", lambda *a, **k: Path("/nowhere"))
+    monkeypatch.setattr(kober_checker.kc, "checker_version", lambda: "V")
+    monkeypatch.setattr(kober_checker.kc, "compile_target", lambda *a, **k: kc.CompileResult(obj=b"PROBE", reject_reason=None))
 
 
 @pytest.fixture
@@ -63,7 +71,7 @@ def mocked(monkeypatch):
             raise result["v"]
         return result["v"]
 
-    monkeypatch.setattr(kober_checker.kc, "checker_version", lambda: "V")
+    _fake_host(monkeypatch)
     monkeypatch.setattr(kober_checker.kc, "check", fake_check)
     return calls, result
 
@@ -74,7 +82,7 @@ def test_judged_exact_and_arguments(mocked):
     assert chk.version == "V" and chk.dev_only is False
     v = chk.check(make_task(), "src")
     assert (v.exact, v.m, v.reject_reason, v.status, v.checker_version) == (True, 1.0, None, JUDGED, "V")
-    ((args, kw),) = calls
+    args, kw = calls[-1]  # calls[0] is the startup probe
     assert args == (b"OBJ", "fn_x", "src", "O2")
     assert kw == {"context_header": "/* ctx */", "task_id": "t1"}
 
@@ -92,30 +100,65 @@ def test_judged_reject_and_near_miss(mocked):
 
 def test_not_judged_is_not_a_miner_zero(mocked):
     _, result = mocked
+    chk = KoberChecker()
     result["v"] = kv(status="not_judged", reject_reason="wall_clock")
-    v = KoberChecker().check(make_task(), "s")
+    v = chk.check(make_task(), "s")
     assert v.status == NOT_JUDGED and not v.judged and v.reject_reason == "wall_clock"
 
 
 @pytest.mark.parametrize("exc", [kc.ToolchainError("gone"), kc.ExtractError("missing_symbol", "bad target")])
 def test_validator_side_faults_raise(mocked, exc):
     _, result = mocked
+    chk = KoberChecker()
     result["v"] = exc
     with pytest.raises(type(exc)):
-        KoberChecker().check(make_task(), "s")
+        chk.check(make_task(), "s")
+
+
+def test_mismatched_flags_are_a_validator_fault(mocked):
+    calls, _ = mocked
+    task = make_task()
+    bad = Task(request=TaskRequest(**{**task.request.__dict__, "flags": ("-c", "-O2")}), instruction_count=1, source="")
+    n = len(calls)
+    with pytest.raises(kc.ToolchainError, match="flags"):
+        KoberChecker().check(bad, "s")
+    assert len(calls) == n + 1  # only the probe ran; the miner's source never compiled
 
 
 def test_construction_fails_without_the_toolchain(monkeypatch):
-    def boom():
+    _fake_host(monkeypatch)
+
+    def boom(*a, **k):
         raise kc.ToolchainError("no pinned toolchain")
 
-    monkeypatch.setattr(kober_checker.kc, "checker_version", boom)
+    monkeypatch.setattr(kober_checker.toolchain, "root_dir", boom)
     with pytest.raises(kc.ToolchainError):
         KoberChecker()
 
 
+def test_construction_refuses_non_linux(monkeypatch):
+    _fake_host(monkeypatch)
+    monkeypatch.setattr(kober_checker, "_is_linux", lambda: False)
+    with pytest.raises(kc.ToolchainError, match="Linux"):
+        KoberChecker()
+
+
+def test_construction_refuses_a_failed_probe(mocked):
+    _, result = mocked
+    result["v"] = kv(m=0.5)
+    with pytest.raises(kc.ToolchainError, match="probe"):
+        KoberChecker()
+
+
+@pytest.mark.skipif(_toolchain_ok(), reason="this host can compile; the refusal is for hosts that cannot")
+def test_load_components_kober_refuses_this_host_unmocked():
+    with pytest.raises(SystemExit, match="refusing to start"):
+        load_components("none", "kober", "test", SEASON_1)
+
+
 def test_load_components_kober(monkeypatch, tmp_path):
-    monkeypatch.setattr(kober_checker.kc, "checker_version", lambda: "V")
+    _fake_host(monkeypatch)
+    monkeypatch.setattr(kober_checker.kc, "check", lambda *a, **k: kv(exact=True, m=1.0))
     _, chk = load_components("none", "kober", NET, SEASON_1)
     assert isinstance(chk, KoberChecker)
     with pytest.raises(SystemExit, match="--checker kober"):
@@ -124,13 +167,9 @@ def test_load_components_kober(monkeypatch, tmp_path):
         load_components("dev", "pending", NET, SEASON_1)
 
 
-def test_load_components_kober_refuses_a_host_without_the_toolchain(monkeypatch):
-    def boom():
-        raise kc.ToolchainError("no pinned toolchain")
-
-    monkeypatch.setattr(kober_checker.kc, "checker_version", boom)
-    with pytest.raises(SystemExit, match="pinned toolchain"):
-        load_components("none", "kober", NET, SEASON_1)
+def test_dev_tasks_refuse_the_season_checker():
+    with pytest.raises(SystemExit, match="--checker dev"):
+        load_components("dev", "kober", NET, SEASON_1)
 
 
 # Real checker (x86 CI job)

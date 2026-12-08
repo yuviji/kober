@@ -148,19 +148,19 @@ report that it could not start `cc1` or `as` is `host_os_error`
 
 ```sh
 # arm64 (or any host), in the dev container
-git fetch origin lead/taskgen
+git fetch origin main
 scripts/dev/linux.sh 'uv sync --frozen && ./toolchain/fetch.sh &&
-  uv run python toolchain/parity.py table --out parity-arm64.tsv --jobs 2 --corpus-ref origin/lead/taskgen'
+  uv run python toolchain/parity.py table --out parity-arm64.tsv --jobs 2 --corpus-ref origin/main'
 
 # native x86-64, on CI
-gh workflow run ci.yml --ref lead/checker -f parity=true -f corpus_ref=origin/lead/taskgen
+gh workflow run ci.yml --ref main -f parity=true -f corpus_ref=origin/main
 gh run download <run id> -n parity-amd64
 
 # compare (exit 1 on any difference); also reads the committed .tsv.gz tables
 scripts/dev/linux.sh 'uv run python toolchain/parity.py diff parity-amd64.tsv parity-arm64.tsv'
 
 # the preprocessor bombs at 1, 2 and 4 workers, on native x86-64
-gh workflow run ci.yml --ref lead/checker -f limitprobe=true
+gh workflow run ci.yml --ref main -f limitprobe=true
 ```
 
 ## Open points

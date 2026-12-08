@@ -330,7 +330,7 @@ uv run python -m kober.taskgen.attacks.helpers --tasks <A> --out out/helpers-<se
 # 4. determinism: step 1 again under PYTHONHASHSEED=12345 into out/recheck, then diff -r corpus/sample-tasks out/recheck
 ```
 
-Read from the reports: acceptance and rejection reasons (watch `fragoracle_*`, and failed tasks: with the oracle in the gate a host may exhaust its 64 attempts), seconds and evaluations per issued task, the fragment oracle and e2e attackers' exact, s > 0 and m >= 0.6 counts, and `harvest_all_sites_tried` and `harvest_sites_tried_share`. Measure the gate's cost once with `ResampleGate(fragment_oracle=False)` on a few hotkeys to separate the oracle's share. Until step 1 has regenerated and committed the samples, `corpus/PRE_HARDENING_SAMPLES` exists and the slow regeneration test in `tests/taskgen/test_samples.py` is a strict xfail (the samples still verify, but the current generator no longer reproduces them); regenerating deletes the marker and the test is enforced from then on.
+Read from the reports: acceptance and rejection reasons (watch `fragoracle_*`, and failed tasks: with the oracle in the gate a host may exhaust its 64 attempts), seconds and evaluations per issued task, the fragment oracle and e2e attackers' exact, s > 0 and m >= 0.6 counts, and `harvest_all_sites_tried` and `harvest_sites_tried_share`. Measure the gate's cost once with `ResampleGate(fragment_oracle=False)` on a few hotkeys to separate the oracle's share. Until step 1 has regenerated and committed the samples, `corpus/PRE_HARDENING_SAMPLES` exists and the slow comparison test in `tests/taskgen/test_samples.py` is a strict xfail (the two-hash-seed agreement test is always enforced) (the samples still verify, but the current generator no longer reproduces them); regenerating deletes the marker and the test is enforced from then on.
 
 ## Attackers
 
@@ -369,7 +369,7 @@ They cover:
 - batch determinism, different hotkeys and tempos getting different tasks, and every issued task carrying the Season 1 flags and verifying with `kober.checker.check`;
 - each gate rejecting what it should: identical, does not compile, too short, one edit from the original, another corpus function, an unmutated surviving helper, a corpus table, a target a grammar draw reproduces;
 - strip removing searchable names, and the header holding no initial values and following the seed's order;
-- every committed sample verifying with the checker, and all 32 regenerating byte for byte, `secret.c` included, in two processes with different `PYTHONHASHSEED` values (a strict xfail while `corpus/PRE_HARDENING_SAMPLES` exists);
+- every committed sample verifying with the checker, and all 32 regenerating byte for byte, `secret.c` included, in two processes with different `PYTHONHASHSEED` values (the hash-seed agreement test is always enforced; the comparison with the committed samples is a strict xfail while `corpus/PRE_HARDENING_SAMPLES` exists);
 - the notices bundle being current and named by every sample.
 
 ## Known limits

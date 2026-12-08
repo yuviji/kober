@@ -314,9 +314,9 @@ def load_components(
     Validator.require_chain refuses anything but a dev chain once connected (it also refuses a public
     task pool off a dev chain)."""
     if checker == "pending" and task_source == "pool":
-        raise SystemExit("--task-source pool needs a real checker; --checker pending judges nothing")
+        raise SystemExit("--task-source pool needs a real checker: use --checker kober (--checker pending judges nothing)")
     if task_source == "dev" and checker != "dev":
-        raise SystemExit("--task-source dev goes with --checker dev (both are localnet-only)")
+        raise SystemExit("--task-source dev goes with --checker dev (the dev tasks use dev flags, not the Season's)")
     if task_source == "pool":
         if not pool_dir or ledger is None:
             raise SystemExit("--task-source pool needs --pool-dir")
@@ -342,7 +342,16 @@ def load_components(
         from .dev.checker import GccExactChecker
 
         return source, GccExactChecker(network)
-    raise SystemExit(f"no checker {checker!r} is wired yet (dev, pending)")
+    if checker == "kober":
+        from kober.checker import ToolchainError
+
+        from .kober_checker import KoberChecker
+
+        try:
+            return source, KoberChecker()
+        except ToolchainError as e:
+            raise SystemExit(f"refusing to start: --checker kober needs the pinned toolchain on this host: {e}") from None
+    raise SystemExit(f"no checker {checker!r} is wired yet (dev, pending, kober)")
 
 
 class Validator:
@@ -935,8 +944,9 @@ def main() -> None:
     p.add_argument("--task-source", choices=["dev", "pool", "none"], required=True,
                    help="dev: public-seed templates, localnet only; pool: a directory of private pre-generated "
                         "tasks (--pool-dir); none: issue nothing, every round holds its weights")
-    p.add_argument("--checker", choices=["dev", "pending"], required=True,
-                   help="dev: token-blacklist GCC checker, localnet only; pending: judges nothing (use with --task-source none)")
+    p.add_argument("--checker", choices=["dev", "pending", "kober"], required=True,
+                   help="dev: token-blacklist GCC checker, localnet only; pending: judges nothing (use with --task-source none); "
+                        "kober: the real checker (kober.checker, pinned GCC 13; x86-64 Season hosts only)")
     p.add_argument("--pool-dir", help="the task pool for --task-source pool (what kober.taskgen.measure --emit writes)")
     p.add_argument("--state-dir", default="~/.kober-localnet/validator")
     p.add_argument("--rounds", type=int, default=0, help="stop after N rounds (0 = forever)")

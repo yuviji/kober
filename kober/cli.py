@@ -99,6 +99,20 @@ def _toolchain(args: argparse.Namespace) -> int:
     return 0
 
 
+def _checker_version(args: argparse.Namespace) -> int:
+    from kober.checker import TOOLCHAIN_ID, checker_version
+    from kober.checker.toolchain import SEASON_TOOLCHAIN_ID
+
+    print(checker_version())
+    if TOOLCHAIN_ID != SEASON_TOOLCHAIN_ID:
+        print(
+            f"kober: warning: this is not a Season host (toolchain {TOOLCHAIN_ID}, Season {SEASON_TOOLCHAIN_ID}); "
+            "do not use this string as the pin",
+            file=sys.stderr,
+        )
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="kober", description="Kober matching-decompilation checker")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -128,6 +142,9 @@ def main(argv: list[str] | None = None) -> int:
     t = sub.add_parser("toolchain", help="fetch or describe the pinned toolchain")
     t.add_argument("action", choices=["fetch", "info"])
     t.set_defaults(func=_toolchain)
+
+    cv = sub.add_parser("checker-version", help="print this host's checker version string (the Season pin)")
+    cv.set_defaults(func=_checker_version)
 
     args = parser.parse_args(argv)
     from kober.checker import HostFault, ToolchainError

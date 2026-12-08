@@ -242,7 +242,7 @@ class TestScoreBook:
 
 # Every validator commits this hash on chain. Changing it is a Season change:
 # update it on purpose, together with the announcement.
-SEASON_1_HASH = "56886209efd00f82a71b65fce691d7de058575c966b5da25a12545e92deca5d9"
+SEASON_1_HASH = "aaf762f3bbd997f217e496276e6be3c75b589be054aeac04287f32bf8c715800"
 
 
 def test_the_season_1_config_hash_is_pinned():

@@ -45,7 +45,7 @@ on this chain (`RootClaimType` is missing from its metadata); read hyperparamete
 
 The subnet owner hotkey (UID 0) received a permit at the subnet's first epoch step (none at block 8,614,106 or
 8,614,132, one by 8,614,140) with 13.25 alpha (0 at creation, read at block 8,614,200), so it can set weights. Kober does not use it as the validator: UID 0 is the **burn UID** that the
-scoring code routes the unspent share to, and a validator that scores must be a separate hotkey. The owner hotkey
+scoring code routes the unspent share to (that the chain then burns this share is not yet confirmed; see the evidence), and a validator that scores must be a separate hotkey. The owner hotkey
 was used once, as a probe, to exercise commit-reveal immediately (see the evidence).
 
 The validator also checks that miners would accept it as a caller (`CallerPolicy`: a permit, at least 10 alpha of

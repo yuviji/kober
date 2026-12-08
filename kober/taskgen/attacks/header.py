@@ -44,26 +44,39 @@ def unit_items(corpus: Corpus) -> dict[str, set[str]]:
     return out
 
 
+class HeaderIndex:
+    """IDF-weighted containment ranking of corpus units against a task's context header."""
+
+    def __init__(self, corpus: Corpus):
+        self.units = unit_items(corpus)
+        df = collections.Counter(i for s in self.units.values() for i in s)
+        self.idf = {i: math.log(len(self.units) / c) for i, c in df.items()}
+
+    def scores(self, header: str) -> list[tuple[float, float, str]]:
+        """(containment, hit weight, unit id) for every unit with a header; rank by sorting descending."""
+        items = items_of(header)
+        out = []
+        for uid, s in self.units.items():
+            tot = math.fsum(self.idf[i] for i in s)  # fsum: exact, so set iteration order cannot change a tie
+            if tot > 0:
+                hit = math.fsum(self.idf[i] for i in s & items)
+                out.append((hit / tot, hit, uid))
+        return out
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--tasks", type=Path, required=True)
     ap.add_argument("--out", type=Path)
     args = ap.parse_args()
     corpus = Corpus()
-    units = unit_items(corpus)
-    df = collections.Counter(i for s in units.values() for i in s)
-    idf = {i: math.log(len(units) / c) for i, c in df.items()}
+    index = HeaderIndex(corpus)
     rows = []
     for td in sorted(p for p in args.tasks.iterdir() if (p / "task.json").exists()):
         sec = json.loads((td / "secret.json").read_text())
         pub = json.loads((td / "task.json").read_text())
         items = items_of((td / "context.h").read_text())
-        scores = []
-        for uid, s in units.items():
-            tot = sum(idf[i] for i in s)
-            if tot > 0:
-                hit = sum(idf[i] for i in s & items)
-                scores.append((hit / tot, hit, uid))
+        scores = index.scores((td / "context.h").read_text())
         key = {uid: (a, b) for a, b, uid in scores}
 
         def rank(uid: str, key=key, scores=scores) -> int | None:

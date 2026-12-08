@@ -28,7 +28,7 @@ from kober.taskgen.toolchain import available_cpus
 _MINER: FloorMiner | None = None
 
 
-def groups_of(tasks: Path, ids: list[str]) -> tuple[dict[str, str], str]:
+def groups_of(tasks: Path) -> tuple[dict[str, str], str]:
     """task id -> hotkey, and how the batches were formed."""
     gp = tasks / "groups.json"
     if gp.exists():
@@ -53,13 +53,14 @@ def main() -> None:
     ap.add_argument("--seed", default=Budget.seed)
     ap.add_argument("--permute-evals", type=int, default=Budget.permute_evals)
     ap.add_argument("--stall-restart", type=int, default=Budget.stall_restart)
+    ap.add_argument("--budget-seconds", type=float, help="optional wall-clock cap per task's climb (smoke runs; "
+                    "not for a measurement of record, which is bounded by evaluations)")
     ap.add_argument("--decompiler", action="store_true", help="also run the external decompiler pass, if installed")
     args = ap.parse_args()
     budget = Budget(seed=args.seed, permute_evals=args.permute_evals, stall_restart=args.stall_restart,
-                    decompiler=args.decompiler)
+                    decompiler=args.decompiler, max_seconds=args.budget_seconds)
     dirs = sorted(str(p) for p in args.tasks.iterdir() if (p / "task.json").exists())[: args.limit]
-    ids = [json.loads(Path(d, "task.json").read_text())["task_id"] for d in dirs]
-    hotkey_of, grouping = groups_of(args.tasks, ids)
+    hotkey_of, grouping = groups_of(args.tasks)
     _MINER = FloorMiner(budget)
     _MINER.warm({json.loads(Path(d, "task.json").read_text())["tier"] for d in dirs})  # before forking
     started = time.perf_counter()

@@ -17,7 +17,7 @@ from kober.taskgen.core import Rng
 from kober.taskgen.corpus import Corpus
 from kober.taskgen.toolchain import CompileLimit, Image, Toolchain, similarity
 
-NOT_EXACT = 0.9999  # a proxy match the full check refused (helpers differ) must not stop the search
+NOT_EXACT = 0.9999  # a near-identical image the checker has not called exact must not stop the search
 
 
 @dataclass(frozen=True)
@@ -69,13 +69,11 @@ class _Search:
         img = self.tc.image(obj, self.task.symbol) if obj else None
         m = None
         if img is not None:
-            m = similarity(img, self.target)
+            m = min(similarity(img, self.target), NOT_EXACT)  # only an exact check earns 1.0
             if img.same_as(self.target):
                 v = check(self.task.object, self.task.symbol, source, self.task.tier, self.task.context_header)
                 if v.exact:
                     m, self.exact = 1.0, True
-                else:
-                    m = min(m, NOT_EXACT)
         self.seen[key] = m
         if m is not None and m > self.best.m:
             self.best = _Best(m, source, stage)
@@ -121,7 +119,8 @@ class FloorMiner:
                 continue
             if not s.exact:  # the candidate may call the corpus's names where the target calls its own
                 obj = s.last_obj
-                aligned = align_externs(source, obj, self.tc.image(obj, task.symbol), s.target)
+                cand = self.tc.image(obj, task.symbol)
+                aligned = align_externs(source, obj, cand, s.target) if cand is not None else source
                 if aligned != source:
                     m2 = s.score(aligned, stage)
                     if m2 is not None and m2 > m:
@@ -137,6 +136,7 @@ class FloorMiner:
         idx, cur_m, cur_unit = -1, -1.0, None
         stall = steps = 0
         spent0 = s.evals
+        deadline = None if b.max_seconds is None else time.perf_counter() + b.max_seconds
 
         def adopt_start() -> bool:
             nonlocal idx, cur_m, cur_unit, stall
@@ -153,6 +153,8 @@ class FloorMiner:
         if not adopt_start():
             return
         while s.evals - spent0 < b.permute_evals and steps < 3 * b.permute_evals and not s.exact:
+            if deadline is not None and time.perf_counter() > deadline:
+                break
             steps += 1
             nb = neighbour(cur_unit, s.task.symbol, rng.child(steps))
             if nb is None:

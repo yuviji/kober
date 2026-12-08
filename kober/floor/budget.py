@@ -12,7 +12,10 @@ class Budget:
     """Everything that bounds one task's search.
 
     Evaluations are compiles through the checker's sandbox (about 0.2 CPU-seconds each), so
-    a task costs at most `max_evals` of them plus one final `kober.checker.check`.
+    a task costs at most `max_evals` of them plus the full `kober.checker.check` of each source whose
+    function image equals the target's, plus one final check. The budget is counted in evaluations,
+    not seconds, so F does not depend on the machine; `max_seconds` is an optional wall-clock cap per
+    task for smoke runs and is off for a measurement of record.
     """
 
     seed: str = "kober-floor-seed-v1"
@@ -26,10 +29,12 @@ class Budget:
     stall_restart: int = 100
     # Stage c: an external decompiler pass (off unless asked for and installed).
     decompiler: bool = False
+    max_seconds: float | None = None
 
     @property
     def max_evals(self) -> int:
-        return self.header_k + self.image_k + self.permute_evals + (1 if self.decompiler else 0)
+        """Retrieved candidates may be scored twice (as retrieved, then with the target's extern names)."""
+        return 2 * (self.header_k + self.image_k) + self.permute_evals + (1 if self.decompiler else 0)
 
     def as_dict(self) -> dict:
         return {**asdict(self), "max_evals": self.max_evals}

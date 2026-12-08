@@ -30,6 +30,7 @@ from kober.taskgen.pipeline import TIER_WEIGHTS, Generator, Stats, TaskGenError
 from kober.taskgen.toolchain import TIERS, available_cpus, mnemonic_similarity
 
 DEMO_SEED = b"kober-public-demo-seed-v1"
+SEED = DEMO_SEED  # main() swaps in a private seed read from --seed-file; it is never written to any output
 
 
 def pct(xs: list[float], q: float) -> float:
@@ -51,12 +52,12 @@ def summary(xs: list[float]) -> dict:
 
 
 def hotkey(i: int) -> str:
-    return f"demo-hotkey-{i}"
+    return f"demo-hotkey-{i}" if SEED == DEMO_SEED else f"slot-{i}"
 
 
 def run_hotkey(gen: Generator, h: int, tempo: int) -> tuple[list[Task], list[dict]]:
     """The 8 tasks of one hotkey, and one cost record per task."""
-    root = Rng(derive_seed(DEMO_SEED, hotkey(h), tempo))
+    root = Rng(derive_seed(SEED, hotkey(h), tempo))
     used: set[str] = set()
     tasks, rows = [], []
     for i in range(8):
@@ -175,9 +176,11 @@ def load_task(d: Path) -> Task:
 def write_index(tasks: list[Task], out: Path, hotkeys: list[str], tempo: int) -> None:
     index = [{"task_id": t.task_id, "tier": t.tier, "n_insns": t.n_insns, "symbol": t.symbol,
               "host": t.secret["host"], "donors": t.secret["donors"]} for t in tasks]
+    public = SEED == DEMO_SEED
     (out / "index.json").write_text(json.dumps({
-        "seed": DEMO_SEED.decode(),
-        "note": "public demo seed; every task here has its secret source alongside on purpose",
+        **({"seed": DEMO_SEED.decode()} if public else {"private": True}),
+        "note": "public demo seed; every task here has its secret source alongside on purpose" if public
+        else "private pool: the seed is not recorded; a validator may issue these tasks",
         "hotkeys": hotkeys,
         "tempo": tempo,
         "tasks": index,
@@ -201,7 +204,13 @@ def main() -> None:
     ap.add_argument("--report", type=Path)
     ap.add_argument("--emit", type=Path, required=True)
     ap.add_argument("--progress", type=Path, help="where per-hotkey cost records go (default: next to --emit)")
+    ap.add_argument("--seed-file", type=Path, help="a private seed (raw bytes, kept outside the repo); omit for the public demo seed")
     args = ap.parse_args()
+    global SEED
+    if args.seed_file:
+        SEED = args.seed_file.read_bytes().strip()
+        if len(SEED) < 16 or SEED == DEMO_SEED:
+            raise SystemExit("--seed-file must hold a private seed of at least 16 bytes")
     progress = args.progress or args.emit.parent / f"{args.emit.name}.progress"
     progress.mkdir(parents=True, exist_ok=True)
     gen = Generator(workers=args.workers)
@@ -221,7 +230,7 @@ def main() -> None:
     rows = [r for h in keys for r in json.loads((progress / f"{hotkey(h)}.json").read_text())]
     tasks = [load_task(args.emit / r["task_id"]) for r in rows if r["task_id"]]
     write_index(tasks, args.emit, [hotkey(h) for h in keys], args.tempo)
-    report = {"seed": DEMO_SEED.decode(), "hotkeys": [hotkey(h) for h in keys], "tempo": args.tempo,
+    report = {**({"seed": DEMO_SEED.decode()} if SEED == DEMO_SEED else {"private": True}), "hotkeys": [hotkey(h) for h in keys], "tempo": args.tempo,
               "machine": machine(),
               "workers": gen.evaluator.workers if gen.evaluator else 1,
               "resample_gate": {k: getattr(gen.resample, k) for k in

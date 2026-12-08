@@ -58,8 +58,12 @@ def public_reason(root: Path, index: dict) -> str | None:
     return None
 
 
+TASK_FILES = ("task.json", "context.h", "secret.c")
+
+
 class PoolTaskSource:
     dev_only = False
+    finite = True  # the validator issues to one hotkey at a time, in a fixed order
 
     def __init__(self, root: Path | str, ledger: Path | str, cfg: SeasonConfig = SEASON_1):
         self.root = Path(root).expanduser()
@@ -71,6 +75,11 @@ class PoolTaskSource:
         self.index = json.loads(index_path.read_text())
         self.pool_id = _sha("kober-pool", *sorted(t["task_id"] for t in self.index["tasks"]))[:16]
         self.task_ids = sorted(t["task_id"] for t in self.index["tasks"])
+        for tid in self.task_ids:
+            d = self.root / tid
+            missing = [f for f in TASK_FILES if not (d / f).is_file()]
+            if missing or not (d / "target.o").is_file():
+                raise PoolRefused(f"pool task {tid} is incomplete in {self.root}: {missing or ['target.o']}")
         self.lock = threading.Lock()
         data = json.loads(self.ledger_path.read_text()) if self.ledger_path.exists() else {}
         if data and data.get("pool_id") != self.pool_id:

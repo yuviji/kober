@@ -25,7 +25,7 @@ Read from the chain on Dec 8, 2026 (block 8,614,132 and after):
 ## Register a hotkey
 
 ```bash
-B=/tmp/kober-btcli/.venv/bin/btcli          # btcli 9.23.2
+B=btcli          # btcli 9.23.2
 $B wallet new-hotkey --wallet-name kober-test --hotkey validator --n-words 12 --no-use-password
 $B subnets register --wallet-name kober-test --hotkey validator --netuid 691 --network test --no-prompt
 ```
@@ -43,8 +43,8 @@ on this chain (`RootClaimType` is missing from its metadata); read hyperparamete
 3. The SDK's own preflight: the weights rate limit (100 blocks since this hotkey's last set, counted from its
    registration or last set), `MinAllowedWeights` (1) and a version key at least the subnet's.
 
-The subnet owner hotkey (UID 0) holds a permit from the start (it is the subnet creator's neuron, 14.7 alpha at
-creation), so it can set weights. Kober does not use it as the validator: UID 0 is the **burn UID** that the
+The subnet owner hotkey (UID 0) received a permit at the subnet's first epoch step (none at block 8,614,106 or
+8,614,132, one by 8,614,140) with 13.25 alpha (0 at creation, read at block 8,614,200), so it can set weights. Kober does not use it as the validator: UID 0 is the **burn UID** that the
 scoring code routes the unspent share to, and a validator that scores must be a separate hotkey. The owner hotkey
 was used once, as a probe, to exercise commit-reveal immediately (see the evidence).
 
@@ -70,7 +70,7 @@ commit-reveal is off (the node's drand feed stalls there), so testnet is the onl
 
 ## Reaching miners
 
-A validator sends only to miners whose published axon is a public IP literal. The Mac and the build box are behind
+A validator sends only to miners whose published axon is a public IP literal. The machines this was run on are behind
 NAT, so no miner run there is reachable from outside, and a validator on any other machine cannot reach them. No
 tunnel service is added (each needs a signup). `--allow-private-axons` stays localnet-only (it refuses a non-loopback
 endpoint and any chain that is not a dev chain). Consequences for testnet today:
@@ -80,7 +80,7 @@ endpoint and any chain that is not a dev chain). Consequences for testnet today:
   record) is **not built**: it only matters once a real checker and a private pool exist on the same machine as the
   miners, and the miners' evidence is the localnet run ([localnet-evidence.md](localnet-evidence.md)).
 * To get real miners on 691 someone needs a host with a public IPv4 and an open port (a VPS, or a port-forward on
-  a box with a public address) and the miner's `--axon-port` open. That is Yuvraj's decision.
+  a box with a public address) and the miner's `--axon-port` open. That needs a decision by the project owner.
 
 ## Tasks on testnet: the pool
 
@@ -93,15 +93,28 @@ endpoint and any chain that is not a dev chain). Consequences for testnet today:
   `sha256(pool_id | hotkey | tempo | task_id)`, and writes the choice to `pool-ledger.json` in the state directory
   before issuing it. A restarted validator regenerates the same batch; no task is ever issued to a second hotkey or a
   later round. When fewer than `batch_size` are left the batch is what remains; an empty batch means the miner is
-  not scored that round (the validator's shortfall, not a zero) and, if no miner got tasks, the round holds.
+  not scored that round (the validator's shortfall, not a zero: its running score is kept) and, if miners were
+  serving and none got tasks, the round holds. With a finite pool the validator issues one hotkey at a time in
+  the order of `sha256(round | hotkey)`, so when the pool runs short the same hotkeys are served first on every
+  validator run, not whichever thread got there first. A round with no serving miner at all is scored as usual
+  (every miner B = 0 and decays), pool or not.
+* The pool directory is as secret as the seed. `index.json` lists each task's host and donors and every task folder
+  holds `secret.c`: anyone who can read the directory can answer every task by lookup. Never commit, publish or
+  share it, and give **each validator its own pool, generated from its own seed**: the ledger is per validator, so
+  two validators on copies of one pool would issue the same task to two miners.
+* Sizing. A serving miner takes `batch_size` (8) tasks per tempo, 20 tempos a day: 160 tasks per miner per day.
+  A pool of `T` tasks lasts `T / (160 * miners)` days. The validator logs a warning when fewer than three more
+  rounds remain at the current number of serving miners, records `pool_remaining` in every weights record, and
+  refuses a pool at load if any listed task folder lacks `task.json`, `target.o`, `context.h` or `secret.c`. When
+  the pool is empty every round holds and miners keep their last running scores, so refill before it drains.
 * On any chain that is not a dev chain the validator refuses a pool whose index names `kober-public-demo-seed-v1`,
   lists `demo-hotkey-*`, lacks `"private": true`, or that is the repo's `corpus/sample-tasks` directory.
 * The pool needs a real checker. `--checker pending` (the checker slot with no checker behind it) is refused with
   `--task-source pool`. The pinned-GCC checker adapter for the validator is not written; the pool is generated on an
-  x86-64 box (never on the Mac), from a seed kept out of the repo.
+  x86-64 box, from a seed kept out of the repo.
 
-Until a private pool exists the validator runs `--task-source none --checker pending`: it issues nothing, holds its
-weights every round (all of it to the burn UID, utilisation 0), commits the Season config hash on chain and keeps
+Until a private pool exists the validator runs `--task-source none --checker pending`: it issues nothing, so all
+weight goes to the burn UID (utilisation 0), and it commits the Season config hash on chain and keeps
 its `last_update` fresh. That is the honest state of the subnet: there is nothing to pay for yet.
 
 ## Run the validator
@@ -112,7 +125,7 @@ nice -n 10 uv run python -m kober_subnet.validator --wallet kober-test --hotkey 
   --netuid 691 --network test --task-source none --checker pending --state-dir /tmp/kober-tn/state
 ```
 
-On the Mac run it natively or in `kober-dev:arm64` (never amd64), `--cpus 1`, and stop it when done. The state
+Run it natively or in the dev image, on one CPU, and stop it when done. The state
 directory holds the verdict log, the weights log (`weights.jsonl`, with extrinsic ids) and the running scores.
 
 ## What is left

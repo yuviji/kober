@@ -16,6 +16,7 @@ committed sample only, never a validator secret.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import platform
@@ -203,6 +204,13 @@ def machine() -> dict:
             "mem_gib": round(os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30, 1)}
 
 
+def progress_dir(base: Path, seed: bytes) -> Path:
+    """A private seed gets its own progress directory: a second seed must not resume the first seed's tasks."""
+    if seed == DEMO_SEED:
+        return base
+    return base / ("seed-" + hashlib.sha256(b"kober/measure/progress" + seed).hexdigest()[:8])
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--first-hotkey", type=int, default=0)
@@ -216,10 +224,11 @@ def main() -> None:
     args = ap.parse_args()
     global SEED
     if args.seed_file:
-        SEED = args.seed_file.read_bytes().strip()
-        if len(SEED) < 16 or SEED == DEMO_SEED:
+        seed = args.seed_file.read_bytes().strip()
+        if len(seed) < 16 or seed == DEMO_SEED:
             raise SystemExit("--seed-file must hold a private seed of at least 16 bytes")
-    progress = args.progress or args.emit.parent / f"{args.emit.name}.progress"
+        SEED = seed
+    progress = progress_dir(args.progress or args.emit.parent / f"{args.emit.name}.progress", SEED)
     progress.mkdir(parents=True, exist_ok=True)
     gen = Generator(workers=args.workers)
     for tier in TIERS:

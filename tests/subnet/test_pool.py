@@ -8,8 +8,10 @@ from kober_subnet.config import SEASON_1
 from kober_subnet.link import MinerLink, new_session
 from kober_subnet.pool import NoTasks, PoolRefused, PoolTaskSource, public_reason
 from kober_subnet.validator import load_components
-from test_rounds import OWNER, ROUND, RoundChain, checker, exact, miner_chain, node, validator_node
-from test_transport import MINER, VALIDATOR, make_validator, start_miner
+from kober_subnet.config import SeasonConfig
+from kober_subnet.dev import PUBLIC_GENESIS, alice_ss58
+from test_rounds import DEV_GENESIS, OWNER, ROUND, ChainId, RoundChain, TwoTasks, checker, exact, miner_chain, node, validator_node
+from test_transport import MINER, OUTSIDER, VALIDATOR, make_validator, start_miner
 
 HK_A, HK_B = "hotkey-a", "hotkey-b"
 
@@ -174,3 +176,106 @@ def test_a_miner_the_pool_cannot_serve_is_not_scored_and_keeps_its_running_score
     wv, record = asyncio.run(go())
     assert record["scored"] is False  # nothing issued to anyone this round
     assert record["running"] == {"1": 0.4}
+
+
+def test_a_miner_with_no_axon_alone_still_decays(tmp_path):
+    """No serving miner is not "nothing to issue": the round is scored as on main (B = 0 for the axonless miner)."""
+
+    async def go():
+        neurons = [node(0, OWNER), node(1, MINER.ss58_address, axon=None), validator_node()]
+        v = make_validator(tmp_path, checker(exact), task_source=TwoTasks())
+        v.scores.commit(ROUND - 1, {1: (MINER.ss58_address, 1, 0.4)})
+        async with new_session() as session:
+            return await v.score_round(RoundChain(neurons), MinerLink(VALIDATOR, session), ROUND)
+
+    _, record = asyncio.run(go())
+    assert record["scored"] is True and record["batch"] == {"1": 0.0}
+    assert record["running"]["1"] < 0.4
+
+
+def test_a_mixed_shortfall_is_deterministic_and_the_unserved_miner_is_not_scored(tmp_path):
+    """Two serving miners, 8 tasks: one gets all of them, the other none, and which one is a function of the
+    (round, hotkey) order, not of thread scheduling."""
+    from kober_subnet.validator import sha256_hex
+
+    async def go(sub):
+        _, s1, a1 = await start_miner(chain=miner_chain())
+        _, s2, a2 = await start_miner(signer=OUTSIDER, chain=miner_chain())
+        neurons = [node(0, OWNER), node(1, MINER.ss58_address, axon=a1), node(2, OUTSIDER.ss58_address, axon=a2),
+                   validator_node()]
+        src = PoolTaskSource(make_pool(tmp_path / sub / "pool", n=8), tmp_path / sub / "ledger.json")
+        v = make_validator(tmp_path / sub / "v", checker(exact), task_source=src)
+        v.scores.commit(ROUND - 1, {1: (MINER.ss58_address, 1, 0.4), 2: (OUTSIDER.ss58_address, 1, 0.4)})
+        async with new_session() as session:
+            _, record = await v.score_round(RoundChain(neurons), MinerLink(VALIDATOR, session), ROUND)
+        await s1.close()
+        await s2.close()
+        return record, src
+
+    first_hk = min((MINER.ss58_address, OUTSIDER.ss58_address), key=lambda h: sha256_hex(f"{ROUND}|{h}".encode()))
+    for sub in ("a", "b"):
+        record, src = asyncio.run(go(sub))
+        assert record["scored"] is True and record["pool_remaining"] == 0
+        served = {k.split("|")[0]: len(v) for k, v in src.batches.items()}
+        assert served == {first_hk: 8, ({MINER.ss58_address, OUTSIDER.ss58_address} - {first_hk}).pop(): 0}
+        unserved_uid = "2" if first_hk == MINER.ss58_address else "1"
+        assert record["batch"][unserved_uid] is None and record["running"][unserved_uid] == 0.4
+
+
+def _validator_on(tmp_path, **index):
+    src = PoolTaskSource(make_pool(tmp_path / "pool", **index), tmp_path / "ledger.json")
+    return make_validator(tmp_path / "v", checker(exact), cfg=SeasonConfig(checker_version="stub"), task_source=src,
+                          allow_private_axons=False)
+
+
+def test_require_chain_refuses_a_public_pool_on_testnet_and_allows_it_on_a_dev_chain(tmp_path):
+    v = _validator_on(tmp_path, seed="kober-public-demo-seed-v1")
+    testnet = next(g for g, name in PUBLIC_GENESIS.items() if name == "testnet")
+    with pytest.raises(PoolRefused, match="public demo seed"):
+        asyncio.run(v.require_chain(ChainId(testnet, alice_ss58())))
+    asyncio.run(v.require_chain(ChainId(DEV_GENESIS, alice_ss58())))
+
+
+def test_a_refused_pool_stops_the_validator_instead_of_reconnecting(tmp_path):
+    from types import SimpleNamespace
+
+    import kober_subnet.validator as validator_mod
+
+    v = _validator_on(tmp_path, seed="kober-public-demo-seed-v1")
+    testnet = next(g for g, name in PUBLIC_GENESIS.items() if name == "testnet")
+
+    class Client(ChainId):
+        def __init__(self, *a):
+            super().__init__(*a)
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+    v.args.network = "test"
+    orig = validator_mod.bt.Client
+    validator_mod.bt.Client = lambda *a, **k: Client(testnet, alice_ss58())
+    try:
+        with pytest.raises(PoolRefused):
+            asyncio.run(asyncio.wait_for(v._run(), 5))
+    finally:
+        validator_mod.bt.Client = orig
+
+
+def test_an_incomplete_pool_is_refused_at_load(tmp_path):
+    pool = make_pool(tmp_path / "pool", n=4)
+    (pool / f"{2:024x}" / "secret.c").unlink()
+    with pytest.raises(PoolRefused, match="incomplete"):
+        PoolTaskSource(pool, tmp_path / "ledger.json")
+
+
+def test_the_weights_record_carries_the_pool_remaining_and_a_low_pool_warns(tmp_path, caplog):
+    src = PoolTaskSource(make_pool(tmp_path / "pool", n=20), tmp_path / "ledger.json")
+    v = make_validator(tmp_path / "v", checker(exact), task_source=src)
+    src.batch(HK_A, 1)
+    assert v.pool_remaining() == 12
+    with caplog.at_level("WARNING"):
+        v.warn_if_pool_low(1, serving=1)
+    assert "12 pool tasks left" in caplog.text

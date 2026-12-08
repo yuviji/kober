@@ -46,7 +46,7 @@ scored, and nothing was paid. That is by design until a private pool and a real 
   of wall time, stopped afterwards. Log lines: round 1 "not an active validator yet", round 2 "no tasks issued".
 * The weights log (`weights.jsonl`) stayed in `/tmp/kober-tn/state` (outside the repo) with the extrinsic ids above.
 * Balance after: 17.5 TAO free in `kober-test` (plus 0.5 TAO staked as alpha on `validator`).
-* Tests: `tests/subnet` in `kober-dev:arm64` (`--cpus 1`, nice): 203 passed, 5 xfailed, 2 xpassed (15 are the new
-  pool and no-tasks tests in `tests/subnet/test_pool.py`).
+* Tests: `tests/subnet` in `kober-dev:arm64` (`--cpus 1`, nice): 203 passed, 5 xfailed, 2 xpassed (the new pool and no-tasks tests, 14 functions, are in
+  `tests/subnet/test_pool.py`).
 * Finding: while waiting out the rate limit the validator logs one line every 5 seconds (hundreds of lines). Harmless;
   worth sleeping for the stated number of blocks.

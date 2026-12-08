@@ -1,19 +1,23 @@
 #!/usr/bin/env bash
 # Re-measure the hardened task generator on a native x86-64 Linux box (no Docker, bubblewrap sandbox).
 #
-#   WORKERS=6 scripts/box/fraghard-measure.sh            # full run, about 13 hours at 6 workers
+#   WORKERS=6 scripts/box/fraghard-measure.sh            # full run, about 14.5 hours at 6 workers
 #   scripts/box/fraghard-measure.sh --dry-run            # print the commands and estimates, run nothing
 #
 # Run it from anywhere inside the worktree; it changes to the worktree root. Everything it writes goes to
 # .kt/box-fraghard/ (reports, timestamped logs, phase-N.done markers, summary.md), except phase 1, which replaces
 # corpus/sample-tasks with the regenerated samples and deletes corpus/PRE_HARDENING_SAMPLES. A rerun skips every phase
-# whose marker exists; delete .kt/box-fraghard/phase-N.done to redo one. Commit the regenerated samples and
+# whose marker exists, and inside a phase skips every attack whose report already exists and resumes generation from
+# measure's per-hotkey progress records; delete .kt/box-fraghard/phase-N.done to redo a phase. State from another
+# commit is refused (remove .kt/box-fraghard first). Commit the regenerated samples and
 # docs/taskgen.md yourself afterwards. Pass criteria (i)-(iii) are the ones in docs/taskgen.md "Fragment hardening".
 #
 # Environment:
-#   WORKERS        parallel workers for every phase (default 6)
-#   PHASE4_HOURS   target wall time of phase 4 (default 8)
-#   HARVEST4       override phase 4's per-task harvest CPU budget in seconds (default: derived from PHASE4_HOURS)
+#   WORKERS        parallel workers for every phase (default 6; must not exceed the box's cores, because the harvest
+#                  budget is wall-clock time per task per worker)
+#   PHASE4_HOURS   target wall time of phase 4 (default 9). The batch fragments attack always gets the full
+#                  600 s harvest (criterion (i)); the e2e attack gets whatever fits, at most 600 s
+#   HARVEST4       override both phase 4 harvest budgets, in wall-clock seconds per task per worker
 #   HARVEST_SECONDS  per-task harvest budget for phase 2 (default 600, the pass criterion's budget)
 set -euo pipefail
 
@@ -27,16 +31,17 @@ esac
 cd "$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"
 export TZ=UTC
 WORKERS=${WORKERS:-6}
-PHASE4_HOURS=${PHASE4_HOURS:-8}
+PHASE4_HOURS=${PHASE4_HOURS:-9}
 HARVEST_SECONDS=${HARVEST_SECONDS:-600}
 OUT=.kt/box-fraghard
 SAMPLES=corpus/sample-tasks
 BATCH=$OUT/batch
 SOLVER_SECONDS=45
-# CPU-seconds one attack spends per task outside the harvest: 64 draws plus a 300-step climb at about 0.2 s each,
+# Wall-clock seconds one attack spends per task outside the harvest: 64 draws plus a 300-step climb at about 0.2 s each,
 # the 45 s bit-flip solver, and a margin. An assumption, not a measurement.
 ATTACK_FIXED_CPU=150
-GEN_CPU_PER_TASK=250   # assumed: 2x the pre-hardening 110 CPU-s for the oracle's second search, plus rejected attempts
+GEN_CPU_PER_TASK=250   # assumed seconds per task and worker: 2x the pre-hardening 110 for the oracle's second search, plus rejected attempts
+FULL_HARVEST=600       # criterion (i)'s harvest budget
 NOMINAL_BATCH=128
 
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
@@ -76,6 +81,7 @@ attack() {  # attack NAME MODE TASKS HARVEST
   local name=$1 mode=$2 tasks=$3 harvest=$4
   local modeflag=()
   [ "$mode" != oracle ] && modeflag=(--mode "$mode")
+  if [ "$DRY" = 0 ] && [ -s "$OUT/$name.json" ]; then say "$name.json exists, skipping this attack"; return 0; fi
   run uv run python -m kober.taskgen.attacks.invert --tasks "$tasks" ${modeflag[@]+"${modeflag[@]}"} --draws 64 --climb 300 \
     --solver-min-m 0 --solver-seconds "$SOLVER_SECONDS" --harvest-seconds "$harvest" --workers "$WORKERS" \
     --out "$OUT/$name.json"
@@ -84,13 +90,13 @@ attack() {  # attack NAME MODE TASKS HARVEST
 phase1() {
   run uv sync --frozen
   run ./toolchain/fetch.sh
-  run rm -rf "$OUT/samples-new" "$OUT/recheck" "$OUT/samples.progress" "$OUT/recheck.progress"
   run env PYTHONHASHSEED=0 uv run python -m kober.taskgen.measure --first-hotkey 0 --hotkeys 4 --workers "$WORKERS" \
     --emit "$OUT/samples-new" --progress "$OUT/samples.progress" --report "$OUT/samples-report.json"
   run rm -rf "$SAMPLES"
   run cp -r "$OUT/samples-new" "$SAMPLES"
   run rm -f corpus/PRE_HARDENING_SAMPLES
-  run env PYTHONHASHSEED=12345 uv run python -m kober.taskgen.measure --first-hotkey 0 --hotkeys 4 --workers "$WORKERS" \
+  # the enforced test generates with 4 workers: this shows hash-seed and worker-count independence together
+  run env PYTHONHASHSEED=12345 uv run python -m kober.taskgen.measure --first-hotkey 0 --hotkeys 4 --workers 4 \
     --emit "$OUT/recheck" --progress "$OUT/recheck.progress" --report "$OUT/recheck-report.json"
   say "\$ diff -r $SAMPLES $OUT/recheck > $OUT/determinism.diff"
   if [ "$DRY" = 0 ]; then
@@ -110,7 +116,6 @@ phase2() {
 }
 
 phase3() {
-  run rm -rf "$BATCH" "$OUT/batch.progress"
   run env PYTHONHASHSEED=0 uv run python -m kober.taskgen.measure --first-hotkey 4 --hotkeys 16 --workers "$WORKERS" \
     --emit "$BATCH" --progress "$OUT/batch.progress" --report "$OUT/batch-report.json"
 }
@@ -120,28 +125,31 @@ batch_size() {
   find "$BATCH" -mindepth 2 -maxdepth 2 -name task.json | wc -l
 }
 
-# Phase 4 harvest budget: two attacks per task, each ATTACK_FIXED_CPU + H CPU-seconds, spread over WORKERS workers,
-# so wall = N * 2 * (FIXED + H) / WORKERS. Solve for H at the target wall time.
-phase4_harvest() {
+# Phase 4 harvest budgets, in wall-clock seconds per task per worker. The fragments attack gets the full FULL_HARVEST
+# (criterion (i)). The e2e attack gets what is left of PHASE4_HOURS, at most FULL_HARVEST:
+# wall = N * (2 * FIXED + H_fragments + H_e2e) / WORKERS.
+phase4_harvests() {  # prints "H_fragments H_e2e"
   local n=$1
-  if [ -n "${HARVEST4:-}" ]; then echo "$HARVEST4"; return; fi
-  awk -v n="$n" -v w="$WORKERS" -v hrs="$PHASE4_HOURS" -v fixed="$ATTACK_FIXED_CPU" \
-    'BEGIN { h = int(hrs * 3600 * w / (2 * n) - fixed); print (h < 0 ? 0 : h) }'
+  if [ -n "${HARVEST4:-}" ]; then echo "$HARVEST4 $HARVEST4"; return; fi
+  awk -v n="$n" -v w="$WORKERS" -v hrs="$PHASE4_HOURS" -v fixed="$ATTACK_FIXED_CPU" -v full="$FULL_HARVEST" \
+    'BEGIN { e = int(hrs * 3600 * w / n - 2 * fixed - full); if (e > full) e = full; if (e < 0) e = 0; print full, e }'
 }
 
 phase4() {
-  local n h
+  local n hf he
   n=$(batch_size)
   [ "$n" -gt 0 ] || { say "no batch tasks under $BATCH; run phase 3 first"; return 1; }
-  h=$(phase4_harvest "$n")
-  say "batch tasks: $n; harvest budget $h CPU-seconds per task per attack ($(awk -v h="$h" 'BEGIN { printf "%.1f", h / 60 }') CPU-minutes)"
-  say "NOTE: criterion (i) names a 600 CPU-second harvest per task. This phase uses $h, which is $(awk -v h="$h" 'BEGIN { printf "%.0f", 100 * h / 600 }')% of it: a batch result at this budget does not meet criterion (i)'s 10 CPU-minute target and must not be read as if it did."
-  if [ "$DRY" = 0 ]; then
-    printf '{"batch_tasks": %s, "harvest_seconds_per_task_per_attack": %s, "criterion_i_harvest_seconds": 600, "workers": %s, "target_hours": %s, "attack_fixed_cpu_assumed": %s}\n' \
-      "$n" "$h" "$WORKERS" "$PHASE4_HOURS" "$ATTACK_FIXED_CPU" > "$OUT/phase4-budget.json"
+  read -r hf he <<< "$(phase4_harvests "$n")"
+  say "batch tasks: $n; harvest budget per task per worker (wall-clock): fragments ${hf} s, e2e ${he} s (criterion (i) names ${FULL_HARVEST} s)"
+  if [ "$hf" -lt "$FULL_HARVEST" ] || [ "$he" -lt "$FULL_HARVEST" ]; then
+    say "NOTE: a budget below ${FULL_HARVEST} s does not meet criterion (i)'s target on the batch and must not be read as if it did."
   fi
-  attack fragments-batch fragments "$BATCH" "$h"
-  attack e2e-batch e2e "$BATCH" "$h"
+  if [ "$DRY" = 0 ]; then
+    printf '{"batch_tasks": %s, "harvest_seconds_fragments": %s, "harvest_seconds_e2e": %s, "criterion_i_harvest_seconds": %s, "workers": %s, "target_hours": %s, "attack_fixed_seconds_assumed": %s, "unit": "wall-clock seconds per task per worker"}\n' \
+      "$n" "$hf" "$he" "$FULL_HARVEST" "$WORKERS" "$PHASE4_HOURS" "$ATTACK_FIXED_CPU" > "$OUT/phase4-budget.json"
+  fi
+  attack fragments-batch fragments "$BATCH" "$hf"
+  attack e2e-batch e2e "$BATCH" "$he"
   run uv run python -m kober.taskgen.attacks.header --tasks "$BATCH" --out "$OUT/header-batch.json"
 }
 
@@ -183,39 +191,50 @@ def attack_row(name, label):
             "m06": a["best_m_at_least_0.6"], "m06_share": a["best_m_at_least_0.6"] / max(1, t),
             "harvest_seconds": a["harvest_seconds"], "sites_all": f'{a["harvest_all_sites_tried"]}/{a["harvest_ran"]}',
             "sites_share": a["harvest_sites_tried_share"], "errors": a["errors"],
-            "all_sites": a["harvest_all_sites_tried"] == a["harvest_ran"]}
+            "all_sites": a["harvest_all_sites_tried"] == a["harvest_ran"],
+            "ran": a["harvest_ran"], "guess": a.get("host_guess_correct"),
+            # a crashed task must not read as a pass, and the harvest must have run on every task that was not already exact
+            "complete": a["errors"] == 0 and a["harvest_seconds"] > 0 and a["harvest_ran"] == t - a["exact"]}
 
 rows = [r for r in (attack_row("fragments-samples.json", "fragments, samples"), attack_row("invert-samples.json", "invert (oracle), samples"),
                     attack_row("e2e-samples.json", "e2e, samples"), attack_row("fragments-batch.json", "fragments, batch"),
                     attack_row("e2e-batch.json", "e2e, batch")) if r]
 print("## Attacks\n")
-print("| attack | tasks | harvest s/task | exact | s > 0 (m >= 0.9) | m >= 0.6 | harvest sites all tried | sites tried share | errors |")
-print("|---|---|---|---|---|---|---|---|---|")
+print("| attack | tasks | harvest wall-s/task | exact | s > 0 (m >= 0.9) | m >= 0.6 | harvest ran | harvest sites all tried | sites tried share | errors | header top-1 was the host |")
+print("|---|---|---|---|---|---|---|---|---|---|---|")
 for r in rows:
-    print(f'| {r["label"]} | {r["tasks"]} | {r["harvest_seconds"]:g} | {r["exact"]} | {r["s_gt_0"]} | {r["m06"]} ({r["m06_share"]:.1%}) | {r["sites_all"]} | {r["sites_share"]} | {r["errors"]} |')
+    guess = "n/a" if r["guess"] is None else f'{r["guess"]}/{r["tasks"]}'
+    print(f'| {r["label"]} | {r["tasks"]} | {r["harvest_seconds"]:g} | {r["exact"]} | {r["s_gt_0"]} | {r["m06"]} ({r["m06_share"]:.1%}) | {r["ran"]} | {r["sites_all"]} | {r["sites_share"]} | {r["errors"]} | {guess} |')
 print()
 
 by = {r["label"]: r for r in rows}
-def verdict(ok):
-    return "PASS" if ok else "FAIL"
+def verdict(ok, row):
+    """FAIL on bad numbers; INCOMPLETE when tasks errored or the harvest did not run on every non-exact task."""
+    if not ok:
+        return "FAIL"
+    return "PASS" if row["complete"] else f'INCOMPLETE (errors {row["errors"]}, harvest ran on {row["ran"]} of {row["tasks"] - row["exact"]} non-exact tasks)'
+def clean(r):
+    return r["exact"] == 0 and r["s_gt_0"] == 0
 print("## Pass criteria (docs/taskgen.md)\n")
 print("Verdicts are mechanical readings of the numbers above; read the reports before quoting them.\n")
 f = by.get("fragments, samples")
 if f:
-    ok = f["exact"] == 0 and f["s_gt_0"] == 0 and f["m06_share"] <= 0.10 and f["all_sites"]
-    print(f'- (i) fragment oracle + harvest, samples ({f["harvest_seconds"]:g} s/task): 0 exact, 0 s > 0, <= 10% at m >= 0.6, every harvest site tried: **{verdict(ok)}** (exact {f["exact"]}, s > 0 {f["s_gt_0"]}, m >= 0.6 {f["m06"]}/{f["tasks"]}, sites all tried {f["sites_all"]})')
+    ok = clean(f) and f["m06_share"] <= 0.10 and f["all_sites"]
+    print(f'- (i) fragment oracle + harvest, samples ({f["harvest_seconds"]:g} s/task): 0 exact, 0 s > 0, <= 10% at m >= 0.6, every harvest site tried, no errors: **{verdict(ok, f)}** (exact {f["exact"]}, s > 0 {f["s_gt_0"]}, m >= 0.6 {f["m06"]}/{f["tasks"]}, sites all tried {f["sites_all"]})')
 fb = by.get("fragments, batch")
 if fb and budget:
-    full = budget["harvest_seconds_per_task_per_attack"] >= 600
-    ok = fb["exact"] == 0 and fb["s_gt_0"] == 0 and fb["m06_share"] <= 0.10 and fb["all_sites"]
-    note = "" if full else f' **budget-limited: {budget["harvest_seconds_per_task_per_attack"]} CPU-s per task per attack, not the 600 CPU-s (10 CPU-minute) target, so this does not satisfy (i) on the batch even if every number is zero**'
-    print(f'- (i) fragment oracle + harvest, batch: exact {fb["exact"]}, s > 0 {fb["s_gt_0"]}, m >= 0.6 {fb["m06"]}/{fb["tasks"]}, sites all tried {fb["sites_all"]}, reading {verdict(ok)}.{note}')
+    full = budget["harvest_seconds_fragments"] >= budget["criterion_i_harvest_seconds"]
+    ok = clean(fb) and fb["m06_share"] <= 0.10 and fb["all_sites"]
+    note = "" if full else f' **budget-limited: {budget["harvest_seconds_fragments"]} wall-s per task, not the {budget["criterion_i_harvest_seconds"]} s target, so this does not satisfy (i) on the batch even if every number is zero**'
+    print(f'- (i) fragment oracle + harvest, batch ({fb["harvest_seconds"]:g} s/task): exact {fb["exact"]}, s > 0 {fb["s_gt_0"]}, m >= 0.6 {fb["m06"]}/{fb["tasks"]}, sites all tried {fb["sites_all"]}: **{verdict(ok, fb)}**.{note}')
 e = by.get("e2e, samples")
 eb = by.get("e2e, batch")
 if e:
-    ok = e["exact"] == 0 and e["s_gt_0"] == 0 and (eb is None or (eb["exact"] == 0 and eb["s_gt_0"] == 0))
-    extra = f'; batch exact {eb["exact"]}, s > 0 {eb["s_gt_0"]} (budget-limited harvest)' if eb else ""
-    print(f'- (ii) e2e, no oracle input: 0 exact and 0 s > 0: **{verdict(ok)}** (samples: exact {e["exact"]}, s > 0 {e["s_gt_0"]}{extra}). Not a template-matching lifter.')
+    ok = clean(e) and (eb is None or clean(eb))
+    complete = e["complete"] and (eb is None or eb["complete"])
+    shown = e if complete or not ok else (eb if eb and not eb["complete"] else e)
+    guess = f'header top-1 was the true host on {e["guess"]}/{e["tasks"]} samples' + (f' and {eb["guess"]}/{eb["tasks"]} batch tasks' if eb else "")
+    print(f'- (ii) e2e (public layout given, true host, donors and fragments hidden): 0 exact and 0 s > 0: **{verdict(ok, {**shown, "complete": complete})}** (samples: exact {e["exact"]}, s > 0 {e["s_gt_0"]}' + (f'; batch exact {eb["exact"]}, s > 0 {eb["s_gt_0"]}' if eb else "") + f'). {guess}: with a wrong host an exact match is out of reach, so read this reading together with that rate. Not a template-matching lifter.')
 hb = load("header-batch.json")
 if hb:
     print(f'- (iii) header attack on the regenerated batch, published either way: {hb["tasks"]} tasks, host rank 1: {hb["host_rank_1"]}, top 3: {hb["host_top_3"]}, top 10: {hb["host_top_10"]}, unranked: {hb["host_unranked"]}, host and every donor in top 10: {hb["host_and_every_donor_top_10"]}')
@@ -237,6 +256,8 @@ for name, label in (("samples-report.json", "samples"), ("batch-report.json", "b
     for tier, t in sorted(r.get("tiers", {}).items()):
         sp = t.get("seconds_per_task") or {}
         print(f'  - {tier}: {t["tasks"]} issued, {t["failed_tasks"]} failed, acceptance {t["acceptance_rate"]}, seconds per task median {sp.get("median")} max {sp.get("max")}, rejections {json.dumps(t["rejections"])}')
+    traps = sum(t.get("rejections", {}).get("ud2_trap", 0) for t in r.get("tiers", {}).values())
+    print(f"  - ud2_trap rejections: {traps}")
     sim = r.get("similarity", {})
     for k in ("fragoracle_best_m", "fragoracle_best_mnemonic", "fragoracle_min_unaligned", "resample_best_m"):
         if k in sim:
@@ -244,7 +265,7 @@ for name, label in (("samples-report.json", "samples"), ("batch-report.json", "b
 print()
 if budget:
     print("## Phase 4 budget\n")
-    print(f'- {budget["batch_tasks"]} batch tasks, {budget["workers"]} workers, target {budget["target_hours"]} h: harvest {budget["harvest_seconds_per_task_per_attack"]} CPU-s per task per attack ({budget["harvest_seconds_per_task_per_attack"] / 60:.1f} CPU-minutes), against 600 CPU-s in criterion (i). The derivation assumes {budget["attack_fixed_cpu_assumed"]} CPU-s of non-harvest work per attack per task; compare with the `seconds` fields in the raw reports.')
+    print(f'- {budget["batch_tasks"]} batch tasks, {budget["workers"]} workers, target {budget["target_hours"]} h: harvest {budget["harvest_seconds_fragments"]} wall-s per task (fragments) and {budget["harvest_seconds_e2e"]} (e2e), against {budget["criterion_i_harvest_seconds"]} in criterion (i). The unit is wall-clock seconds per task per worker; the derivation assumes {budget["attack_fixed_seconds_assumed"]} s of non-harvest work per attack per task, compare with the `seconds` fields in the raw reports.')
 print()
 print("## Exact commands\n")
 print("Every command, with its timestamp, is in the `phase-N-*.log` files next to this summary. Reports: `*-report.json` (generation), `fragments-*.json`, `invert-samples.json`, `e2e-*.json` (attacks), `header-*.json`, `helpers-samples.json`.")
@@ -255,9 +276,29 @@ PY
 preflight() {
   [ "$DRY" = 1 ] && return 0
   [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] || { echo "needs a native x86-64 Linux box (found $(uname -s) $(uname -m))" >&2; exit 1; }
-  command -v bwrap >/dev/null || { echo "bubblewrap (bwrap) not found" >&2; exit 1; }
-  command -v uv >/dev/null || { echo "uv not found" >&2; exit 1; }
+  local cores
+  cores=$(nproc)
+  [ "$WORKERS" -le "$cores" ] || { echo "WORKERS=$WORKERS exceeds the $cores cores here: the harvest budget is wall-clock time per worker" >&2; exit 1; }
+  for tool in bwrap prlimit uv; do
+    command -v "$tool" >/dev/null || { echo "$tool not found" >&2; exit 1; }
+  done
   mkdir -p "$OUT"
+  local sha
+  sha=$(git rev-parse HEAD)
+  if [ -e "$OUT/commit" ] && [ "$(cat "$OUT/commit")" != "$sha" ]; then
+    echo "$OUT holds state from commit $(cat "$OUT/commit"), this is $sha: remove $OUT to start over" >&2
+    exit 1
+  fi
+  echo "$sha" > "$OUT/commit"
+  uv sync --frozen
+  ./toolchain/fetch.sh
+  # one real sandboxed compile now, so a denied user namespace or a missing limit fails in seconds, not mid-phase
+  uv run python - <<'PY'
+from kober.taskgen.toolchain import Toolchain
+obj = Toolchain().compile("int f(int x) { return x + 1; }", "O2", "")
+assert obj, "the sandboxed compile of a trivial function failed"
+print("preflight: sandboxed compile ok,", len(obj), "byte object")
+PY
 }
 
 preflight
@@ -265,11 +306,13 @@ W=$WORKERS
 p1=$(awk -v w="$W" -v c="$GEN_CPU_PER_TASK" 'BEGIN { print int(2 * 32 * c / w) }')
 p2=$(awk -v w="$W" -v f="$ATTACK_FIXED_CPU" -v h="$HARVEST_SECONDS" 'BEGIN { print int(32 * 3 * (f + h) / w) }')
 p3=$(awk -v w="$W" -v c="$GEN_CPU_PER_TASK" -v n="$NOMINAL_BATCH" 'BEGIN { print int(n * c / w) }')
-p4=$(awk -v h="$PHASE4_HOURS" 'BEGIN { print int(h * 3600) }')
-echo "WORKERS=$W; estimates are upper-bound assumptions (generation ${GEN_CPU_PER_TASK} CPU-s per task; attacks use their whole harvest budget plus ${ATTACK_FIXED_CPU} CPU-s), not measurements"
-phase 1 "regenerate the 32 samples into $SAMPLES, then the determinism recheck" "about $(hours "$p1") h (2 x 32 tasks)" phase1
+read -r hf he <<< "$(phase4_harvests "$NOMINAL_BATCH")"
+p4=$(awk -v w="$W" -v f="$ATTACK_FIXED_CPU" -v n="$NOMINAL_BATCH" -v a="$hf" -v b="$he" 'BEGIN { print int(n * (2 * f + a + b) / w) }')
+echo "WORKERS=$W; estimates are upper-bound assumptions (generation ${GEN_CPU_PER_TASK} s per task and worker; attacks use their whole harvest budget plus ${ATTACK_FIXED_CPU} s), not measurements"
+phase 1 "regenerate the 32 samples into $SAMPLES, then the determinism recheck (4 workers)" "about $(hours "$p1") h (2 x 32 tasks)" phase1
 phase 2 "attacks on the samples: fragments, invert, e2e (harvest ${HARVEST_SECONDS} s), header, helpers" "up to about $(hours "$p2") h (32 tasks x 3 attacks)" phase2
 phase 3 "generate the 128-task batch (hotkeys 4-19) into $BATCH" "about $(hours "$p3") h (128 tasks; rejected attempts may add more)" phase3
-phase 4 "attacks on the batch: fragments and e2e with a derived harvest budget, header" "about $(hours "$p4") h by construction (harvest budget derived from PHASE4_HOURS=$PHASE4_HOURS)" phase4
+phase 4 "attacks on the batch: fragments (${hf} s harvest) and e2e (${he} s), header" "about $(hours "$p4") h (budgets derived from PHASE4_HOURS=$PHASE4_HOURS)" phase4
+echo "total estimate: about $(hours $((p1 + p2 + p3 + p4))) h"
 LOG=${LOG:-/dev/null}
 summary

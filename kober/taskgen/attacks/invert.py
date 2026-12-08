@@ -311,7 +311,9 @@ def main() -> None:
     }
     print(json.dumps({k: v for k, v in summary.items() if k != "rows"}, indent=1))
     if args.out:
-        args.out.write_text(json.dumps(summary, indent=1) + "\n")
+        tmp = args.out.with_name(args.out.name + ".tmp")  # a half-written report must never look finished
+        tmp.write_text(json.dumps(summary, indent=1) + "\n")
+        tmp.replace(args.out)
 
 
 if __name__ == "__main__":

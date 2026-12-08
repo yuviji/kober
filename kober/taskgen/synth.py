@@ -64,7 +64,7 @@ class Site:
 
     block: c_ast.Compound
     pos: int
-    vis: dict[str, str]  # name -> 'int' | 'ptr', for initialised integers and pointer parameters
+    vis: dict[str, str]  # name -> 'int' | 'ptr' | 'ptrval' (a pointer that may be read as a number only)
     order: float  # program order (pre-order index of the statements)
 
 
@@ -96,6 +96,65 @@ def _splits_declaration(items: list[c_ast.Node], i: int) -> bool:
     return a is b and isinstance(a, (c_ast.Struct, c_ast.Union, c_ast.Enum))
 
 
+def pointer_hazards(fd: c_ast.FuncDef, skip: set[int]) -> set[str]:
+    """Pointer parameters a fragment must not dereference anywhere in `fd`.
+
+    Dereferencing a pointer the host also tests for null lets GCC conclude the pointer is non-null and delete the
+    host's null branch (or, inside the branch that proved it null, the whole block: a `ud2`). So a parameter is a
+    hazard when it appears in any condition (`if`, loop, ternary, `&&`, `||`, `!`) other than as the base of a
+    member access, index or `*`, or when the host writes it (`p = ...`, `p++`, `&p`). The test is deliberately
+    coarse: when in doubt the pointer is dropped.
+    """
+    names = {p.name for p in params(fd)}
+    out: set[str] = set()
+    parent: dict[int, c_ast.Node] = {}
+    stack = [fd.body]
+    nodes: list[c_ast.Node] = []
+    while stack:
+        n = stack.pop()
+        if id(n) in skip:
+            continue
+        nodes.append(n)
+        for _, child in n.children():
+            if id(child) not in skip:
+                parent[id(child)] = n
+                stack.append(child)
+
+    def deref_base(n: c_ast.ID) -> bool:
+        p = parent.get(id(n))
+        return ((isinstance(p, c_ast.StructRef) and p.name is n) or (isinstance(p, c_ast.ArrayRef) and p.name is n)
+                or (isinstance(p, c_ast.UnaryOp) and p.op == "*"))
+
+    def in_condition(n: c_ast.Node) -> bool:
+        child = n
+        while True:
+            p = parent.get(id(child))
+            if p is None:
+                return False
+            if isinstance(p, (c_ast.If, c_ast.While, c_ast.DoWhile, c_ast.For)) and child is getattr(p, "cond", None):
+                return True
+            if isinstance(p, c_ast.TernaryOp) and child is p.cond:
+                return True
+            if isinstance(p, c_ast.UnaryOp) and p.op == "!":
+                return True
+            if isinstance(p, c_ast.BinaryOp) and p.op in ("&&", "||", "==", "!=", "<", ">", "<=", ">="):
+                return True
+            if isinstance(p, (c_ast.Compound, c_ast.Return, c_ast.Decl, c_ast.FuncCall)):
+                return False
+            child = p
+
+    for n in nodes:
+        if isinstance(n, c_ast.ID) and n.name in names and not deref_base(n):
+            p = parent.get(id(n))
+            if in_condition(n):
+                out.add(n.name)
+            elif isinstance(p, c_ast.Assignment) and p.lvalue is n:
+                out.add(n.name)
+            elif isinstance(p, c_ast.UnaryOp) and p.op in ("p++", "p--", "++", "--", "&"):
+                out.add(n.name)
+    return out
+
+
 def scan(fd: c_ast.FuncDef, typedefs: dict, skip: set[int], min_top: int) -> Scan:
     """Every insertion site of `fd` with the host names usable there, and every `if`, in program order.
 
@@ -106,9 +165,12 @@ def scan(fd: c_ast.FuncDef, typedefs: dict, skip: set[int], min_top: int) -> Sca
     switch_blocks = {id(n.stmt) for n in cfront.walk(fd.body) if isinstance(n, c_ast.Switch)}
     counter = [0]
     base: dict[str, str | None] = {}
+    hazards = pointer_hazards(fd, skip)
     for p in params(fd):
         k = cfront.classify(param_type(p), typedefs)
         base[p.name] = k if k in ("int", "ptr") and "volatile" not in (p.quals or []) else None
+        if base[p.name] == "ptr" and p.name in hazards:
+            base[p.name] = "ptrval"  # its address may be read as a number, never dereferenced
 
     def usable(vis: dict) -> dict[str, str]:
         return {k: v for k, v in vis.items() if v is not None}
@@ -218,11 +280,14 @@ def safe_sinks(fd: c_ast.FuncDef, typedefs: dict, skip: set[int], unit_types: di
     a plain write, or a read whose value only reaches a return value, an `if`,
     ternary or `switch` condition, or another qualifying name, through
     unsigned arithmetic (for 32-bit names, only with operands that are not
-    signed 64-bit) and `/`, `%`, shifts with the name on the left. Anything
+    signed 64-bit) and `/`, `%`, shifts with the name on the left. The value
+    of an assignment or ternary is followed to wherever it goes. Anything
     else (an index, a pointer, a call argument, a loop condition, a shift
-    count or divisor, an address, a store through a pointer) disqualifies it,
-    so overwriting the name can neither introduce undefined behaviour nor
-    change how often a host loop runs.
+    count or divisor, an address, a store through a pointer, an `if` or
+    `switch` condition whose branch can break, continue, goto or return inside
+    a loop or a function with a goto) disqualifies it, so overwriting the
+    name can neither introduce undefined behaviour nor change how often a
+    host loop runs.
     """
     types = var_types(fd)
     bits = {n: unsigned_bits(t, typedefs) for n, t in types.items()}
@@ -248,6 +313,27 @@ def safe_sinks(fd: c_ast.FuncDef, typedefs: dict, skip: set[int], unit_types: di
                 uses[child.name].append(child)
     all_types = {**unit_types, **types}
 
+    has_goto = any(isinstance(n, (c_ast.Goto, c_ast.Label)) for n in cfront.walk(fd.body) if id(n) not in skip)
+
+    def in_loop(n: c_ast.Node) -> bool:
+        while id(n) in parent:
+            n = parent[id(n)][0]
+            if isinstance(n, (c_ast.For, c_ast.While, c_ast.DoWhile)):
+                return True
+        return False
+
+    def jumps(n: c_ast.Node) -> bool:
+        """True when a branch of `n` can break, continue, goto or return (fragments' own jumps excluded)."""
+        todo = [c for nm, c in n.children() if nm != "cond"]
+        while todo:
+            x = todo.pop()
+            if id(x) in skip:
+                continue
+            if isinstance(x, (c_ast.Break, c_ast.Continue, c_ast.Goto, c_ast.Return)):
+                return True
+            todo.extend(c for _, c in x.children())
+        return False
+
     def ok(use: c_ast.ID, sinks: set[str]) -> bool:
         cur: c_ast.Node = use
         while True:
@@ -259,8 +345,12 @@ def safe_sinks(fd: c_ast.FuncDef, typedefs: dict, skip: set[int], unit_types: di
                 if name.startswith("lvalue"):
                     return p.op == "=" or _statement_level(parent.get(id(p)))
                 # as a shift count or divisor the value is not free; every other operator keeps it unsigned
-                return p.op in _PLAIN_ASSIGN and isinstance(p.lvalue, c_ast.ID) and p.lvalue.name in sinks
-            if isinstance(p, c_ast.UnaryOp):
+                if not (p.op in _PLAIN_ASSIGN and isinstance(p.lvalue, c_ast.ID) and p.lvalue.name in sinks):
+                    return False
+                if _statement_level(parent.get(id(p))):
+                    return True
+                # the assignment is itself a value (`buf[(y = x)]`, `a = b = x`): follow it like any other use
+            elif isinstance(p, c_ast.UnaryOp):
                 if p.op in ("p++", "p--", "++", "--"):
                     return _statement_level(parent.get(id(p)))
                 if p.op not in ("-", "~", "!", "+"):
@@ -276,10 +366,10 @@ def safe_sinks(fd: c_ast.FuncDef, typedefs: dict, skip: set[int], unit_types: di
                     if not _benign(other, all_types, typedefs):
                         return False
             elif isinstance(p, c_ast.TernaryOp):
-                if name == "cond":
-                    return True
+                pass  # the chosen value is derived from the use: follow it
             elif isinstance(p, (c_ast.If, c_ast.Switch)):
-                return name == "cond"
+                # a condition that can leave or repeat a loop (or a goto region) fixes how often the host loop runs
+                return name == "cond" and not (jumps(p) and (in_loop(p) or has_goto))
             elif isinstance(p, c_ast.Return):
                 return True
             elif isinstance(p, c_ast.Cast):
@@ -508,8 +598,10 @@ def _leaves(w: _Writer, site: Site, accs: list[str], fields: dict[str, list[str]
             continue
         if kind == "int":
             out.append((f"(({w.wtype}){name})", 1 if name in plain_params else 3))
-        elif kind == "ptr":
+        elif kind in ("ptr", "ptrval"):
             out.append((f"(({w.wtype})(unsigned long){name})", 1))
+            if kind == "ptrval":
+                continue
             out.append((f"(({w.wtype})((const unsigned char *){name})[{w.rng.below(16)}])", 1))
             for f in fields.get(name, []):
                 out.append((f"(({w.wtype}){name}->{f})", 3))
@@ -549,12 +641,13 @@ def synth_fragment(fd: c_ast.FuncDef, rng: Rng, ctx: dict) -> bool:
         top_decls.append(
             mk_decl(v, c_ast.TypeDecl(v, [], None, c_ast.IdentifierType(wtype[0].split())),
                     c_ast.Constant("int", f"{rng.below(1 << 16)}")))
-    fd.body.block_items = [*top_decls, *(fd.body.block_items or [])]
-    tops[fname] = tops.get(fname, 0) + len(top_decls)
-
-    sc = scan(fd, typedefs, skip, tops[fname])
+    original_items = fd.body.block_items
+    fd.body.block_items = [*top_decls, *(original_items or [])]
+    sc = scan(fd, typedefs, skip, tops.get(fname, 0) + len(top_decls))
     if not sc.sites:
+        fd.body.block_items = original_items  # no orphan locals on failure
         return False
+    tops[fname] = tops.get(fname, 0) + len(top_decls)
     own_vars: set[str] = ctx.setdefault("synth_vars", set())
     own_vars.update((acc, t, *extras))
     sinks = safe_sinks(fd, typedefs, skip, _file_types(unit)) - own_vars

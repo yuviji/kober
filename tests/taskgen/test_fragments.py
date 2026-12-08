@@ -12,7 +12,7 @@ from kober.taskgen.attacks.harvest import harvest, immediates, ranked_values
 from kober.taskgen.core import Rng, int_const
 from kober.taskgen.mutate import Mutant, find_funcdef
 from kober.taskgen.resample import LIMIT, ResampleGate
-from kober.taskgen.synth import _Writer, safe_sinks, synth_fragment
+from kober.taskgen.synth import _Writer, pointer_hazards, safe_sinks, synth_fragment
 from kober.taskgen.toolchain import Toolchain, compile_flags
 
 tc = Toolchain()
@@ -68,6 +68,17 @@ def test_sinks_are_only_names_whose_every_later_use_is_harmless():
     ("unsigned long x = a; x <<= b; return x;", {"x"}),
     ("unsigned long x = a; b <<= x; return b;", set()),
     ("unsigned long x = a; return buf[x++];", set()),
+    ("unsigned long y = 0; unsigned long x = a; return buf[(y = x)];", {"y"}),  # an assignment's value is a use: x is not a sink, y (never read) is
+    ("unsigned long y = 0; unsigned long z = 0; unsigned long x = a; z = (y = x); return z + b;", {"x", "y", "z"}),
+    ("unsigned long y = 0; unsigned long x = a; return foo(y = x);", {"y"}),
+    ("unsigned long x = a; return buf[x ? 1 : 2];", set()),  # a ternary's value is derived from its condition
+    # a local that decides whether a loop runs again is not a sink
+    ("unsigned long x = a; for (;;) { b = b * 3; x -= 1; if (x == 0) break; } return b;", set()),
+    ("unsigned long x = a; again: b++; x--; if (x) goto again; return b;", set()),
+    ("unsigned long x = a; while (b < 9) { b++; if (x == 3) continue; b += 2; } return b;", set()),
+    ("unsigned long x = a; for (unsigned long i = 0; i < b; i++) { if (x == 3) return i; } return b;", set()),
+    # an `if` inside a loop that only assigns cannot change the trip count
+    ("unsigned long x = a; for (unsigned long i = 0; i < b; i++) { if (x == 3) b += 0; } return b;", {"x"}),
 ])
 def test_sink_analysis_cases(body, expect):
     src = ("unsigned long foo(unsigned long);\n"
@@ -159,13 +170,13 @@ def test_fragment_text_is_determined_by_the_seed_alone():
 
 # --------------------------------------------------------------------------- undefined behaviour
 
-UB_WARNINGS = re.compile(r"shift count|division by zero|integer overflow|overflow in|negative|uninitiali[sz]ed|"
+UB_WARNINGS = re.compile(r"null pointer dereference|shift count|division by zero|integer overflow|overflow in|negative|uninitiali[sz]ed|"
                          r"array subscript|out of bounds")
 
 
 def test_fragments_provoke_no_undefined_behaviour_warnings():
     flags = [*compile_flags("O2"), "-Wall", "-Wextra", "-Wshift-count-overflow", "-Wshift-count-negative",
-             "-Wdiv-by-zero", "-Waggressive-loop-optimizations", "-Warray-bounds", "-Wstrict-overflow=2",
+             "-Wdiv-by-zero", "-Waggressive-loop-optimizations", "-Wnull-dereference", "-Warray-bounds", "-Wstrict-overflow=2",
              "-Wmaybe-uninitialized", "-o", "out.o"]
     base = run_gcc([*flags, SOURCE_NAME], {SOURCE_NAME: HOST}, ["out.o"])
     assert not UB_WARNINGS.search(base.stderr), base.stderr[:400]
@@ -320,3 +331,77 @@ def test_harvest_recovers_the_constants_of_a_known_shape():
                           lambda m, k: int_const(sites(m)[k]), evaluate)
     assert r[0], res
     assert res.sites_tried <= res.sites_total
+
+
+# --------------------------------------------------------------------------- null-checked pointers
+
+NULL_HOSTS = {
+    "if-null-return": """
+struct s { unsigned int a; unsigned int b; };
+unsigned int f(struct s *p, unsigned int n)
+{
+  unsigned int r = n;
+  if (p == 0) {
+    r = r + 1u;
+    return r;
+  }
+  r = r ^ p->a;
+  return r;
+}
+""",
+    "not-p": """
+struct s { unsigned int a; unsigned int b; };
+unsigned int f(struct s *p, unsigned int n)
+{
+  unsigned int r = n * 3u;
+  if (!p) {
+    r = r + 7u;
+    r = r ^ (r >> 3);
+    return r;
+  }
+  return r + p->b;
+}
+""",
+    "walk": """
+struct node { struct node *next; unsigned int v; };
+unsigned int f(struct node *p, unsigned int n)
+{
+  unsigned int r = n;
+  while (p) {
+    r = r * 5u + p->v;
+    p = p->next;
+  }
+  return r ^ 9u;
+}
+""",
+}
+
+
+def test_pointers_the_host_tests_or_writes_are_never_dereferenced():
+    for label, src in NULL_HOSTS.items():
+        for i in range(12):
+            ast, fd, ctx = prepared(src, "f")
+            assert synth_fragment(fd, Rng(f"null-{label}-{i}".encode()), ctx), (label, i)
+            log = ctx["synth_log"][0]
+            assert not log["field_reads"], (label, i, log)
+            segs = "".join(cfront.generate([n]) for k, n in host_order(fd, ctx) if k == "seg")
+            assert "p->" not in segs and "const unsigned char *) p" not in segs, (label, i)
+
+
+def test_no_fragmented_null_guard_host_compiles_to_a_trap():
+    for label, src in NULL_HOSTS.items():
+        for i in range(25):
+            ast, fd, ctx = prepared(src, "f")
+            assert synth_fragment(fd, Rng(f"null-{label}-{i}".encode()), ctx)
+            obj = tc.compile(cfront.generate(ast), "O2", "")
+            assert obj is not None, (label, i)
+            img = tc.image(obj, "f")
+            assert img is not None and "ud2" not in img.mnemonics, (label, i)
+
+
+def test_an_untested_pointer_is_still_dereferenced():
+    ast, fd, ctx = prepared()
+    assert not pointer_hazards(fd, set()) & {"c", "buf"}  # (n is an integer in a loop condition; only pointers matter)
+    assert any(l["field_reads"] for _, _, c in fragments(30) for l in c["synth_log"])
+    _, fd2, _ = prepared(NULL_HOSTS["walk"], "f")
+    assert pointer_hazards(fd2, set()) == {"p"}

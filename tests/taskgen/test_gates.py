@@ -29,6 +29,14 @@ def test_unmutated_original_is_rejected_as_identical(gen):
     assert reason(gen, u.ast, u.function, u.id) == "bytes_equal"
 
 
+def test_a_mutant_the_compiler_trapped_on_is_rejected(gen):
+    u = gen.corpus.by_id["zlib/adler32/adler32_z"]
+    ast = copy.deepcopy(u.ast)
+    trap = cfront.parse("void f(void){ if (len == 7) __builtin_trap(); }").ext[0].body.block_items[0]
+    find_funcdef(ast, u.function).body.block_items.insert(0, trap)
+    assert reason(gen, ast, u.function, u.id) == "ud2_trap"
+
+
 def test_mutant_that_does_not_compile_is_rejected(gen):
     u = gen.corpus.by_id["zlib/adler32/adler32_z"]
     ast = copy.deepcopy(u.ast)

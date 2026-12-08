@@ -24,9 +24,17 @@ def fake_world(monkeypatch):
 
     monkeypatch.setattr(miner_mod, "similarity", similarity)
 
+    state = SimpleNamespace(unjudged_first=0, reject=set(), calls=0)
+
     def check(obj, symbol, source, tier, header=None, task_id=""):
+        state.calls += 1
+        if state.unjudged_first > 0:
+            state.unjudged_first -= 1
+            return SimpleNamespace(exact=False, m=0.0, reject_reason="limit_wall_clock", judged=False)
+        if norm(source) in state.reject:
+            return SimpleNamespace(exact=False, m=0.0, reject_reason="banned_token:asm", judged=True)
         same = norm(source).encode() == obj
-        return SimpleNamespace(exact=same, m=1.0 if same else 0.5, reject_reason=None)
+        return SimpleNamespace(exact=same, m=1.0 if same else 0.5, reject_reason=None, judged=True)
 
     monkeypatch.setattr(miner_mod, "check", check)
     monkeypatch.setattr(retrieve_mod, "undefined_symbols", lambda obj: [])
@@ -37,4 +45,5 @@ def fake_world(monkeypatch):
         task = FloorTask("t1", SYMBOL, "O2", norm(target_src.replace("TARGET", SYMBOL)).encode(), "", 20)
         return m, task
 
+    make.state = state
     return make

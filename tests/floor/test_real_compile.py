@@ -1,4 +1,4 @@
-"""Real pinned-toolchain tests over a four-unit corpus (a few dozen compiles)."""
+"""Real pinned-toolchain tests over a four-unit corpus (a few dozen compiles); cheap enough for CI."""
 
 import json
 import shutil
@@ -6,7 +6,7 @@ import shutil
 import pytest
 
 from kober.floor import gate
-from kober.floor.budget import GATE_BUDGET, Budget
+from kober.floor.budget import OFFLINE_BUDGET, Budget
 from kober.floor.miner import FloorMiner
 from kober.floor.retrieve import rename_function
 from kober.floor.scoring import task_score
@@ -14,7 +14,7 @@ from kober.floor.task import FloorTask
 from kober.taskgen.corpus import CORPUS_DIR, Corpus
 from kober.taskgen.toolchain import Toolchain
 
-pytestmark = pytest.mark.slow
+pytestmark = pytest.mark.realcompile
 SYMBOL = "fn_aaaaaaaaaa"
 TIER = "O2"
 
@@ -44,7 +44,7 @@ def test_a_corpus_function_is_matched_exactly_by_retrieval(mini):
     unit = mini.units[0]
     r = miner.solve(task_from(mini, tc, unit, "real-1"))
     assert r.exact and r.m == 1.0 and r.stage.startswith("retrieval") and r.reject_reason is None
-    assert gate.floor_matches(task_from(mini, tc, unit, "real-1"), miner=FloorMiner(GATE_BUDGET, mini, tc))
+    assert gate.floor_matches(task_from(mini, tc, unit, "real-1"), miner=FloorMiner(OFFLINE_BUDGET, mini, tc))
 
 
 def test_a_mutated_function_scores_by_the_checker_and_is_not_invented(mini):

@@ -1,6 +1,6 @@
 import pytest
 
-from kober.floor.budget import GATE_BUDGET, Budget
+from kober.floor.budget import OFFLINE_BUDGET, RETRIEVAL_BUDGET, Budget
 from kober.floor.scoring import batches, floor_estimate, task_row, task_weight
 
 
@@ -11,9 +11,10 @@ def test_max_evals_counts_the_aligned_second_scoring_and_the_decompiler():
     assert b.as_dict()["max_evals"] == b.max_evals
 
 
-def test_gate_budget_is_smaller_than_the_measurement_budget():
-    assert GATE_BUDGET.max_evals < Budget().max_evals
-    assert GATE_BUDGET.decompiler is False and GATE_BUDGET.max_seconds is None
+def test_the_two_gate_budgets():
+    assert OFFLINE_BUDGET == Budget()
+    assert RETRIEVAL_BUDGET.permute_evals == 0 and RETRIEVAL_BUDGET.max_evals == 12
+    assert RETRIEVAL_BUDGET.decompiler is False and RETRIEVAL_BUDGET.max_seconds is None
 
 
 def row(tid, hk, exact, m, n=100, tier="O2", rejected=False):
@@ -36,12 +37,28 @@ def test_batches_are_one_per_hotkey_weighted_by_w():
     assert bs[1]["B"] == 0.0
 
 
-def test_floor_is_the_mean_batch_score_with_a_bootstrap_interval():
+def test_floor_estimate_reports_mean_and_steady_state_quantiles():
     f = floor_estimate([{"B": 0.5}, {"B": 0.0}, {"B": 0.25}, {"B": 0.25}])
-    assert f["F"] == pytest.approx(0.25)
-    lo, hi = f["bootstrap_95"]
-    assert lo <= f["F"] <= hi
+    assert f["B_mean"] == pytest.approx(0.25)
+    lo, hi = f["B_mean_bootstrap_95"]
+    assert lo <= f["B_mean"] <= hi
+    ss = f["steady_state"]
+    assert ss["p50"] <= ss["p95"] <= ss["p99"] and f["recommended_F"] == ss["p99"]
     assert floor_estimate([]) == {"batches": 0}
+
+
+def test_recommended_floor_is_above_the_mean_so_a_clone_of_the_floor_miner_earns_nothing():
+    bs = [{"B": 0.0}, {"B": 0.12}] * 10
+    f = floor_estimate(bs)
+    assert f["steady_state"]["p95"] > f["B_mean"] and f["recommended_F"] > f["B_mean"]
+    # a clone's running score S exceeds the recommended F in at most about 1% of steady states
+    assert f["recommended_F"] < 0.12
+
+
+def test_constant_batches_give_a_floor_equal_to_them():
+    f = floor_estimate([{"B": 0.2}] * 5)
+    assert f["recommended_F"] == pytest.approx(0.2, abs=1e-3)
+    assert floor_estimate([{"B": 0.0}] * 5)["recommended_F"] == 0.0
 
 
 def test_floor_estimate_is_deterministic():

@@ -3,7 +3,7 @@ import stat
 from types import SimpleNamespace
 
 from kober.floor import gate
-from kober.floor.budget import GATE_BUDGET
+from kober.floor.budget import OFFLINE_BUDGET
 from kober.floor.decompiler import ExternalDecompiler, ModelDecompiler, adopt
 from kober.floor.miner import FloorResult
 from kober.floor.run import groups_of
@@ -63,9 +63,9 @@ def test_model_decompiler_is_a_declared_gap():
 
 
 class StubMiner:
-    def __init__(self, exact, m, reject=None):
-        self.r = FloorResult("t1", "src", exact, m, "retrieval:header", 3, reject)
-        self.budget = GATE_BUDGET
+    def __init__(self, exact, m, reject=None, judged=True):
+        self.r = FloorResult("t1", "src", exact, m, "retrieval:header", 3, reject, judged=judged)
+        self.budget = OFFLINE_BUDGET
 
     def solve(self, task):
         return self.r
@@ -85,6 +85,26 @@ def test_gate_keeps_a_task_the_floor_miner_is_not_paid_for():
     assert gate.floor_matches(gate_task(), miner=StubMiner(False, 0.89)) is False
     assert gate.floor_matches(gate_task(), miner=StubMiner(False, 0.0, "no_candidate_compiled")) is False
     assert gate.floor_matches(gate_task(), miner=StubMiner(True, 1.0, "banned_token:x")) is False
+
+
+def test_gate_fails_closed():
+    assert gate.floor_matches(gate_task(), miner=StubMiner(False, 0.0, "limit_wall_clock", judged=False)) is True
+    assert gate.floor_matches(gate_task(), miner=StubMiner(False, 0.0, "target_unreadable", judged=False)) is True
+    assert gate.floor_matches(gate_task(), miner=StubMiner(False, 0.0, "target_unreadable", judged=True)) is True
+
+
+def test_the_gate_names_use_the_two_budgets(monkeypatch):
+    seen = []
+
+    class Rec(StubMiner):
+        def solve(self, task):
+            return self.r
+
+    monkeypatch.setattr(gate, "FloorMiner", lambda b: seen.append(b) or Rec(False, 0.0))
+    monkeypatch.setattr(gate, "_miners", {})
+    gate.reference_gate(gate_task())
+    gate.retrieval_gate(gate_task())
+    assert seen == [gate.OFFLINE_BUDGET, gate.RETRIEVAL_BUDGET]
 
 
 def test_groups_from_groups_json(tmp_path):

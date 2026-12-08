@@ -74,3 +74,58 @@ def test_decompiler_pass_runs_only_when_asked_and_available(fake_world):
     assert r.exact and r.stage == "decompiler"
     m, task = fake_world(TARGET, {"u1": OTHER}, Budget(permute_evals=5, decompiler=False), decompiler=FakeDecompiler())
     assert m.solve(task).stage != "decompiler"
+
+
+def test_a_host_fault_in_the_final_check_is_retried_and_counted(fake_world):
+    m, task = fake_world(TARGET, {"u1": ORIG})
+    fake_world.state.unjudged_first = 1
+    r = m.solve(task)
+    assert r.judged and r.exact and r.unjudged_checks == 1
+
+
+def test_a_check_that_stays_unjudged_is_not_a_score(fake_world):
+    m, task = fake_world(TARGET, {"u1": ORIG})
+    fake_world.state.unjudged_first = 100
+    r = m.solve(task)
+    assert not r.judged and not r.exact and r.unjudged_checks >= 3
+
+
+def test_a_rejected_best_source_falls_back_to_the_next_best(fake_world):
+    m, task = fake_world(TARGET, {"u1": ORIG, "u2": OTHER}, Budget(permute_evals=0, final_checks=3))
+    fake_world.state.reject.add(norm_of(ORIG))
+    r = m.solve(task)
+    assert r.reject_reason is None and "for" in r.source and not r.exact
+    m, task = fake_world(TARGET, {"u1": ORIG, "u2": OTHER}, Budget(permute_evals=0, final_checks=1))
+    fake_world.state.reject.add(norm_of(ORIG))
+    assert m.solve(task).reject_reason == "banned_token:asm"
+
+
+def norm_of(src):
+    from floor_fakes import norm
+    return norm(src.replace("orig", SYMBOL))
+
+
+def test_a_compile_stopped_by_a_limit_is_counted_and_not_a_miss(fake_world):
+    from kober.taskgen.toolchain import CompileLimit
+
+    m, task = fake_world(TARGET, {"u1": ORIG})
+
+    def limited(source, tier, context_header=None):
+        raise CompileLimit("limit_cpu")
+
+    m.tc.compile = limited
+    r = m.solve(task)
+    assert r.compile_limits >= 1 and not r.judged and r.reject_reason == "no_candidate_compiled"
+
+
+def test_a_cache_hit_returns_that_sources_own_object(fake_world):
+    from kober.floor.miner import _Search
+
+    m, task = fake_world(TARGET, {"u1": OTHER})
+    s = _Search(m, task)
+    s.score(ORIG, "x")
+    first = s.last_obj
+    s.score(OTHER, "x")
+    assert s.last_obj != first
+    s.score(ORIG, "x")
+    assert s.last_obj == first and s.evals == 2

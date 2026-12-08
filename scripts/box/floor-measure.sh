@@ -1,23 +1,26 @@
 #!/usr/bin/env bash
 # Measure the public reference (floor) miner on a native x86-64 Linux box, no Docker.
 #
-#   scripts/box/floor-measure.sh [--dry-run] [--ungated HOTKEYS] [TASKS_DIR]
+#   scripts/box/floor-measure.sh [--dry-run] [--hotkeys N] [--gated] [--only-dir DIR]
 #
-# TASKS_DIR defaults to corpus/sample-tasks (the 32 gated public samples). `--ungated N` first writes the
-# ungated distribution for N demo hotkeys (8 tasks each) to .kt/box-floor/ungated, which is the
-# distribution F is defined on (proposal 4.5); generation is serial and resumable.
-# Environment: WORKERS (default 6), PERMUTE_EVALS (default: the published 300), LIMIT (first N tasks only).
-# Logs and the report land in .kt/box-floor/. --dry-run prints the commands and the estimate and runs nothing.
+# Default: the record run. Writes the ungated distribution for N demo hotkeys (default 25, 8 tasks each:
+# the proposal's 200-task sample) to .kt/box-floor/ungated and runs the floor miner on it with the published
+# default budget. Only that run's report says "of_record": true and names its figure F.
+# --gated       also run the 32 gated public samples (corpus/sample-tasks): "floor score on issued tasks"
+# --only-dir D  run one task directory D instead (not of record unless it is an ungated directory)
+# Environment: WORKERS (default 6). PERMUTE_EVALS and LIMIT exist for smoke runs and take a run off the record.
+# Logs and reports land in .kt/box-floor/. --dry-run prints the commands and the estimate and runs nothing.
 set -euo pipefail
 
-dry=0; ungated=0; tasks=corpus/sample-tasks
+dry=0; hotkeys=25; gated=0; only=
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) dry=1 ;;
-    --ungated) ungated=${2:?--ungated needs a hotkey count}; shift ;;
-    -h|--help) sed -n '2,11p' "$0"; exit 0 ;;
-    -*) echo "unknown option: $1" >&2; exit 2 ;;
-    *) tasks=$1 ;;
+    --hotkeys) hotkeys=${2:?--hotkeys needs a count}; shift ;;
+    --gated) gated=1 ;;
+    --only-dir) only=$(cd "${2:?--only-dir needs a directory}" && pwd); shift ;;  # resolved before the cd below
+    -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
+    *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
   shift
 done
@@ -26,6 +29,7 @@ cd "$(dirname "$0")/../.."
 workers=${WORKERS:-6}
 out=.kt/box-floor
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
+export PYTHONHASHSEED=0
 run() { echo "+ $*"; [ "$dry" = 1 ] || "$@"; }
 
 if [ "$dry" = 0 ]; then
@@ -37,30 +41,33 @@ if [ "$dry" = 0 ]; then
   fi
 fi
 
-# Time per task: evaluations x ~0.07 to 0.2 s per sandboxed compile (0.07 to 0.19 s measured on one
-# throttled arm64 CPU with the cross compiler; the x86-64 box may differ, this is a guess).
 evals=$(( 2 * 6 + ${PERMUTE_EVALS:-300} ))
-if [ "$dry" = 1 ]; then n=${LIMIT:-$(( ungated > 0 ? ungated * 8 : 32 ))}; else
-  n=$(find "$tasks" -maxdepth 2 -name task.json 2>/dev/null | wc -l); [ "$ungated" -gt 0 ] && n=$(( ungated * 8 ))
-  [ -n "${LIMIT:-}" ] && [ "$LIMIT" -lt "$n" ] && n=$LIMIT
-fi
+if [ -n "$only" ]; then n=$(find "$only" -maxdepth 2 -name task.json | wc -l); else n=$(( hotkeys * 8 )); [ "$gated" = 1 ] && n=$(( n + 32 )); fi
+[ -n "${LIMIT:-}" ] && [ "$LIMIT" -lt "$n" ] && n=$LIMIT
+# Per compile 0.07 to 0.2 s is a guess (not yet measured on x86-64); the real run replaces it.
 lo=$(( n * evals * 7 / 100 / workers )); hi=$(( n * evals * 20 / 100 / workers ))
 echo "plan: $n tasks, up to $evals evaluations each, $workers workers"
-echo "estimate: floor run ${lo}s to ${hi}s; first run also builds the corpus image index (4 tiers x 1290 units, about 2 to 8 min)"
-[ "$ungated" -gt 0 ] && echo "ungated generation is serial and resumable; it took about 4 s per hotkey (8 tasks) in a smoke run on one arm64 CPU"
+echo "estimate (a guess, unmeasured on x86-64): floor run ${lo}s to ${hi}s; the first run also builds the corpus image index (4 tiers x 1290 units, about 2 to 8 min); ungated generation is serial and resumable, a few seconds per hotkey on a laptop CPU"
+
+floor_run() {  # dir, label
+  local cmd=(uv run python -m kober.floor.run --tasks "$1" --workers "$workers" --out "$out/report-$2-$stamp.json")
+  [ -n "${PERMUTE_EVALS:-}" ] && cmd+=(--permute-evals "$PERMUTE_EVALS")
+  [ -n "${LIMIT:-}" ] && cmd+=(--limit "$LIMIT")
+  echo "+ ${cmd[*]} | tee $out/run-$2-$stamp.log"
+  if [ "$dry" = 0 ]; then
+    "${cmd[@]}" | tee "$out/run-$2-$stamp.log"
+    echo "report: $out/report-$2-$stamp.json (see .of_record, .label and .floor)"
+  fi
+}
 
 run mkdir -p "$out"
 run uv sync --frozen
 run ./toolchain/fetch.sh
-if [ "$ungated" -gt 0 ]; then
-  tasks=$out/ungated
-  run env PYTHONHASHSEED=0 uv run python -m kober.floor.ungated --hotkeys "$ungated" --emit "$tasks"
+if [ -n "$only" ]; then
+  floor_run "$only" dir
+else
+  run uv run python -m kober.floor.ungated --hotkeys "$hotkeys" --emit "$out/ungated"
+  floor_run "$out/ungated" ungated
+  [ "$gated" = 1 ] && floor_run corpus/sample-tasks gated
 fi
-cmd=(uv run python -m kober.floor.run --tasks "$tasks" --workers "$workers" --out "$out/report-$stamp.json")
-[ -n "${PERMUTE_EVALS:-}" ] && cmd+=(--permute-evals "$PERMUTE_EVALS")
-[ -n "${LIMIT:-}" ] && cmd+=(--limit "$LIMIT")
-echo "+ ${cmd[*]} | tee $out/run-$stamp.log"
-if [ "$dry" = 0 ]; then
-  "${cmd[@]}" | tee "$out/run-$stamp.log"
-  echo "report: $out/report-$stamp.json (F is under .floor; the log has one JSON row per task)"
-fi
+exit 0

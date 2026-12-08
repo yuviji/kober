@@ -1,15 +1,16 @@
 # The public reference (floor) miner
 
 The reference miner is the free baseline Kober pays above (proposal 4.5 and 4.8). Its running score on the
-*ungated* task distribution is the floor `F`; a miner earns only for `S - F`, and the task generator drops
-any task the reference miner already scores on. It is open source, runs on the owner's hardware, never on
-validators, and earns nothing by construction.
+*ungated* task distribution sets the floor `F`; a miner earns only for `S - F`, and the task generator will
+drop any task the reference miner already scores on (the gate exists in `kober/floor/gate.py` but is not
+wired into issue yet). The code is in this repository and will be published with it; it runs on the owner's
+hardware, never on validators, and is meant to earn nothing by construction: `F` is set so that a hotkey
+running it earns nothing (see "The floor F").
 
 **Status: built and tested, not yet measured.** No floor number exists yet; the measurement runs on an
-x86-64 box (see "Reproduce"). Every figure below marked "pending" is waiting on that run. Nothing here is
-a result.
+x86-64 box (see "Reproduce"). Every result below is "pending". Nothing here is a result.
 
-Code in `kober/floor/`, tests in `tests/floor/`, the box runner in `scripts/box/floor-measure.sh`.
+Code in `kober/floor/`, tests in `tests/floor/` (CI runs them), the box runner in `scripts/box/floor-measure.sh`.
 
 ## What it does
 
@@ -39,48 +40,89 @@ opened) and submits one C source. Per task, with a fixed budget (`kober/floor/bu
 4. **Verdict.** The best source is judged once by `kober.checker.check`, the checker validators run, and
    the result `(exact, m, reject_reason)` is what scores.
 
-Budget of record: `header_k=3`, `image_k=3`, `permute_evals=300`, `stall_restart=100`, seed
+Budget of record: `header_k=3`, `image_k=3`, `permute_evals=300`, `stall_restart=100`, `final_checks=3`, seed
 `kober-floor-seed-v1`. That is at most 2 x 6 + 300 = 312 sandboxed compiles per task (313 with the
-decompiler), plus the full check for each candidate whose image equals the target's, plus the final check.
-The budget is counted in compiles, not seconds, so `F` does not depend on how fast the box is.
-`--budget-seconds` adds a wall-clock cap on the climb for smoke runs and is off for a measurement of
-record. In a smoke run on one throttled arm64 CPU (x86-64 cross compiler), three ungated tasks took 22 to 57 s
-each at 306 compiles (0.07 to 0.19 s per compile). That is a timing observation, not a result: those three
-tasks ended at m = 0.22, 0.31 and 0.34, and the floor itself is pending.
+decompiler), plus the full check for each candidate whose image equals the target's, plus up to 3 final
+checks (the best source first; if the checker rejects it, for example at the allow-list, the next best, so one
+reject does not zero a task a lower candidate would pay). The budget is counted in compiles, not seconds, so
+`F` does not depend on how fast the box is. `--budget-seconds` adds a wall-clock cap for smoke runs and takes
+a run off the record. How long a task takes on the x86-64 box is not measured yet.
+
+**Host faults.** A check the host stopped (`Verdict.judged` false) is retried up to 3 times; one that stays
+unjudged makes the task row `judged: false`, scores nothing and takes the run off the record. A compile the
+sandbox limits stopped is not "does not compile": it is counted (`compile_limits`) and also takes the run
+off the record. Rows carry both counts; the report totals them.
 
 ## The floor `F`
 
 Per task, `s` is `kober_subnet.scoring.task_score` (imported, not copied): 1 for an exact match,
 `0.2 * ((m - 0.9) / 0.1)^2` for `0.9 <= m < 1`, else 0, and 0 for a rejected submission. Per batch of
-tasks `B = sum(w s) / sum(w)` with `w = sqrt(instructions) * opt_factor`. A hotkey's running score is
-`S <- 0.9 S + 0.1 B` (proposal 4.4), so if its batches are draws from one distribution with mean `mu`,
-`S` converges to `mu`. The reference miner is one hotkey; a measurement splits the task set into batches
-(one per demo hotkey, 8 tasks each, from `groups.json`, else consecutive runs of 8 in `index.json`) and
-reports
+tasks `B = sum(w s) / sum(w)` with `w = sqrt(instructions) * opt_factor`; a measurement splits the task set
+into batches (one per demo hotkey, 8 tasks each, from `groups.json`).
 
-```
-F = mean over batches of B
-```
+**The rule: the Season `F` is the 99th percentile of the steady-state running score, not the mean.** A
+hotkey's running score is `S <- 0.9 S + 0.1 B` (proposal 4.4). The weight rule `q = max(0, S - F)` is convex,
+so if `F` were the mean batch score, a hotkey running this very miner would have an `S` scattering around
+the mean, above `F` about half the time, and would earn a small positive weight; the floor code is public,
+so anyone could run it on extra hotkeys. Proposal 4.8 says the reference miner earns nothing, so `F` must
+sit above the scatter. `kober.floor.scoring.steady_state` resamples the measured batch scores with
+replacement, runs the subnet's own `update_running` for 80 batches from `S = 0` and keeps the final `S`, 4000
+times from a fixed seed. The report gives p50, p95 and p99 of that distribution, and `F = p99`. The plain mean
+batch score, its 95% bootstrap interval and the stdev are reported as diagnostics only. With fewer batches
+(25 hotkeys give 25), p99 is itself an estimate; the report's interval and the batch count say how much to
+trust it.
 
-with a 95% bootstrap interval over batches (2000 resamples, fixed seed) and, as a sanity figure only,
-`S_replayed`, the recursion run over the batches from `S = 0`, which starts below `mu` and is not `F`.
+**What the figure is called.** The report has `distribution` (`ungated` or `gated`, from the task
+directory's marker) and `of_record`. It is true, and the figure is named `F`, only for the default
+`Budget()` on the ungated distribution with no `--limit`, no wall-clock cap, no error row, no unjudged check
+and no sandbox-limited compile. Anything else reports `floor_score` with the label "not of record, not an F",
+for example the 32 gated public samples ("floor score on issued tasks"). Provenance in the report: git commit
+and dirty flag, sha256 of the corpus index, of `groups.json` and of the task index, the generation seed and
+tempo, the gates that were off, `PYTHONHASHSEED`, CPU model, checker version.
 
 **How scoring takes `F`.** `subnet/kober_subnet/config.py` holds `SEASON_1.floor = 0.05`, a placeholder.
 `compute_weights` gives each miner `q = max(0, S - floor)`, and `Q_target = target_miners * (1 - floor)`.
 That config comment says `F` must be the higher of this miner's and the retrieval attacker's converged
 score, measured with this exact `task_score`. Committing the Season 1 value is a one-line config change
-after the measurement; `kober.floor.run` prints `season_floor_in_use` next to the measured `F`. Pending.
+after the measurement (with the report's hash in the commit message); `season_floor_in_use` sits next to the
+measured figure. Pending.
+
+**Open question for Yuvraj (not decided here): which distribution is `F` subtracted from?** The proposal
+defines `F` on the ungated distribution, and that stays the default. But miners are scored on issued
+(gated) tasks, where the floor miner by construction scores about 0, so subtracting an ungated `F` from
+scores on gated tasks may discount free work twice. The report supports deciding: run `--gated` as well and
+compare "floor score on issued tasks" with the ungated `F`.
 
 ## The reference-miner gate
 
-`kober.floor.gate.floor_matches(task, budget=GATE_BUDGET, miner=None)` returns True if the floor miner
-scores `s > 0` on the task (an exact match, or `m` above 0.9), which is what the generator must refuse to
-issue (proposal 4.3 step 4). `GATE_BUDGET` is retrieval and a 60-compile climb, CPU only. It takes a
-`kober.taskgen.gate.Task` or a `kober.floor.FloorTask`. It is **not wired into** `kober/taskgen/gate.py`
-or `pipeline.py` yet: the generator gate is changing on another branch, so wiring it in is a follow-up.
-Two things to decide there: a gate that runs at issue time costs up to 60 compiles per candidate task, and
-the gate budget is weaker than the measurement budget, so a task the gate lets through can still be
-solved by the full miner (that is what `F` then absorbs).
+`kober.floor.gate.floor_matches(task, budget, miner=None)` returns True if the task must **not** be issued:
+the floor miner scores `s > 0` on it (an exact match, or `m` above 0.9), or the miner could not be tested on
+it. It **fails closed**: an unreadable target, a check the host kept stopping and a compile the sandbox kept
+stopping all answer True, because a task the reference miner could not be run on is not known to be hard.
+It takes a `kober.taskgen.gate.Task` or a `kober.floor.FloorTask`.
+
+Two budgets, two call sites (proposal 4.3 step 4: the pool is gated offline; validators re-check only the
+cheap retrieval baseline):
+
+- `reference_gate(task)`, `OFFLINE_BUDGET` = the full measurement budget: when a season's base pool is built
+  offline, on the owner's hardware.
+- `retrieval_gate(task)`, `RETRIEVAL_BUDGET` (`permute_evals=0`: retrieval and its compiles, no climb, CPU only):
+  the re-check a validator applies to a privately mutated task.
+
+Neither is wired into `kober/taskgen/gate.py` or `pipeline.py` yet: that file is changing on another branch,
+so wiring is a follow-up. The full-budget gate is about 312 compiles per candidate task, so it belongs to the
+offline pool build, not to issue time.
+
+## The ungated distribution
+
+`kober.floor.ungated` emits the generator's mutants with **every issue condition still on**: the proposal 4.3
+step 2 conditions (bytes differ from the original, `close_to_original`, `close_to_corpus`), the helper and
+corpus-data gates, size limits, the header and allow-list checks. Only the two gates that ask "can a free tool
+already solve this" are off: the grammar-resample gate (`resample=None`) and the reference-miner gate. So the
+set holds no unmutated or near-corpus functions, and each task's `secret.json` carries the real `sim_to_host`,
+`nn_sim` and helper similarities. A `distribution.json` marker records this. Seeds, hosts and per-hotkey
+streams are `kober.taskgen.measure`'s, so slot `i` of hotkey `h` starts from the same first attempt as in the
+gated samples (which differ only where the resample gate rejected that attempt).
 
 ## Reproduce
 
@@ -88,32 +130,32 @@ On a native x86-64 Linux box (no Docker; needs `uv`, `bwrap`, `prlimit`):
 
 ```sh
 scripts/box/floor-measure.sh --dry-run                    # print commands and a time estimate
-WORKERS=6 scripts/box/floor-measure.sh                    # the 32 gated public samples
-WORKERS=6 scripts/box/floor-measure.sh --ungated 16       # F's own distribution: 16 hotkeys x 8 tasks
+WORKERS=6 scripts/box/floor-measure.sh                    # the record run: 25 hotkeys x 8 = 200 ungated tasks
+WORKERS=6 scripts/box/floor-measure.sh --gated            # and the 32 gated public samples, labelled as such
 ```
 
-The script writes `.kt/box-floor/report-<stamp>.json` (rows per task, batches, `F`, interval, budget,
-checker version) and a log. By hand:
+The script pins `PYTHONHASHSEED=0`, writes `.kt/box-floor/report-<ungated|gated>-<stamp>.json` and a log.
+The estimate it prints (about 232 tasks at up to 312 compiles; 0.07 to 0.2 s per compile is a guess) is not a
+measurement. By hand:
 
 ```sh
 ./toolchain/fetch.sh
-PYTHONHASHSEED=0 uv run python -m kober.floor.ungated --hotkeys 16 --emit out/ungated
-uv run python -m kober.floor.run --tasks out/ungated --workers 6 --out out/floor-report.json
+PYTHONHASHSEED=0 uv run python -m kober.floor.ungated --hotkeys 25 --emit out/ungated
+PYTHONHASHSEED=0 uv run python -m kober.floor.run --tasks out/ungated --workers 6 --out out/floor-report.json
 ```
 
-`kober.floor.ungated` emits the generator's mutants before every gate that asks whether a free tool can
-solve the task (corpus-distance, helper, corpus-data and grammar-resample gates are off); a mutant still
-has to compile, define the target, stay within the size limits and pass the checker's allow-list. Seeds and
-per-hotkey streams are `kober.taskgen.measure`'s, so slot `i` of hotkey `h` starts from the same first
-attempt as in the gated samples.
+A run appends each finished task to `out/floor-report.<budget tag>.rows.jsonl`; rerunning the same command
+resumes, and the report is written even if the run is interrupted (marked not of record). One failing task is
+an `error` row, not an abort.
 
-Tests (fast, fake checker and compiler; two real-compile tests marked `slow`):
+Tests (fast, fake checker and compiler, plus two cheap real-compile tests marked `realcompile`; CI runs
+both in the pinned x86-64 image):
 
 ```sh
 scripts/dev/linux.sh 'uv sync && ./toolchain/fetch.sh && uv run pytest -q tests/floor'
 ```
 
-Measured results: **pending** (floor `F`, exact and paid counts per stage, interval).
+Measured results: **pending** (`F`, exact and paid counts per stage, p50/p95/p99, the gated floor score).
 
 ## Known limits
 
@@ -131,5 +173,7 @@ Measured results: **pending** (floor `F`, exact and paid counts per stage, inter
   recover struct layouts or helper prototypes).
 - **Gate not wired in**, see above. **Batching** for ungated tasks uses the demo hotkeys' groups; real
   per-hotkey streams will differ.
+- **`F` needs the attacker too.** The config says `F` is the higher of this miner's and the retrieval
+  attacker's score; this PR measures only the former.
 - The arm64 dev toolchain has its own `toolchain_id`; numbers meant for the record come from the x86-64
   Season toolchain only.

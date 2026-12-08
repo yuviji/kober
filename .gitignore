@@ -39,3 +39,6 @@ __pycache__/
 *.pyc
 .pytest_cache/
 reel/kober/assets
+
+# Box measurement runs and output
+.kt/

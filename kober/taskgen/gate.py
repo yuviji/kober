@@ -6,6 +6,7 @@ A mutant becomes a task only if, at its flags tier, every gate below passes
   compile             the stripped source compiles and defines the target
   too_short/too_long  MIN_INSNS <= instructions <= MAX_INSNS
   bytes_equal         it is not the unmutated host's function
+  ud2_trap            it contains a `ud2` the unmutated host's function does not
   close_to_original   m(target, host) <= MAX_SIM_TO_ORIGINAL
   close_to_corpus     m(target, nearest corpus function or helper) < NN_THRESHOLD
   helper_*            every helper that survives in the object is not a corpus
@@ -157,6 +158,8 @@ def issue(mutant: Mutant, tier: str, task_hash: str, g: GateContext, header_rng)
         raise Rejected("too_long", str(img.n_insns))
     if img.same_as(g.host_image):
         raise Rejected("bytes_equal")
+    if "ud2" in img.mnemonics and "ud2" not in g.host_image.mnemonics:
+        raise Rejected("ud2_trap")  # the compiler proved undefined behaviour in the mutant and trapped on it
     sim_host = similarity(img, g.host_image)
     if sim_host > MAX_SIM_TO_ORIGINAL:
         raise Rejected("close_to_original", f"{sim_host:.3f}")

@@ -605,6 +605,7 @@ class Mutant:
     donors: list[str]
     ops: list[str] = field(default_factory=list)
     visible: bytes = b""  # seed of the visible rewrites (see visible.py)
+    fragment_seed: bytes = b""  # seed of the stream the synthesised fragments were drawn from
 
 
 def apply_ops(fd: c_ast.FuncDef, table: dict[str, tuple[Rewrite, int]], count: int, rng: Rng,
@@ -671,7 +672,7 @@ def mutate(host_id: str, host: tuple[c_ast.FileAST, str], donors: list[tuple[str
     if sigs is not None:
         adopt_signatures(unit, sigs)
     sync_prototypes(unit)
-    return Mutant(unit, symbol, host_id, [d[0] for d in donors], log, vis.seed)
+    return Mutant(unit, symbol, host_id, [d[0] for d in donors], log, vis.seed, frng.seed)
 
 
 def grammar() -> dict:

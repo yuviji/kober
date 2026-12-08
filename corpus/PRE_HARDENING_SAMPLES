@@ -1,0 +1,4 @@
+The tasks in corpus/sample-tasks were generated before fragment hardening (old fragment template, no fragment-oracle gate).
+tests/taskgen/test_samples.py expects the current generator to differ from them and marks its regeneration test xfail
+while this file exists. scripts/box/fraghard-measure.sh phase 1 regenerates the samples and deletes this file; commit
+both changes together. Delete the file only together with regenerated samples.

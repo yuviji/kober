@@ -1,0 +1,177 @@
+"""The reference miner: retrieval, a bounded permuter climb, an optional decompiler pass."""
+
+from __future__ import annotations
+
+import hashlib
+import time
+from dataclasses import asdict, dataclass
+
+from kober.checker import check
+from kober.floor.budget import Budget
+from kober.floor.decompiler import Decompiler, ExternalDecompiler
+from kober.floor.permute import neighbour
+from kober.floor.retrieve import Retriever, align_externs, rename_function
+from kober.floor.task import FloorTask
+from kober.taskgen import cfront
+from kober.taskgen.core import Rng
+from kober.taskgen.corpus import Corpus
+from kober.taskgen.toolchain import CompileLimit, Image, Toolchain, similarity
+
+NOT_EXACT = 0.9999  # a proxy match the full check refused (helpers differ) must not stop the search
+
+
+@dataclass(frozen=True)
+class FloorResult:
+    task_id: str
+    source: str
+    exact: bool
+    m: float
+    stage: str  # retrieval:header | retrieval:image | permute | decompiler | none
+    evals: int
+    reject_reason: str | None = None
+    seconds: float = 0.0
+
+    def as_dict(self) -> dict:
+        return asdict(self)
+
+
+@dataclass
+class _Best:
+    m: float = -1.0
+    source: str | None = None
+    stage: str = "none"
+
+
+class _Search:
+    """One task's evaluations: compile through the checker's sandbox, score against the target."""
+
+    def __init__(self, miner: FloorMiner, task: FloorTask):
+        self.miner, self.task = miner, task
+        self.tc = miner.tc
+        self.target: Image = self.tc.image(task.object, task.symbol)
+        self.evals = 0
+        self.best = _Best()
+        self.seen: dict[str, float | None] = {}
+        self.exact = False
+        self.last_obj: bytes | None = None
+
+    def score(self, source: str, stage: str) -> float | None:
+        """m of `source`, or None if it does not compile. Counts one evaluation per distinct source."""
+        key = hashlib.sha256(source.encode()).hexdigest()
+        if key in self.seen:
+            return self.seen[key]
+        self.evals += 1
+        try:
+            obj = self.tc.compile(source, self.task.tier)
+        except CompileLimit:
+            obj = None
+        self.last_obj = obj
+        img = self.tc.image(obj, self.task.symbol) if obj else None
+        m = None
+        if img is not None:
+            m = similarity(img, self.target)
+            if img.same_as(self.target):
+                v = check(self.task.object, self.task.symbol, source, self.task.tier, self.task.context_header)
+                if v.exact:
+                    m, self.exact = 1.0, True
+                else:
+                    m = min(m, NOT_EXACT)
+        self.seen[key] = m
+        if m is not None and m > self.best.m:
+            self.best = _Best(m, source, stage)
+        return m
+
+
+class FloorMiner:
+    def __init__(self, budget: Budget = Budget(), corpus: Corpus | None = None, toolchain: Toolchain | None = None,
+                 decompiler: Decompiler | None = None):
+        self.budget = budget
+        self.corpus = corpus or Corpus()
+        self.tc = toolchain or Toolchain()
+        self.retriever = Retriever(self.corpus, self.tc)
+        self.decompiler = decompiler or ExternalDecompiler()
+
+    def warm(self, tiers) -> None:
+        self.retriever.warm(tiers)
+
+    def solve(self, task: FloorTask) -> FloorResult:
+        started = time.perf_counter()
+        s = _Search(self, task)
+        if s.target is None:
+            return FloorResult(task.task_id, "", False, 0.0, "none", 0, "target_unreadable")
+        starts = self._retrieval(s)
+        if not s.exact and self.budget.decompiler and getattr(self.decompiler, "available", False):
+            src = self.decompiler.decompile(task)
+            if src:
+                m = s.score(src, "decompiler")
+                if m is not None:
+                    starts.append((m, src))
+        if not s.exact:
+            self._climb(s, sorted(starts, key=lambda t: -t[0]))
+        return self._finish(s, started)
+
+    def _retrieval(self, s: _Search) -> list[tuple[float, str]]:
+        task, starts = s.task, []
+        for c in self.retriever.candidates(task, s.target, self.budget):
+            unit = self.corpus.by_id[c.unit_id]
+            source = rename_function(unit.text, unit.function, task.symbol)
+            stage = f"retrieval:{c.via}"
+            m = s.score(source, stage)
+            if m is None:
+                continue
+            if not s.exact:  # the candidate may call the corpus's names where the target calls its own
+                obj = s.last_obj
+                aligned = align_externs(source, obj, self.tc.image(obj, task.symbol), s.target)
+                if aligned != source:
+                    m2 = s.score(aligned, stage)
+                    if m2 is not None and m2 > m:
+                        source, m = aligned, m2
+            starts.append((m, source))
+            if s.exact:
+                break
+        return starts
+
+    def _climb(self, s: _Search, starts: list[tuple[float, str]]) -> None:
+        b = self.budget
+        rng = Rng(hashlib.sha256(f"{b.seed}/{s.task.task_id}".encode()).digest()).child("climb")
+        idx, cur_m, cur_unit = -1, -1.0, None
+        stall = steps = 0
+        spent0 = s.evals
+
+        def adopt_start() -> bool:
+            nonlocal idx, cur_m, cur_unit, stall
+            while idx + 1 < len(starts):
+                idx += 1
+                try:
+                    cur_unit = cfront.parse(starts[idx][1])
+                except cfront.ParseError:
+                    continue
+                cur_m, stall = starts[idx][0], 0
+                return True
+            return False
+
+        if not adopt_start():
+            return
+        while s.evals - spent0 < b.permute_evals and steps < 3 * b.permute_evals and not s.exact:
+            steps += 1
+            nb = neighbour(cur_unit, s.task.symbol, rng.child(steps))
+            if nb is None:
+                continue
+            unit, _move = nb
+            m = s.score(cfront.generate(unit), "permute")
+            if m is not None and m >= cur_m:
+                stall = 0 if m > cur_m else stall + 1
+                cur_m, cur_unit = m, unit
+            else:
+                stall += 1
+            if stall >= b.stall_restart and not adopt_start():
+                break
+
+    def _finish(self, s: _Search, started: float) -> FloorResult:
+        task, best = s.task, s.best
+        if best.source is None:
+            return FloorResult(task.task_id, "", False, 0.0, "none", s.evals, "no_candidate_compiled",
+                               round(time.perf_counter() - started, 2))
+        v = check(task.object, task.symbol, best.source, task.tier, task.context_header, task.task_id)
+        return FloorResult(task.task_id, best.source, v.exact, v.m, best.stage, s.evals, v.reject_reason,
+                           round(time.perf_counter() - started, 2))

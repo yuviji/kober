@@ -122,7 +122,7 @@ jobs:
       - name: Tests in the pinned Linux image
         run: |
           if [ ! -f subnet/pyproject.toml ]; then echo "no subnet package on this ref"; exit 0; fi
-          scripts/dev/linux.sh 'cd subnet && uv sync --frozen && cd .. && uv run --project subnet pytest -q tests/subnet'
+          scripts/dev/linux.sh 'cd subnet && uv sync --frozen && cd .. && uv run --project subnet kober toolchain fetch && uv run --project subnet pytest -q tests/subnet'
 
   parity:
     if: github.event_name == 'workflow_dispatch' && inputs.parity

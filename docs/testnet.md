@@ -110,8 +110,31 @@ endpoint and any chain that is not a dev chain). Consequences for testnet today:
 * On any chain that is not a dev chain the validator refuses a pool whose index names `kober-public-demo-seed-v1`,
   lists `demo-hotkey-*`, lacks `"private": true`, or that is the repo's `corpus/sample-tasks` directory.
 * The pool needs a real checker. `--checker pending` (the checker slot with no checker behind it) is refused with
-  `--task-source pool`. The pinned-GCC checker adapter for the validator is not written; the pool is generated on an
-  x86-64 box, from a seed kept out of the repo.
+  `--task-source pool`; use `--checker kober` (below). The pool is generated on an x86-64 box, from a seed kept out
+  of the repo.
+
+### Generate a private pool (x86-64 host only)
+
+```bash
+head -c 32 /dev/urandom > ~/kober-seed.bin          # keep outside the repo; never commit or share it
+nice -n 10 uv run python -m kober.taskgen.measure --seed-file ~/kober-seed.bin --hotkeys 16 --emit ~/kober-pool
+```
+
+The output directory is the pool: one folder per task plus `index.json` marked `"private": true`. Give each validator
+its own pool from its own seed.
+
+### The real checker
+
+`--checker kober` runs `kober.checker` (allow-list, bubblewrap sandbox, pinned GCC 13) on the validator host. It
+needs the pinned x86-64 toolchain (`uv run kober toolchain fetch`) and refuses to start anywhere else (an Apple
+Silicon Mac, an emulated x86 process). Target objects and symbols come from the pool task; a missing toolchain or an
+unusable target object is a validator fault and the check is recorded as not judged, never as a miner's zero.
+
+`SEASON_1.checker_version` in `subnet/kober_subnet/config.py` is the exact string `kober checker-version` prints on
+a Season host. It includes a hash of `kober/checker/*.py` and the pinned dependency versions, so any later edit to
+the checker (or a dependency bump) changes it and the pin must be updated; a test in the x86 CI job fails with the
+computed value. The pin is part of the committed Season config hash, so a re-pin changes the hash and every
+validator must re-commit it on chain before it sets weights again.
 
 Until a private pool exists the validator runs `--task-source none --checker pending`: it issues nothing, so all
 weight goes to the burn UID (utilisation 0), and it commits the Season config hash on chain and keeps
@@ -125,13 +148,20 @@ nice -n 10 uv run python -m kober_subnet.validator --wallet kober-test --hotkey 
   --netuid 691 --network test --task-source none --checker pending --state-dir /tmp/kober-tn/state
 ```
 
+With a private pool, on the x86-64 Season host only:
+
+```bash
+cd subnet
+nice -n 10 uv run python -m kober_subnet.validator --wallet kober-test --hotkey validator \
+  --netuid 691 --network test --task-source pool --pool-dir ~/kober-pool --checker kober \
+  --state-dir ~/kober-tn/state
+```
+
 Run it natively or in the dev image, on one CPU, and stop it when done. The state
 directory holds the verdict log, the weights log (`weights.jsonl`, with extrinsic ids) and the running scores.
 
 ## What is left
 
 * A private pool generated on an x86-64 box (`measure --emit POOL --seed-file SEED`), copied to the validator host.
-* A validator-side adapter from `kober.checker` (pinned GCC 13 sandbox) to the `Checker` seam, with
-  `checker_version` in the Season config set to its real pin.
 * A public host for real miners; then register miners and watch the pool tasks flow.
 * The floor `F` from the reference miner's measurement (the Season config still carries a placeholder).

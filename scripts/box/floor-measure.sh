@@ -9,7 +9,7 @@
 # --gated       also run the 32 gated public samples (corpus/sample-tasks): "floor score on issued tasks"
 # --only-dir D  run one task directory D instead (not of record unless it is an ungated directory)
 # Environment: WORKERS (default 6). PERMUTE_EVALS and LIMIT exist for smoke runs and take a run off the record.
-# Logs and reports land in .kt/box-floor/. --dry-run prints the commands and the estimate and runs nothing.
+# Logs and reports land in .kt/box-floor/ under fixed names, so rerunning the same command resumes. --dry-run prints the commands and the estimate and runs nothing.
 set -euo pipefail
 
 dry=0; hotkeys=25; gated=0; only=
@@ -28,7 +28,6 @@ done
 cd "$(dirname "$0")/../.."
 workers=${WORKERS:-6}
 out=.kt/box-floor
-stamp=$(date -u +%Y%m%dT%H%M%SZ)
 export PYTHONHASHSEED=0
 run() { echo "+ $*"; [ "$dry" = 1 ] || "$@"; }
 
@@ -50,13 +49,13 @@ echo "plan: $n tasks, up to $evals evaluations each, $workers workers"
 echo "estimate (a guess, unmeasured on x86-64): floor run ${lo}s to ${hi}s; the first run also builds the corpus image index (4 tiers x 1290 units, about 2 to 8 min); ungated generation is serial and resumable, a few seconds per hotkey on a laptop CPU"
 
 floor_run() {  # dir, label
-  local cmd=(uv run python -m kober.floor.run --tasks "$1" --workers "$workers" --out "$out/report-$2-$stamp.json")
+  local cmd=(uv run python -m kober.floor.run --tasks "$1" --workers "$workers" --out "$out/report-$2.json")
   [ -n "${PERMUTE_EVALS:-}" ] && cmd+=(--permute-evals "$PERMUTE_EVALS")
   [ -n "${LIMIT:-}" ] && cmd+=(--limit "$LIMIT")
-  echo "+ ${cmd[*]} | tee $out/run-$2-$stamp.log"
+  echo "+ ${cmd[*]} | tee -a $out/run-$2.log"
   if [ "$dry" = 0 ]; then
-    "${cmd[@]}" | tee "$out/run-$2-$stamp.log"
-    echo "report: $out/report-$2-$stamp.json (see .of_record, .label and .floor)"
+    "${cmd[@]}" | tee -a "$out/run-$2.log"  # fixed names: a rerun resumes from $out/report-$2.*.rows.jsonl
+    echo "report: $out/report-$2.json (see .of_record, .label and .floor)"
   fi
 }
 

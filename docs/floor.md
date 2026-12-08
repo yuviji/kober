@@ -37,8 +37,9 @@ opened) and submits one C source. Per task, with a fixed budget (`kober/floor/bu
    and postfix increments). After 100 steps without improvement it restarts from the next-best retrieved
    candidate. Every random choice is a counter-mode SHA-256 stream of `(seed, task id, step)`, so a run is
    a function of the budget and the task.
-4. **Verdict.** The best source is judged once by `kober.checker.check`, the checker validators run, and
-   the result `(exact, m, reject_reason)` is what scores.
+4. **Verdict.** The best sources, best first and at most `final_checks` (3), go through
+   `kober.checker.check`, the checker validators run, until one is not rejected; its result
+   `(exact, m, reject_reason)` is what scores.
 
 Budget of record: `header_k=3`, `image_k=3`, `permute_evals=300`, `stall_restart=100`, `final_checks=3`, seed
 `kober-floor-seed-v1`. That is at most 2 x 6 + 300 = 312 sandboxed compiles per task (313 with the
@@ -48,10 +49,12 @@ reject does not zero a task a lower candidate would pay). The budget is counted 
 `F` does not depend on how fast the box is. `--budget-seconds` adds a wall-clock cap for smoke runs and takes
 a run off the record. How long a task takes on the x86-64 box is not measured yet.
 
-**Host faults.** A check the host stopped (`Verdict.judged` false) is retried up to 3 times; one that stays
-unjudged makes the task row `judged: false`, scores nothing and takes the run off the record. A compile the
-sandbox limits stopped is not "does not compile": it is counted (`compile_limits`) and also takes the run
-off the record. Rows carry both counts; the report totals them.
+**Host faults.** A check the host stopped (`Verdict.judged` false) is retried up to 3 times. A fault a retry
+recovered is only counted (`recovered_host_faults`) and the run stays of record. A check that stays
+unjudged makes the task row `judged: false`, scores nothing and takes the run off the record
+(`unjudged_rows`). A compile the sandbox limits stopped is not "does not compile": it is counted
+(`compile_limits`) and also takes the run off the record. On a resumed run, error, unjudged and
+sandbox-limited rows are redone; finished rows are kept.
 
 ## The floor `F`
 
@@ -74,8 +77,8 @@ trust it.
 
 **What the figure is called.** The report has `distribution` (`ungated` or `gated`, from the task
 directory's marker) and `of_record`. It is true, and the figure is named `F`, only for the default
-`Budget()` on the ungated distribution with no `--limit`, no wall-clock cap, no error row, no unjudged check
-and no sandbox-limited compile. Anything else reports `floor_score` with the label "not of record, not an F",
+`Budget()` on the ungated distribution with no `--limit`, no wall-clock cap, no error row, no unjudged row,
+no sandbox-limited compile and at least 25 batches (the 200-task sample). Anything else reports `floor_score` with the label "not of record, not an F",
 for example the 32 gated public samples ("floor score on issued tasks"). Provenance in the report: git commit
 and dirty flag, sha256 of the corpus index, of `groups.json` and of the task index, the generation seed and
 tempo, the gates that were off, `PYTHONHASHSEED`, CPU model, checker version.
@@ -98,7 +101,7 @@ compare "floor score on issued tasks" with the ungated `F`.
 `kober.floor.gate.floor_matches(task, budget, miner=None)` returns True if the task must **not** be issued:
 the floor miner scores `s > 0` on it (an exact match, or `m` above 0.9), or the miner could not be tested on
 it. It **fails closed**: an unreadable target, a check the host kept stopping and a compile the sandbox kept
-stopping all answer True, because a task the reference miner could not be run on is not known to be hard.
+stopping, and any compile the sandbox limits stopped (`compile_limits > 0`, even if the search finished) all answer True, because a task the reference miner could not be run on in full is not known to be hard.
 It takes a `kober.taskgen.gate.Task` or a `kober.floor.FloorTask`.
 
 Two budgets, two call sites (proposal 4.3 step 4: the pool is gated offline; validators re-check only the
@@ -134,7 +137,8 @@ WORKERS=6 scripts/box/floor-measure.sh                    # the record run: 25 h
 WORKERS=6 scripts/box/floor-measure.sh --gated            # and the 32 gated public samples, labelled as such
 ```
 
-The script pins `PYTHONHASHSEED=0`, writes `.kt/box-floor/report-<ungated|gated>-<stamp>.json` and a log.
+The script pins `PYTHONHASHSEED=0` and writes `.kt/box-floor/report-ungated.json` (and `report-gated.json`) and
+a log. The names are fixed, so rerunning the command resumes an interrupted run.
 The estimate it prints (about 232 tasks at up to 312 compiles; 0.07 to 0.2 s per compile is a guess) is not a
 measurement. By hand:
 
@@ -144,7 +148,9 @@ PYTHONHASHSEED=0 uv run python -m kober.floor.ungated --hotkeys 25 --emit out/un
 PYTHONHASHSEED=0 uv run python -m kober.floor.run --tasks out/ungated --workers 6 --out out/floor-report.json
 ```
 
-A run appends each finished task to `out/floor-report.<budget tag>.rows.jsonl`; rerunning the same command
+The worker pool uses the `spawn` start method (each worker builds its own miner from the corpus image
+cache the parent wrote first), so a fork-with-threads hang is not expected; if a run ever stalls, suspect the
+pool first. A run appends each finished task to `out/floor-report.<budget tag>.rows.jsonl`; rerunning the same command
 resumes, and the report is written even if the run is interrupted (marked not of record). One failing task is
 an `error` row, not an abort.
 

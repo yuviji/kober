@@ -77,6 +77,14 @@ write_index(tasks, out, [hotkey(h) for h in range({hotkeys})], {tempo})
 """
 
 
+# While this file exists the committed samples predate fragment hardening, so the current generator cannot reproduce
+# them. Strict xfail: the test must fail now (a regeneration that matches means the marker is stale) and it becomes a
+# normal, enforced test the moment the box run regenerates the samples and deletes the marker.
+PRE_HARDENING = ROOT / "corpus" / "PRE_HARDENING_SAMPLES"
+
+
+@pytest.mark.xfail(PRE_HARDENING.exists(), strict=True,
+                   reason="samples predate fragment hardening; scripts/box/fraghard-measure.sh regenerates them")
 @pytest.mark.slow
 def test_all_samples_regenerate_identically_under_different_hash_seeds(tmp_path):
     """Two fresh processes with different PYTHONHASHSEED rebuild every sample file, secret.c included."""

@@ -36,10 +36,13 @@ class KoberChecker:
             raise kc.ToolchainError(f"the Season checker runs on x86-64 Linux, not {sys.platform}")
         toolchain.root_dir()
         self.version = kc.checker_version()
-        built = kc.compile_target(PROBE_SOURCE, PROBE_TIER)
-        if not built.ok:
-            raise kc.ToolchainError(f"the probe function does not compile here ({built.reject_reason}): {built.stderr[:200]}")
-        v = kc.check(built.obj, PROBE_SYMBOL, PROBE_SOURCE, PROBE_TIER, task_id="probe")
+        try:
+            built = kc.compile_target(PROBE_SOURCE, PROBE_TIER)
+            if not built.ok:
+                raise kc.ToolchainError(f"the probe function does not compile here ({built.reject_reason}): {built.stderr[:200]}")
+            v = kc.check(built.obj, PROBE_SYMBOL, PROBE_SOURCE, PROBE_TIER, task_id="probe")
+        except kc.HostFault as e:
+            raise kc.ToolchainError(f"the sandbox cannot run the probe here ({e}); see docs/testnet.md") from e
         if not (v.judged and v.exact):
             raise kc.ToolchainError(f"the probe function did not check exact against itself (judged={v.judged}, reject={v.reject_reason})")
 

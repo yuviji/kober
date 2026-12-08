@@ -58,6 +58,7 @@ from bittensor.intents.commitments import commitment_info
 from .config import SEASON_1, SeasonConfig
 from .dev import NotLocalnet, is_local_endpoint, require_dev_chain
 from .interfaces import NOT_JUDGED, Checker, Task, TaskSource, Verdict
+from .pool import PoolRefused
 from .link import MinerLink, SignedAnswers, new_session, public_axon
 from .miner import CallerPolicy, max_validators, trusted_validators
 from .protocol import MAX_SOURCE_BYTES
@@ -306,15 +307,42 @@ async def wait_for_block(client, target: int, block_time: float) -> int:
     return block
 
 
-def load_components(task_source: str, checker: str, network: str, cfg: SeasonConfig) -> tuple[TaskSource, Checker]:
+def load_components(
+    task_source: str, checker: str, network: str, cfg: SeasonConfig, pool_dir: str | None = None, ledger: Path | None = None
+) -> tuple[TaskSource, Checker]:
     """Build the configured task source and checker. Dev ones refuse non-loopback endpoints here, and
-    Validator.require_chain refuses anything but a dev chain once connected."""
-    if task_source != "dev" or checker != "dev":
-        raise SystemExit(f"unknown task source/checker {task_source}/{checker}; only 'dev' is wired so far")
-    from .dev.checker import GccExactChecker
-    from .dev.tasks import DevTaskSource
+    Validator.require_chain refuses anything but a dev chain once connected (it also refuses a public
+    task pool off a dev chain)."""
+    if checker == "pending" and task_source == "pool":
+        raise SystemExit("--task-source pool needs a real checker; --checker pending judges nothing")
+    if task_source == "dev" and checker != "dev":
+        raise SystemExit("--task-source dev goes with --checker dev (both are localnet-only)")
+    if task_source == "pool":
+        if not pool_dir or ledger is None:
+            raise SystemExit("--task-source pool needs --pool-dir")
+        from .pool import PoolTaskSource
 
-    return DevTaskSource(network, cfg=cfg), GccExactChecker(network)
+        try:
+            source: TaskSource = PoolTaskSource(pool_dir, ledger, cfg)
+        except PoolRefused as e:
+            raise SystemExit(f"refusing to start: {e}") from None
+    elif task_source == "none":
+        from .pool import NoTasks
+
+        source = NoTasks()
+    else:
+        from .dev.tasks import DevTaskSource
+
+        source = DevTaskSource(network, cfg=cfg)
+    if checker == "pending":
+        from .pending import PendingChecker
+
+        return source, PendingChecker(cfg)
+    if checker == "dev":
+        from .dev.checker import GccExactChecker
+
+        return source, GccExactChecker(network)
+    raise SystemExit(f"no checker {checker!r} is wired yet (dev, pending)")
 
 
 class Validator:
@@ -368,6 +396,14 @@ class Validator:
         if dev:
             await require_dev_chain(client, self.args.network, ", ".join(dev))
             log.warning("dev-only parts allowed on this dev chain (sudo //Alice, not testnet or finney): %s", dev)
+        check_chain = getattr(self.task_source, "check_chain", None)
+        if check_chain is not None:
+            try:
+                await require_dev_chain(client, self.args.network, "a public task pool")
+                dev_chain = True
+            except NotLocalnet:
+                dev_chain = False
+            check_chain(dev_chain)
 
     async def commit_config(self, client: bt.Client) -> None:
         """Publish kober:cfg:<sha256 of the canonical Season config> (Commitments.set_commitment)."""
@@ -578,12 +614,35 @@ class Validator:
             self.round_batches = {}
         missing = [n.hotkey for n in serving if (round_, n.hotkey) not in self.round_batches]
         loop = asyncio.get_running_loop()
-        made = await asyncio.gather(*(loop.run_in_executor(self.pool, self.task_source.batch, h, round_) for h in missing))
+        if getattr(self.task_source, "finite", False):
+            # A finite pool: who gets a shortfall must not depend on thread scheduling, so issue one
+            # hotkey at a time in a fixed order (sha256 of round and hotkey).
+            order = sorted(missing, key=lambda h: sha256_hex(f"{round_}|{h}".encode()))
+            got = {h: await loop.run_in_executor(self.pool, self.task_source.batch, h, round_) for h in order}
+            made = [got[h] for h in missing]
+        else:
+            made = await asyncio.gather(*(loop.run_in_executor(self.pool, self.task_source.batch, h, round_) for h in missing))
         self.round_batches.update({(round_, h): b for h, b in zip(missing, made)})
         return [self.round_batches[(round_, n.hotkey)] for n in serving]
 
+    POOL_LOW_TEMPOS = 3  # warn when the pool covers fewer than this many more rounds at the current rate
+
+    def pool_remaining(self) -> int | None:
+        remaining = getattr(self.task_source, "remaining", None)
+        return remaining() if remaining else None
+
+    def warn_if_pool_low(self, round_: int, serving: int) -> None:
+        left = self.pool_remaining()
+        need = self.cfg.batch_size * serving * self.POOL_LOW_TEMPOS
+        if left is not None and left < need:
+            log.warning("round %d: %d pool tasks left, under %d (%d rounds of %d serving miners)",
+                        round_, left, need, self.POOL_LOW_TEMPOS, serving)
+
     def weights_record(self, round_: int, epoch_start: int, block: int, deadline: int, burn_uid: int,
                        running: dict[int, float], batch: dict, wv: WeightVector, **extra) -> dict:
+        remaining = self.pool_remaining()
+        if remaining is not None:
+            extra["pool_remaining"] = remaining
         return {
             "event": "set_weights",
             "round": round_,
@@ -638,6 +697,17 @@ class Validator:
             return await self.hold_weights(client, round_, epoch_start, deadline, burn.uid, miners, "joined too late")
         serving = [n for n in miners if n.axon and self.axon_allowed(n)]
         batches = await self.batches(round_, serving)
+        issued = [(n, b) for n, b in zip(serving, batches) if b]
+        if serving and not issued:
+            # Someone could be served and the task source gave nothing: hold. With no serving miner at all the
+            # round goes on as on main (every miner B = 0, so a miner that stopped serving decays).
+            return await self.hold_weights(client, round_, epoch_start, deadline, burn.uid, miners,
+                                           "no tasks issued (the task source has none to give)")
+        unissued = {n.uid for n, b in zip(serving, batches) if not b}
+        if unissued:
+            log.warning("round %d: no tasks left for uids %s; they are not scored this round", round_, sorted(unissued))
+        self.warn_if_pool_low(round_, len(serving))
+        serving, batches = [n for n, _ in issued], [b for _, b in issued]
         tasks = {
             n.uid: [replace(t, request=replace(t.request, deadline_block=deadline)) for t in batch]
             for n, batch in zip(serving, batches)
@@ -647,6 +717,8 @@ class Validator:
             await self.self_check(reference)
 
         if await self.too_late(client, round_, epoch_start):
+            # A pool source has already recorded these batches as issued; they are never reissued, so this
+            # round's tasks are lost. That errs on the safe side of "never issue a task twice".
             return await self.hold_weights(client, round_, epoch_start, deadline, burn.uid, miners, "joined too late")
         issue_block = await client.block()
         log.info(
@@ -681,7 +753,9 @@ class Validator:
         for n in miners:
             previous = self.scores.get(n.uid, n.hotkey, n.block_at_registration)
             r = by_uid.get(n.uid)
-            if r is None:
+            if n.uid in unissued:
+                b = None  # the task source had nothing for it: the validator's shortfall, not a zero
+            elif r is None:
                 b = 0.0  # no axon: nothing issued, B = 0
             elif isinstance(r, BaseException) or r.batch is None:
                 b = None
@@ -844,7 +918,7 @@ class Validator:
                     backoff = 1.0
                     await self.serve(client, MinerLink(self.wallet, session))
                     return
-            except NotLocalnet:
+            except (NotLocalnet, PoolRefused):
                 raise
             except Exception:
                 log.exception("chain session failed; reconnecting in %.0fs", backoff)
@@ -858,8 +932,12 @@ def main() -> None:
     p.add_argument("--hotkey", default="default")
     p.add_argument("--netuid", type=int, required=True)
     p.add_argument("--network", default="ws://127.0.0.1:9944")
-    p.add_argument("--task-source", choices=["dev"], required=True, help="dev: public-seed templates, localnet only")
-    p.add_argument("--checker", choices=["dev"], required=True, help="dev: token-blacklist GCC checker, localnet only")
+    p.add_argument("--task-source", choices=["dev", "pool", "none"], required=True,
+                   help="dev: public-seed templates, localnet only; pool: a directory of private pre-generated "
+                        "tasks (--pool-dir); none: issue nothing, every round holds its weights")
+    p.add_argument("--checker", choices=["dev", "pending"], required=True,
+                   help="dev: token-blacklist GCC checker, localnet only; pending: judges nothing (use with --task-source none)")
+    p.add_argument("--pool-dir", help="the task pool for --task-source pool (what kober.taskgen.measure --emit writes)")
     p.add_argument("--state-dir", default="~/.kober-localnet/validator")
     p.add_argument("--rounds", type=int, default=0, help="stop after N rounds (0 = forever)")
     p.add_argument("--poll-blocks", type=int, default=8, help="blocks between answer polls")
@@ -884,12 +962,13 @@ def main() -> None:
     if args.allow_private_axons and not is_local_endpoint(args.network):
         raise SystemExit("refusing to start: --allow-private-axons is for a local chain only")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
-    task_source, checker = load_components(args.task_source, args.checker, args.network, SEASON_1)
+    ledger = Path(args.state_dir).expanduser() / "pool-ledger.json"
+    task_source, checker = load_components(args.task_source, args.checker, args.network, SEASON_1, args.pool_dir, ledger)
     validator = Validator(args, task_source, checker)
     threading.Thread(target=validator.loop_monitor, args=(args.loop_stall_seconds,), daemon=True).start()
     try:
         asyncio.run(validator.run())
-    except NotLocalnet as e:
+    except (NotLocalnet, PoolRefused) as e:
         raise SystemExit(f"refusing to start: {e}") from None
 
 

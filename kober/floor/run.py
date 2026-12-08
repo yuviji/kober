@@ -9,7 +9,7 @@ then the floor statistics of `kober.floor.scoring`.
 
 What the figure is called depends on what was run. The report's `of_record` is true, and the floor is named
 `F`, only for the default `Budget()` on the ungated distribution (`distribution.json` from
-`kober.floor.ungated`), with no task limit, no wall-clock cap, no error row, no unjudged check and no
+`kober.floor.ungated`), with no task limit, no wall-clock cap, no error row, no unjudged row and no
 sandbox-limited compile. Any other run reports `floor_score` for the distribution it measured. Rows are
 appended to `<out>.<budget tag>.rows.jsonl` as tasks finish, so an interrupted run of the same budget resumes, and the report is always
 written.
@@ -59,9 +59,27 @@ def distribution_of(tasks: Path) -> tuple[str, dict]:
     return ("gated" if (tasks / "index.json").exists() else "unknown"), {}
 
 
-def of_record(distribution: str, budget: Budget, limited: bool, errors: int, unjudged: int, limits: int) -> bool:
-    return (distribution == "ungated" and budget == RECORD_BUDGET and not limited
+MIN_BATCHES = 25  # the proposal's 200-task sample
+
+
+def of_record(distribution: str, budget: Budget, limited: bool, errors: int, unjudged: int, limits: int,
+              batches_: int = MIN_BATCHES) -> bool:
+    """`unjudged` counts rows still unjudged after the retries; a host fault a retry recovered does not count."""
+    return (distribution == "ungated" and budget == RECORD_BUDGET and not limited and batches_ >= MIN_BATCHES
             and errors == 0 and unjudged == 0 and limits == 0)
+
+
+def _initialise(budget: Budget, tiers: tuple[str, ...]) -> None:
+    """Worker start (spawn): build this process's miner. The parent has already written the corpus image cache."""
+    global _MINER
+    _MINER = FloorMiner(budget)
+    _MINER.warm(set(tiers))
+
+
+def needs_redo(rec: dict) -> bool:
+    """A resumed run keeps finished rows and redoes error, unjudged and sandbox-limited ones."""
+    r = rec["row"]
+    return r["error"] is not None or not r["judged"] or r["compile_limits"] > 0
 
 
 def _solve(task_dir: str) -> dict:
@@ -132,9 +150,10 @@ def build_report(rows: list[dict], sources: list[dict], *, budget: Budget, distr
     """The report for finished rows; pure, so the labelling is testable."""
     bs = batches(rows)
     errors = sum(r["error"] is not None for r in rows)
-    unjudged = sum(r["unjudged_checks"] + (not r["judged"] and r["error"] is None) for r in rows)
+    unjudged = sum(not r["judged"] and r["error"] is None for r in rows)  # still unjudged after the retries
+    recovered = sum(r["unjudged_checks"] for r in rows if r["judged"])  # host faults a retry got past
     limits = sum(r["compile_limits"] for r in rows)
-    record = of_record(distribution, budget, limited, errors, unjudged, limits) and len(rows) == n_expected
+    record = of_record(distribution, budget, limited, errors, unjudged, limits, len(bs)) and len(rows) == n_expected
     est = floor_estimate(bs)
     value = est.pop("recommended_F", None)
     floor = {**est, ("F" if record else "floor_score"): value if value is not None else 0.0}
@@ -147,7 +166,8 @@ def build_report(rows: list[dict], sources: list[dict], *, budget: Budget, distr
         "budget": budget.as_dict(),
         "tasks": len(rows),
         "error_rows": errors,
-        "unjudged_checks": unjudged,
+        "unjudged_rows": unjudged,
+        "recovered_host_faults": recovered,
         "compile_limits": limits,
         "exact": sum(r["exact"] for r in rows),
         "paid": sum(r["s"] > 0 for r in rows),
@@ -188,14 +208,19 @@ def main() -> None:
     if rows_path.exists():
         for line in rows_path.read_text().splitlines():
             rec = json.loads(line)
-            done[rec["row"]["task_id"]] = rec
+            if needs_redo(rec):
+                done.pop(rec["row"]["task_id"], None)
+            else:
+                done[rec["row"]["task_id"]] = rec
     todo = [d for d in dirs if ids[Path(d).name]["task_id"] not in done]
     _MINER = FloorMiner(budget)
     started = time.perf_counter()
     try:
         if todo:
-            _MINER.warm({ids[Path(d).name]["tier"] for d in todo})  # before forking
-            with ProcessPoolExecutor(args.workers, mp_context=multiprocessing.get_context("fork")) as pool, \
+            tiers = tuple(sorted({ids[Path(d).name]["tier"] for d in todo}))
+            _MINER.warm(set(tiers))  # writes the corpus image cache the workers load
+            with ProcessPoolExecutor(args.workers, mp_context=multiprocessing.get_context("spawn"),
+                                     initializer=_initialise, initargs=(budget, tiers)) as pool, \
                     rows_path.open("a") as sink:
                 for out in pool.map(_solve, todo):
                     row, source = _row(out, hotkey_of)

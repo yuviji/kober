@@ -63,8 +63,9 @@ def test_model_decompiler_is_a_declared_gap():
 
 
 class StubMiner:
-    def __init__(self, exact, m, reject=None, judged=True):
-        self.r = FloorResult("t1", "src", exact, m, "retrieval:header", 3, reject, judged=judged)
+    def __init__(self, exact, m, reject=None, judged=True, compile_limits=0):
+        self.r = FloorResult("t1", "src", exact, m, "retrieval:header", 3, reject, judged=judged,
+                             compile_limits=compile_limits)
         self.budget = OFFLINE_BUDGET
 
     def solve(self, task):
@@ -91,6 +92,11 @@ def test_gate_fails_closed():
     assert gate.floor_matches(gate_task(), miner=StubMiner(False, 0.0, "limit_wall_clock", judged=False)) is True
     assert gate.floor_matches(gate_task(), miner=StubMiner(False, 0.0, "target_unreadable", judged=False)) is True
     assert gate.floor_matches(gate_task(), miner=StubMiner(False, 0.0, "target_unreadable", judged=True)) is True
+
+
+def test_gate_blocks_when_any_compile_was_stopped_by_a_limit():
+    assert gate.floor_matches(gate_task(), miner=StubMiner(False, 0.3, compile_limits=1)) is True
+    assert gate.floor_matches(gate_task(), miner=StubMiner(False, 0.3, compile_limits=0)) is False
 
 
 def test_the_gate_names_use_the_two_budgets(monkeypatch):

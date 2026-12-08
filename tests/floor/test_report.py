@@ -20,7 +20,7 @@ def report(rows, **kw):
     return build_report(rows, [], **{**args, **kw})
 
 
-ROWS = [row("a", "h1", True, 1.0), row("b", "h1", False, 0.1), row("c", "h2", False, 0.1), row("d", "h2", False, 0.1)]
+ROWS = [row(f"t{i}", f"h{i // 2}", i % 5 == 0, 0.1) for i in range(50)]  # 25 batches of 2
 
 
 def test_only_the_default_budget_on_the_ungated_set_is_of_record_and_named_F():
@@ -37,15 +37,34 @@ def test_every_other_run_reports_a_floor_score_not_an_F():
         assert "not of record" in r["label"]
 
 
-def test_an_unjudged_check_an_error_or_a_compile_limit_takes_a_run_off_the_record():
-    for patch in ({"unjudged_checks": 1}, {"judged": False}, {"error": "boom", "judged": False}, {"compile_limits": 2}):
-        r = report([*ROWS[:3], {**ROWS[3], **patch}])
+def test_an_unjudged_row_an_error_or_a_compile_limit_takes_a_run_off_the_record():
+    for patch in ({"judged": False}, {"error": "boom", "judged": False}, {"compile_limits": 2}):
+        r = report([*ROWS[:-1], {**ROWS[-1], **patch}])
         assert not r["of_record"], patch
-    assert report(ROWS)["unjudged_checks"] == 0
+
+
+def test_a_host_fault_a_retry_recovered_is_counted_and_stays_of_record():
+    r = report([*ROWS[:-1], {**ROWS[-1], "unjudged_checks": 2}])
+    assert r["of_record"] and r["recovered_host_faults"] == 2 and r["unjudged_rows"] == 0
+
+
+def test_fewer_than_25_batches_is_not_of_record():
+    assert not report(ROWS[:48], n_expected=48)["of_record"]
+    assert report(ROWS)["of_record"]
+
+
+def test_resume_redoes_error_unjudged_and_limited_rows_only():
+    from kober.floor.run import needs_redo
+
+    good = {"row": ROWS[0]}
+    assert not needs_redo(good)
+    for patch in ({"error": "x"}, {"judged": False}, {"compile_limits": 1}):
+        assert needs_redo({"row": {**ROWS[0], **patch}})
 
 
 def test_of_record_rule():
     assert of_record("ungated", Budget(), False, 0, 0, 0)
+    assert not of_record("ungated", Budget(), False, 0, 0, 0, 24)
     assert not of_record("unknown", Budget(), False, 0, 0, 0)
 
 

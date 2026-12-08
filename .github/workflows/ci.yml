@@ -107,7 +107,7 @@ jobs:
       - name: Tests in the pinned Linux image
         run: |
           if [ ! -f pyproject.toml ]; then echo "no Python package on this ref"; exit 0; fi
-          scripts/dev/linux.sh 'uv sync --frozen && ./toolchain/fetch.sh && uv run pytest -q -m "not slow" tests/checker $( [ -d tests/taskgen ] && echo tests/taskgen )'
+          scripts/dev/linux.sh 'uv sync --frozen && ./toolchain/fetch.sh && uv run pytest -q -m "not slow" tests/checker $( [ -d tests/taskgen ] && echo tests/taskgen ) $( [ -d tests/floor ] && echo tests/floor )'
 
   subnet:
     needs: changes

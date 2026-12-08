@@ -1,7 +1,5 @@
 """Real pinned-toolchain tests over a four-unit corpus (a few dozen compiles); cheap enough for CI."""
 
-import json
-import shutil
 
 import pytest
 
@@ -11,25 +9,11 @@ from kober.floor.miner import FloorMiner
 from kober.floor.retrieve import rename_function
 from kober.floor.scoring import task_score
 from kober.floor.task import FloorTask
-from kober.taskgen.corpus import CORPUS_DIR, Corpus
 from kober.taskgen.toolchain import Toolchain
 
 pytestmark = pytest.mark.realcompile
 SYMBOL = "fn_aaaaaaaaaa"
 TIER = "O2"
-
-
-@pytest.fixture(scope="module")
-def mini(tmp_path_factory):
-    root = tmp_path_factory.mktemp("mini-corpus")
-    index = json.loads((CORPUS_DIR / "index.json").read_text())
-    units = [u for u in index["units"] if 20 <= u["n_insns"][TIER] <= 60][:4]
-    assert len(units) == 4
-    for u in units:
-        (root / u["unit"]).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy(CORPUS_DIR / u["unit"], root / u["unit"])
-    (root / "index.json").write_text(json.dumps({**index, "units": units}))
-    return Corpus(root)
 
 
 def task_from(corpus, tc, unit, tid):

@@ -11,7 +11,7 @@ What the figure is called depends on what was run. The report's `of_record` is t
 `F`, only for the default `Budget()` on the ungated distribution (`distribution.json` from
 `kober.floor.ungated`), with no task limit, no wall-clock cap, no error row, no unjudged row and no
 sandbox-limited compile. Any other run reports `floor_score` for the distribution it measured. Rows are
-appended to `<out>.<budget tag>.rows.jsonl` as tasks finish, so an interrupted run of the same budget resumes, and the report is always
+appended to `<out>.<tag>.rows.jsonl` as tasks finish (the tag hashes the budget, checker version, floor version and git commit), so an interrupted run of the same code and budget resumes, and the report is always
 written.
 """
 
@@ -33,7 +33,7 @@ from kober.floor.budget import FLOOR_VERSION, Budget
 from kober.floor.miner import FloorMiner
 from kober.floor.scoring import batches, floor_estimate, task_row
 from kober.floor.task import FloorTask
-from kober.taskgen.corpus import CORPUS_DIR
+from kober.taskgen.corpus import CORPUS_DIR, Corpus
 from kober.taskgen.toolchain import available_cpus
 
 _MINER: FloorMiner | None = None
@@ -69,10 +69,16 @@ def of_record(distribution: str, budget: Budget, limited: bool, errors: int, unj
             and errors == 0 and unjudged == 0 and limits == 0)
 
 
-def _initialise(budget: Budget, tiers: tuple[str, ...]) -> None:
+def rows_tag(budget: Budget) -> str:
+    """Names the rows file: a resume reuses rows only from the same budget, checker, floor version and commit."""
+    key = [budget.as_dict(), checker_version(), FLOOR_VERSION, _git("rev-parse", "HEAD")]
+    return hashlib.sha256(json.dumps(key, sort_keys=True).encode()).hexdigest()[:10]
+
+
+def _initialise(budget: Budget, tiers: tuple[str, ...], corpus: Path) -> None:
     """Worker start (spawn): build this process's miner. The parent has already written the corpus image cache."""
     global _MINER
-    _MINER = FloorMiner(budget)
+    _MINER = FloorMiner(budget, Corpus(corpus))
     _MINER.warm(set(tiers))
 
 
@@ -132,12 +138,12 @@ def _sha(path: Path) -> str | None:
     return hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else None
 
 
-def provenance(tasks: Path, marker: dict) -> dict:
+def provenance(tasks: Path, marker: dict, corpus: Path = CORPUS_DIR) -> dict:
     status = _git("status", "--porcelain")
     index = tasks / "index.json"
     return {
         "commit": _git("rev-parse", "HEAD"), "tree_dirty": bool(status) if status is not None else None,
-        "corpus_index_sha256": _sha(CORPUS_DIR / "index.json"),
+        "corpus_index_sha256": _sha(corpus / "index.json"),
         "groups_sha256": _sha(tasks / "groups.json"), "index_sha256": _sha(index),
         "generation_seed": marker.get("seed") or (json.loads(index.read_text()).get("seed") if index.exists() else None),
         "generation_tempo": marker.get("tempo"), "gates_off": marker.get("gates_off"),
@@ -185,6 +191,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--tasks", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--corpus", type=Path, default=CORPUS_DIR, help="corpus directory (tests use a small one)")
     ap.add_argument("--workers", type=int, default=min(4, available_cpus()))
     ap.add_argument("--limit", type=int, help="only the first N tasks (smoke runs; not of record)")
     ap.add_argument("--seed", default=Budget.seed)
@@ -201,8 +208,7 @@ def main() -> None:
     ids = {Path(d).name: json.loads(Path(d, "task.json").read_text()) for d in dirs}
     hotkey_of, grouping = groups_of(args.tasks)
     distribution, marker = distribution_of(args.tasks)
-    tag = hashlib.sha256(json.dumps([budget.as_dict(), checker_version()], sort_keys=True).encode()).hexdigest()[:10]
-    rows_path = args.out.with_name(f"{args.out.stem}.{tag}.rows.jsonl")  # a rerun resumes only the same budget and checker
+    rows_path = args.out.with_name(f"{args.out.stem}.{rows_tag(budget)}.rows.jsonl")
     args.out.parent.mkdir(parents=True, exist_ok=True)
     done: dict[str, dict] = {}
     if rows_path.exists():
@@ -213,14 +219,14 @@ def main() -> None:
             else:
                 done[rec["row"]["task_id"]] = rec
     todo = [d for d in dirs if ids[Path(d).name]["task_id"] not in done]
-    _MINER = FloorMiner(budget)
+    _MINER = FloorMiner(budget, Corpus(args.corpus))
     started = time.perf_counter()
     try:
         if todo:
             tiers = tuple(sorted({ids[Path(d).name]["tier"] for d in todo}))
             _MINER.warm(set(tiers))  # writes the corpus image cache the workers load
             with ProcessPoolExecutor(args.workers, mp_context=multiprocessing.get_context("spawn"),
-                                     initializer=_initialise, initargs=(budget, tiers)) as pool, \
+                                     initializer=_initialise, initargs=(budget, tiers, args.corpus)) as pool, \
                     rows_path.open("a") as sink:
                 for out in pool.map(_solve, todo):
                     row, source = _row(out, hotkey_of)
@@ -235,7 +241,7 @@ def main() -> None:
             [r["row"] for r in recs], [{"task_id": r["row"]["task_id"], "source": r["source"]} for r in recs],
             budget=budget, distribution=distribution, limited=limited, n_expected=len(want),
             toolchain_id=TOOLCHAIN_ID, checker_version=checker_version(), model_pass="not implemented",
-            decompiler_pass="on" if budget.decompiler else "off", provenance=provenance(args.tasks, marker),
+            decompiler_pass="on" if budget.decompiler else "off", provenance=provenance(args.tasks, marker, args.corpus),
             machine={"arch": platform.machine(), "workers": args.workers, "usable_cpus": available_cpus()},
             tasks_dir=str(args.tasks), grouping=grouping, task_limit=args.limit,
             wall_seconds=round(time.perf_counter() - started, 1))

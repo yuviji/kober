@@ -211,12 +211,12 @@ jobs:
             if [ $ATTACK = true ]; then
               if [ $SCOPE = samples ]; then
                 uv run python -m kober.taskgen.attacks.invert --tasks out/$SET --draws 64 --climb 300 \
-                  --solver-min-m 0 --solver-seconds 45 --out out/invert-$SET-$FIRST.json > out/invert-$SET-$FIRST.log 2>&1
+                  --solver-min-m 0 --solver-seconds 45 --harvest-seconds 0 --out out/invert-$SET-$FIRST.json > out/invert-$SET-$FIRST.log 2>&1
                 uv run python -m kober.taskgen.attacks.invert --tasks out/$SET --draws 64 --climb 300 --mode fragments \
-                  --solver-min-m 0 --solver-seconds 45 --out out/fragments-$SET-$FIRST.json > out/fragments-$SET-$FIRST.log 2>&1
+                  --solver-min-m 0 --solver-seconds 45 --harvest-seconds 0 --out out/fragments-$SET-$FIRST.json > out/fragments-$SET-$FIRST.log 2>&1
               else
                 uv run python -m kober.taskgen.attacks.invert --tasks out/$SET --draws 64 --climb 300 --solver-min-m 0.6 \
-                  --out out/invert-$SET-$FIRST.json > out/invert-$SET-$FIRST.log 2>&1
+                  --harvest-seconds 0 --out out/invert-$SET-$FIRST.json > out/invert-$SET-$FIRST.log 2>&1
               fi
             fi"
           rm -f out/$SET/index.json

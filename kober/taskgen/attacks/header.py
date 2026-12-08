@@ -44,13 +44,28 @@ def unit_items(corpus: Corpus) -> dict[str, set[str]]:
     return out
 
 
+def idf_of(units: dict[str, set[str]]) -> dict[str, float]:
+    df = collections.Counter(i for s in units.values() for i in s)
+    return {i: math.log(len(units) / c) for i, c in df.items()}
+
+
+def ranking(units: dict[str, set[str]], idf: dict[str, float], items: set[str]) -> list[str]:
+    """Corpus unit ids, best header match first (ties broken by id, which is the attacker's luck)."""
+    scores = []
+    for uid, s in units.items():
+        tot = math.fsum(idf[i] for i in s)  # fsum: exact, so set iteration order cannot change a tie
+        if tot > 0:
+            hit = math.fsum(idf[i] for i in s & items)
+            scores.append((-hit / tot, -hit, uid))
+    return [uid for _, _, uid in sorted(scores)]
+
+
 class HeaderIndex:
     """IDF-weighted containment ranking of corpus units against a task's context header."""
 
     def __init__(self, corpus: Corpus):
         self.units = unit_items(corpus)
-        df = collections.Counter(i for s in self.units.values() for i in s)
-        self.idf = {i: math.log(len(self.units) / c) for i, c in df.items()}
+        self.idf = idf_of(self.units)
 
     def scores(self, header: str) -> list[tuple[float, float, str]]:
         """(containment, hit weight, unit id) for every unit with a header; rank by sorting descending."""

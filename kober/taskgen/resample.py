@@ -22,6 +22,14 @@ or mnemonic-only similarity >= `max_mnemonic`, or leaves less than
 `min_unaligned` of the target's instructions (by mnemonic) outside a longest
 common subsequence with it. The last rule is what the synthesised fragments
 are for: they are the share of each task that no resample can supply.
+
+The same search runs a second time as the **fragment oracle**: every draw and
+climb step is handed the stream the task's own fragments were drawn from
+(`Mutant.fragment_seed`), the attacker who has lifted the fragments out of
+the object. A task the oracle search solves, or gets close to, has fragments
+that carry too little of the task, and is rejected with `fragoracle_*`
+reasons (same thresholds). The oracle runs first: it is the stricter search,
+so a doomed attempt stops there.
 """
 
 from __future__ import annotations
@@ -51,7 +59,8 @@ from kober.taskgen.visible import adopt_signatures, signatures, sync_prototypes
 
 log = logging.getLogger(__name__)
 
-# One evaluation: (host id, donor ids, draw seed, climb step seeds, visible seed, signatures, tier, task hash, target)
+# One evaluation: (host id, donor ids, draw seed, climb step seeds, visible seed, signatures, tier, task hash, target,
+# fragment seed or None)
 Job = tuple
 Score = tuple[bool, float, float, float]  # exact, m, mnemonic similarity, unaligned share
 # A candidate whose compile kept hitting a sandbox limit: its score is unknown, so the gate cannot pass.
@@ -70,45 +79,62 @@ class ResampleGate:
     min_scored: float = 0.9  # a task is issued only if this share of the whole budget was scored
     min_draws_scored: float = 0.875  # and this share of the first draws (56 of 64)
     chunk: int = 16  # draws are scored in chunks so a doomed task stops early
+    fragment_oracle: bool = True  # also search with the task's true fragment stream (rejects as fragoracle_*)
     evaluate: Callable[[list[Job]], list[Score | None]] | None = None
 
     @property
     def budget(self) -> int:
         return self.draws + self.starts * self.rounds * self.batch
 
-    def verdict(self, r: Score) -> str | None:
+    def verdict(self, r: Score, prefix: str = "resample") -> str | None:
         if r == LIMIT:
-            return "resample_incomplete"
+            return f"{prefix}_incomplete"
         exact, m, mn, un = r
         if exact:
-            return "resample_exact"
+            return f"{prefix}_exact"
         if m >= self.max_m:
-            return "resample_m"
+            return f"{prefix}_m"
         if mn >= self.max_mnemonic:
-            return "resample_mnemonic"
+            return f"{prefix}_mnemonic"
         if un < self.min_unaligned:
-            return "resample_aligned"
+            return f"{prefix}_aligned"
         return None
 
     def run(self, mutant: Mutant, tier: str, task_hash: str, target: Image) -> tuple[str | None, dict]:
+        """(rejection reason or None, statistics). The statistics hold both searches when the oracle runs."""
+        if self.fragment_oracle and mutant.fragment_seed:
+            verdict, oracle = self._search(mutant, tier, task_hash, target, mutant.fragment_seed, "fragoracle")
+            if verdict is not None:
+                return verdict, {**oracle, "evaluations": oracle["evaluations"], "fragment_oracle": oracle}
+        else:
+            oracle = None
+        verdict, stats = self._search(mutant, tier, task_hash, target, None, "resample")
+        if oracle is not None:
+            stats = {**stats, "evaluations": stats["evaluations"] + oracle["evaluations"], "fragment_oracle": oracle}
+        return verdict, stats
+
+    def _search(self, mutant: Mutant, tier: str, task_hash: str, target: Image, frag: bytes | None,
+                prefix: str) -> tuple[str | None, dict]:
         evaluate = self.evaluate or evaluate_inline
         sigs = signatures(mutant.unit)
-        base = Rng(mutant.visible).child("resample")  # deterministic per task; never the task's own streams
+        # deterministic per task; never the task's own streams
+        base = Rng(mutant.visible).child("resample" if frag is None else "fragoracle")
 
         def job(draw_seed: bytes, steps: tuple[bytes, ...]) -> Job:
-            return (mutant.host, tuple(mutant.donors), draw_seed, steps, mutant.visible, sigs, tier, task_hash, target)
+            return (mutant.host, tuple(mutant.donors), draw_seed, steps, mutant.visible, sigs, tier, task_hash, target,
+                    frag)
 
         stats = {"evaluations": 0, "scored": 0, "best_m": 0.0, "best_mnemonic": 0.0, "min_unaligned": 1.0}
 
         def note(r: Score) -> str | None:
             stats["evaluations"] += 1
             if r == LIMIT:
-                return self.verdict(r)
+                return self.verdict(r, prefix)
             stats["scored"] += 1
             stats["best_m"] = round(max(stats["best_m"], r[1]), 4)
             stats["best_mnemonic"] = round(max(stats["best_mnemonic"], r[2]), 4)
             stats["min_unaligned"] = round(min(stats["min_unaligned"], r[3]), 4)
-            return self.verdict(r)
+            return self.verdict(r, prefix)
 
         seeds = [base.child(f"draw{i}").seed for i in range(self.draws)]
         scored: list[tuple[int, Score]] = []
@@ -121,7 +147,7 @@ class ResampleGate:
                 if (v := note(r)) is not None:
                     return v, stats
         if len(scored) < math.ceil(self.min_draws_scored * self.draws):
-            return "resample_incomplete", stats
+            return f"{prefix}_incomplete", stats
         chains = [(i, (), r) for i, r in sorted(scored, key=lambda x: (-x[1][1], x[0]))[: self.starts]]
         for rnd in range(self.rounds):
             jobs, owners = [], []
@@ -141,7 +167,7 @@ class ResampleGate:
                     k = best[2]
                     chains[c] = (i, jobs[k][3], results[k])
         if stats["scored"] < math.ceil(self.min_scored * self.budget):
-            return "resample_incomplete", stats
+            return f"{prefix}_incomplete", stats
         return None, stats
 
 
@@ -156,11 +182,11 @@ def evaluate_one(job: Job, corpus) -> Score | None:
 
 
 def _evaluate(job: Job, corpus) -> Score | None:
-    host_id, donor_ids, draw_seed, steps, visible, sigs, tier, task_hash, target = job
+    host_id, donor_ids, draw_seed, steps, visible, sigs, tier, task_hash, target, frag = job
     host = corpus.by_id[host_id]
     donors = [corpus.by_id[d] for d in donor_ids]
     m = mutate(host.id, (host.ast, host.function), [(d.id, d.ast, d.function) for d in donors], Rng(draw_seed),
-               visible=visible, sigs=sigs)
+               visible=visible, sigs=sigs, fragment_seed=frag)
     if m is None:
         return None
     if steps:

@@ -77,13 +77,21 @@ write_index(tasks, out, [hotkey(h) for h in range({hotkeys})], {tempo})
 """
 
 
-@pytest.mark.slow
-def test_all_samples_regenerate_identically_under_different_hash_seeds(tmp_path):
-    """Two fresh processes with different PYTHONHASHSEED rebuild every sample file, secret.c included."""
+# While this file exists the committed samples predate fragment hardening, so the current generator cannot reproduce
+# them. The comparison with the committed samples is a strict xfail (it must fail now: a match means the marker is
+# stale) and becomes a normal, enforced test the moment the box run regenerates the samples and deletes the marker.
+# The two hash seeds agreeing with each other is always enforced.
+PRE_HARDENING = ROOT / "corpus" / "PRE_HARDENING_SAMPLES"
+
+
+@pytest.fixture(scope="module")
+def regenerated(tmp_path_factory):
+    """Every sample rebuilt in two fresh processes with different PYTHONHASHSEED values."""
     code = REGEN.format(hotkeys=len(INDEX["hotkeys"]), tempo=INDEX["tempo"])
+    base = tmp_path_factory.mktemp("regen")
     outs, procs = [], []
     for seed in ("0", "12345"):
-        out = tmp_path / f"hashseed-{seed}"
+        out = base / f"hashseed-{seed}"
         env = {**os.environ, "PYTHONHASHSEED": seed}
         procs.append(subprocess.Popen([sys.executable, "-c", code, str(out)], cwd=ROOT, env=env,
                                       stdout=subprocess.DEVNULL, stderr=subprocess.PIPE))
@@ -91,7 +99,26 @@ def test_all_samples_regenerate_identically_under_different_hash_seeds(tmp_path)
     for p in procs:
         _, err = p.communicate(timeout=7200)
         assert p.returncode == 0, err.decode()[-2000:]
-    for out in outs:
+    return outs
+
+
+@pytest.mark.slow
+def test_regeneration_is_identical_under_different_hash_seeds(regenerated):
+    a, b = regenerated
+    names = sorted(p.name for p in a.iterdir())
+    assert sorted(p.name for p in b.iterdir()) == names
+    for name in names:
+        if (a / name).is_dir():
+            assert_same_task(a / name, b / name)
+    assert (a / "index.json").read_bytes() == (b / "index.json").read_bytes()
+
+
+@pytest.mark.xfail(PRE_HARDENING.exists(), strict=True,
+                   reason="samples predate fragment hardening; scripts/box/fraghard-measure.sh regenerates them")
+@pytest.mark.slow
+def test_regeneration_reproduces_the_committed_samples(regenerated):
+    """Every sample file, secret.c included, rebuilds byte for byte."""
+    for out in regenerated:
         names = sorted(p.name for p in SAMPLES.iterdir())
         assert sorted(p.name for p in out.iterdir()) == names
         for entry in INDEX["tasks"]:

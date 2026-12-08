@@ -17,6 +17,7 @@ from kober.taskgen.core import Rng
 from kober.taskgen.corpus import Corpus
 from kober.taskgen.toolchain import CompileLimit, Image, Toolchain, similarity
 
+CHECK_TRIES = 3
 NOT_EXACT = 0.9999  # a near-identical image the checker has not called exact must not stop the search
 
 
@@ -30,6 +31,9 @@ class FloorResult:
     evals: int
     reject_reason: str | None = None
     seconds: float = 0.0
+    judged: bool = True  # False: the host stopped a check (or the target is unreadable); the row is not a score
+    compile_limits: int = 0  # compiles the sandbox limits or the host stopped (outcome unknown, not "does not compile")
+    unjudged_checks: int = 0  # full checks the host stopped, counting every retry
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -51,32 +55,54 @@ class _Search:
         self.target: Image = self.tc.image(task.object, task.symbol)
         self.evals = 0
         self.best = _Best()
-        self.seen: dict[str, float | None] = {}
+        self.seen: dict[str, tuple[float | None, bytes | None]] = {}
+        self.ranked: dict[str, tuple[float, str]] = {}  # source -> (m, stage that first found it), for the final checks
         self.exact = False
         self.last_obj: bytes | None = None
+        self.compile_limits = 0
+        self.unjudged_checks = 0
+
+    def check(self, source: str, task_id: str = ""):
+        """The checker's verdict, retried while the host (not the source) stops it."""
+        t = self.task
+        v = None
+        for _ in range(CHECK_TRIES):
+            v = check(t.object, t.symbol, source, t.tier, t.context_header, task_id)
+            if getattr(v, "judged", True):
+                return v
+            self.unjudged_checks += 1
+        return v
 
     def score(self, source: str, stage: str) -> float | None:
-        """m of `source`, or None if it does not compile. Counts one evaluation per distinct source."""
+        """m of `source`, or None if it does not compile. Counts one evaluation per distinct source.
+
+        `last_obj` is the object of this source, also on a cache hit.
+        """
         key = hashlib.sha256(source.encode()).hexdigest()
         if key in self.seen:
-            return self.seen[key]
+            m, self.last_obj = self.seen[key]
+            return m
         self.evals += 1
         try:
             obj = self.tc.compile(source, self.task.tier)
         except CompileLimit:
-            obj = None
+            self.compile_limits += 1  # unknown, not "does not compile": not cached, so a repeat tries again
+            self.last_obj = None
+            return None
         self.last_obj = obj
         img = self.tc.image(obj, self.task.symbol) if obj else None
         m = None
         if img is not None:
             m = min(similarity(img, self.target), NOT_EXACT)  # only an exact check earns 1.0
             if img.same_as(self.target):
-                v = check(self.task.object, self.task.symbol, source, self.task.tier, self.task.context_header)
-                if v.exact:
+                v = self.check(source)
+                if getattr(v, "judged", True) and v.exact:
                     m, self.exact = 1.0, True
-        self.seen[key] = m
-        if m is not None and m > self.best.m:
-            self.best = _Best(m, source, stage)
+        self.seen[key] = (m, obj)
+        if m is not None:
+            self.ranked[source] = (m, stage)
+            if m > self.best.m:
+                self.best = _Best(m, source, stage)
         return m
 
 
@@ -96,7 +122,7 @@ class FloorMiner:
         started = time.perf_counter()
         s = _Search(self, task)
         if s.target is None:
-            return FloorResult(task.task_id, "", False, 0.0, "none", 0, "target_unreadable")
+            return FloorResult(task.task_id, "", False, 0.0, "none", 0, "target_unreadable", judged=False)
         starts = self._retrieval(s)
         if not s.exact and self.budget.decompiler and getattr(self.decompiler, "available", False):
             src = self.decompiler.decompile(task)
@@ -119,7 +145,7 @@ class FloorMiner:
                 continue
             if not s.exact:  # the candidate may call the corpus's names where the target calls its own
                 obj = s.last_obj
-                cand = self.tc.image(obj, task.symbol)
+                cand = self.tc.image(obj, task.symbol) if obj else None
                 aligned = align_externs(source, obj, cand, s.target) if cand is not None else source
                 if aligned != source:
                     m2 = s.score(aligned, stage)
@@ -170,10 +196,26 @@ class FloorMiner:
                 break
 
     def _finish(self, s: _Search, started: float) -> FloorResult:
-        task, best = s.task, s.best
-        if best.source is None:
-            return FloorResult(task.task_id, "", False, 0.0, "none", s.evals, "no_candidate_compiled",
-                               round(time.perf_counter() - started, 2))
-        v = check(task.object, task.symbol, best.source, task.tier, task.context_header, task.task_id)
-        return FloorResult(task.task_id, best.source, v.exact, v.m, best.stage, s.evals, v.reject_reason,
-                           round(time.perf_counter() - started, 2))
+        task = s.task
+        counts = {"compile_limits": s.compile_limits}
+
+        def seconds() -> float:
+            return round(time.perf_counter() - started, 2)
+
+        if not s.ranked:
+            return FloorResult(task.task_id, "", False, 0.0, "none", s.evals, "no_candidate_compiled", seconds(),
+                               judged=s.compile_limits == 0, unjudged_checks=s.unjudged_checks, **counts)
+        order = sorted(s.ranked.items(), key=lambda kv: -kv[1][0])[: self.budget.final_checks]
+        first = None
+        for source, (_m, stage) in order:
+            v = s.check(source, task.task_id)
+            if not getattr(v, "judged", True):
+                return FloorResult(task.task_id, source, False, 0.0, stage, s.evals, v.reject_reason, seconds(),
+                                   judged=False, unjudged_checks=s.unjudged_checks, **counts)
+            first = first or (source, v, stage)
+            if v.reject_reason is None:
+                return FloorResult(task.task_id, source, v.exact, v.m, stage, s.evals, None, seconds(),
+                                   unjudged_checks=s.unjudged_checks, **counts)
+        source, v, stage = first
+        return FloorResult(task.task_id, source, v.exact, v.m, stage, s.evals, v.reject_reason, seconds(),
+                           unjudged_checks=s.unjudged_checks, **counts)

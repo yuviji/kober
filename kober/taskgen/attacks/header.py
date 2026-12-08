@@ -57,9 +57,9 @@ class HeaderIndex:
         items = items_of(header)
         out = []
         for uid, s in self.units.items():
-            tot = sum(self.idf[i] for i in s)
+            tot = math.fsum(self.idf[i] for i in s)  # fsum: exact, so set iteration order cannot change a tie
             if tot > 0:
-                hit = sum(self.idf[i] for i in s & items)
+                hit = math.fsum(self.idf[i] for i in s & items)
                 out.append((hit / tot, hit, uid))
         return out
 

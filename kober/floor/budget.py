@@ -30,6 +30,9 @@ class Budget:
     # Stage c: an external decompiler pass (off unless asked for and installed).
     decompiler: bool = False
     max_seconds: float | None = None
+    # How many of the best sources get the full checker verdict, best first, until one is not rejected
+    # (an allow-list reject of the best source must not zero a task a lower candidate would pay).
+    final_checks: int = 3
 
     @property
     def max_evals(self) -> int:
@@ -40,5 +43,8 @@ class Budget:
         return {**asdict(self), "max_evals": self.max_evals}
 
 
-GATE_BUDGET = Budget(permute_evals=60, stall_restart=30)
-"""What `floor_matches` spends per candidate task: retrieval and a short climb, CPU only."""
+OFFLINE_BUDGET = Budget()
+"""The reference-miner gate when a season's base pool is built offline (proposal 4.3 step 4): the full budget."""
+
+RETRIEVAL_BUDGET = Budget(permute_evals=0)
+"""What a validator re-checks on privately mutated tasks: retrieval only (compiles, no climb), CPU only."""

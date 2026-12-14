@@ -59,7 +59,7 @@ from .config import SEASON_1, SeasonConfig
 from .dev import NotLocalnet, is_local_endpoint, require_dev_chain
 from .interfaces import NOT_JUDGED, Checker, Task, TaskSource, Verdict
 from .pool import PoolRefused
-from .link import MinerLink, SignedAnswers, new_session, public_axon
+from .link import MinerLink, SignedAnswers, loopback_axon, new_session, public_axon
 from .miner import CallerPolicy, max_validators, trusted_validators
 from .protocol import MAX_SOURCE_BYTES
 from .scoring import ScoredTask, WeightVector, batch_score, compute_weights, task_score, task_weight, update_running
@@ -378,6 +378,7 @@ class Validator:
         self.progress_epoch: int | None = None  # epoch of the last round started or finished
         self.heartbeat = time.monotonic()
         self.exit = os._exit
+        self.colocated = frozenset(getattr(args, "colocated_miner", None) or ())
 
     def bind_chain(self, identity: dict) -> None:
         """Point scores, verdicts, sources and the weights log at this chain's own directory."""
@@ -405,6 +406,9 @@ class Validator:
         if dev:
             await require_dev_chain(client, self.args.network, ", ".join(dev))
             log.warning("dev-only parts allowed on this dev chain (sudo //Alice, not testnet or finney): %s", dev)
+        if getattr(self, "colocated", ()):
+            log.warning("co-located miners: loopback axons allowed for %s; their verdicts are marked colocated",
+                        sorted(h[:8] for h in self.colocated))
         check_chain = getattr(self.task_source, "check_chain", None)
         if check_chain is not None:
             try:
@@ -587,13 +591,22 @@ class Validator:
                 instruction_count=task.instruction_count, w=round(w, 6), s=None if s is None else round(s, 6),
                 deadline_block=deadline, answer_block=o.answer_block, response_sha256=o.response_sha256,
             )
+            if n.hotkey in getattr(self, "colocated", ()):
+                record["colocated"] = True
             records.append(record)
         unsettled = any(outcomes[t.task_id].verdict.settled == "out_of_time" for t in tasks)
         return MinerResult(batch_score(scored) if scored and not unsettled else None, records)
 
     def axon_allowed(self, n) -> bool:
-        """Refuse miners whose published address is not a public IP, unless localnet mode allows it."""
+        """Refuse miners whose published address is not a public IP, unless localnet mode allows it.
+
+        A hotkey named with --colocated-miner may publish a loopback address: it runs on this
+        validator's own host (a demo with no public miner host). Only loopback, only those hotkeys,
+        and every verdict and weights record says so.
+        """
         if getattr(self.args, "allow_private_axons", False) or public_axon(n.axon):
+            return True
+        if getattr(n, "hotkey", None) in getattr(self, "colocated", ()) and loopback_axon(n.axon):
             return True
         log.warning("uid %d publishes %r, not a public ip:port: skipped", n.uid, n.axon)
         return False
@@ -652,6 +665,8 @@ class Validator:
         remaining = self.pool_remaining()
         if remaining is not None:
             extra["pool_remaining"] = remaining
+        if getattr(self, "colocated", ()):
+            extra["colocated_miners"] = sorted(self.colocated)
         return {
             "event": "set_weights",
             "round": round_,
@@ -968,6 +983,9 @@ def main() -> None:
     p.add_argument("--allow-private-axons", action="store_true",
                    default=os.environ.get("KOBER_ALLOW_PRIVATE_AXONS") == "1",
                    help="localnet only: also send to private and loopback miner addresses (env KOBER_ALLOW_PRIVATE_AXONS=1)")
+    p.add_argument("--colocated-miner", action="append", default=[], metavar="HOTKEY",
+                   help="a miner hotkey running on this validator's host that may publish a loopback axon "
+                        "(127.0.0.0/8); repeatable. Its verdicts are recorded with colocated=true")
     args = p.parse_args()
     if args.allow_private_axons and not is_local_endpoint(args.network):
         raise SystemExit("refusing to start: --allow-private-axons is for a local chain only")

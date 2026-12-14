@@ -28,7 +28,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import importlib
 import logging
 import subprocess
 import time
@@ -39,6 +38,7 @@ import bittensor as bt
 from aiohttp import web
 
 from .config import SEASON_1, SeasonConfig
+from .miners.strategy import open_strategy
 from .protocol import ANSWERS_PATH, RESPONSE_METHOD, TASKS_PATH, AnswerQuery, AnswerSet, TaskBatch, TaskRequest
 
 log = logging.getLogger("kober.miner")
@@ -283,8 +283,8 @@ async def serve_axon(client: bt.Client, wallet: bt.Wallet, netuid: int, ip: str,
 
 async def run(args: argparse.Namespace) -> None:
     wallet = bt.Wallet(args.wallet, args.hotkey)
-    strategy = importlib.import_module(f"kober_subnet.miners.{args.strategy}")
-    if getattr(strategy, "DEV_ORACLE", False):
+    module, strategy = open_strategy(args.strategy)
+    if getattr(module, "DEV_ORACLE", False):
         log.warning(
             "strategy %s is a DEV ORACLE: it reads the public dev task seed and decompiles nothing", args.strategy
         )
@@ -307,7 +307,8 @@ async def run(args: argparse.Namespace) -> None:
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--strategy", required=True, help="module in kober_subnet.miners")
+    p.add_argument("--strategy", required=True,
+                   help="module in kober_subnet.miners: baseline, llm, null, echo_oracle, llm_stub")
     p.add_argument("--wallet", required=True)
     p.add_argument("--hotkey", default="default")
     p.add_argument("--netuid", type=int, required=True)

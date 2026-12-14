@@ -108,6 +108,17 @@ def public_axon(axon: str) -> bool:
     return ip.is_global and not (ip.is_multicast or ip.is_reserved or ip.is_unspecified or getattr(ip, "is_site_local", False))
 
 
+def loopback_axon(axon: str) -> bool:
+    """True if `axon` is a loopback IP literal with a valid port (a miner on the validator's own host)."""
+    host, sep, port = str(axon).rpartition(":")
+    if not sep or not port.isdigit() or not 0 < int(port) < 65536:
+        return False
+    try:
+        return ipaddress.ip_address(host.strip("[]")).is_loopback
+    except ValueError:
+        return False
+
+
 class MinerLink:
     def __init__(self, signer, session: aiohttp.ClientSession):
         """`signer` is anything bt.resolve_signer accepts (a Wallet, a Keypair)."""

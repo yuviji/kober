@@ -42,3 +42,7 @@ reel/kober/assets
 
 # Box measurement runs and output
 .kt/
+
+# Testnet run logs and local az CLI venv
+logs/
+.azvenv/

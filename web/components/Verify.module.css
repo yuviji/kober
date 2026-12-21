@@ -1,0 +1,161 @@
+.verify {
+  margin-top: 20px;
+}
+
+.hostTabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.hostTab {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  background: none;
+  font: 500 var(--size-small) / 18px var(--font-evidence);
+  color: var(--ink-2);
+  cursor: pointer;
+  transition: color var(--dur-hover) var(--ease-press);
+}
+
+.hostTab[aria-selected="true"] {
+  color: var(--ink);
+  border-bottom-color: var(--ink);
+}
+
+.commandRow {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  margin-top: 12px;
+  background: var(--code-bg);
+  border-radius: 6px;
+}
+
+.command {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 14px 16px;
+  font: 400 var(--size-small) / 20px var(--font-evidence);
+  white-space: pre-wrap;
+}
+
+.prompt {
+  color: var(--ink-2);
+  user-select: none;
+}
+
+.copy {
+  flex: none;
+  align-self: flex-start;
+  min-width: 88px;
+  min-height: 44px;
+  margin: 4px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--ink);
+  color: var(--paper);
+  font: 500 var(--size-small) / 18px var(--font-evidence);
+  cursor: pointer;
+  transition: transform var(--dur-press) var(--ease-press);
+}
+
+.copy:active {
+  transform: scale(0.98);
+}
+
+.copy:focus-visible {
+  outline-offset: 2px;
+}
+
+.expect {
+  margin: 20px 0 6px;
+  font: 400 var(--size-small) / 18px var(--font-evidence);
+  color: var(--ink-2);
+}
+
+.transcript {
+  margin: 0;
+  padding: 12px 0;
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+  font: 400 var(--size-small) / 20px var(--font-evidence);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.tline {
+  position: relative;
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  column-gap: 12px;
+  padding: 2px 0;
+}
+
+.stream {
+  color: var(--ink-2);
+  user-select: none;
+}
+
+.result .text {
+  font-weight: 500;
+}
+
+.varying {
+  text-decoration: underline dotted 1px var(--ink-2);
+  text-underline-offset: 3px;
+}
+
+/* After Copy: one pass across the line you should see. */
+.tline[data-sweep="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: rgb(227 229 232 / 0.6);
+  transform-origin: left;
+  pointer-events: none;
+  animation: sweep 600ms var(--ease-out) both;
+}
+
+@keyframes sweep {
+  0% {
+    transform: scaleX(0);
+    opacity: 1;
+  }
+  70% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 0;
+  }
+}
+
+@media (max-width: 600px) {
+  .commandRow {
+    flex-direction: row;
+  }
+
+  .command {
+    white-space: pre;
+    overflow-x: auto;
+  }
+
+  .tline {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .stream {
+    font-size: var(--size-small);
+  }
+
+  .hostTab {
+    min-height: 44px;
+  }
+}

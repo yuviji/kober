@@ -1,0 +1,653 @@
+/* The lock: C pair, count row, byte table.
+   Desktop (>= 1000px): the offset column hangs left of the C pair so both
+   panes sit exactly over their byte columns. Below that, the phone layout:
+   count first, stacked byte rows, the C sources as tabs underneath. */
+
+.lock {
+  --off: 40px;
+  --bytes: 224px;
+  --hang: 0px;
+  display: grid;
+  grid-template-areas:
+    "sources"
+    "count"
+    "table";
+  margin-left: calc(-1 * var(--hang));
+  width: calc(100% + var(--hang));
+}
+
+@media (min-width: 1140px) {
+  .lock {
+    --hang: var(--off);
+  }
+}
+
+/* ---------- C sources ---------- */
+
+.sources {
+  grid-area: sources;
+  display: grid;
+  grid-template-columns: 1fr var(--gutter) 1fr;
+  padding-left: var(--off);
+}
+
+.tabs {
+  display: none;
+}
+
+.pane {
+  min-width: 0;
+}
+
+.pane:last-child {
+  grid-column: 3;
+}
+
+.file,
+.prov {
+  margin: 0;
+  font: 500 var(--size-small) / 18px var(--font-evidence);
+}
+
+.prov {
+  font-weight: 400;
+  color: var(--ink-2);
+}
+
+.code {
+  margin: 6px 0 0;
+  padding: 12px 16px;
+  background: var(--code-bg);
+  border-radius: 6px;
+  font: 400 var(--size-small) / 18px var(--font-evidence);
+  overflow-x: auto;
+}
+
+.line {
+  display: block;
+  min-height: 18px;
+}
+
+.lineMiss {
+  margin: 0 -16px;
+  padding: 0 16px;
+  background: var(--miss-bg);
+}
+
+.tok {
+  color: inherit;
+  background: transparent;
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px transparent;
+  transition:
+    background-color var(--dur-hover) var(--ease-press),
+    box-shadow var(--dur-hover) var(--ease-press);
+}
+
+.tok[data-on="true"] {
+  background: var(--rule);
+  box-shadow: 0 0 0 2px var(--rule);
+}
+
+/* ---------- Count row ---------- */
+
+.countRow {
+  grid-area: count;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "count cap controls";
+  align-items: center;
+  column-gap: 28px;
+  min-height: 62px;
+  margin: 14px 0 10px;
+  padding-left: var(--off);
+}
+
+.count {
+  grid-area: count;
+  margin: 0;
+  font: 500 var(--size-count) / 56px var(--font-evidence);
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.countOk {
+  color: var(--match);
+}
+
+.countMiss {
+  color: var(--miss);
+}
+
+.captions {
+  grid-area: cap;
+  min-width: 0;
+}
+
+.captions p {
+  margin: 0;
+}
+
+.hashLine {
+  font: 400 var(--size-small) / 18px var(--font-evidence);
+  color: var(--ink-2);
+}
+
+.mapLine,
+.missLine {
+  font-size: var(--size-body);
+  line-height: 22px;
+}
+
+.provPhone {
+  display: none;
+}
+
+.controls {
+  grid-area: controls;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.segment {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 2px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 6px;
+}
+
+.thumb {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 2px;
+  width: calc(50% - 2px);
+  border-radius: 4px;
+  background: var(--rule);
+  transition: transform var(--dur-state) var(--ease-out);
+}
+
+.lock[data-mode="near"] .thumb {
+  transform: translateX(100%);
+}
+
+.segBtn {
+  position: relative;
+  min-height: 30px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  font: 500 var(--size-small) / 18px var(--font-evidence);
+  color: var(--ink-2);
+  cursor: pointer;
+  transition:
+    color var(--dur-hover) var(--ease-press),
+    transform var(--dur-press) var(--ease-press);
+}
+
+.segBtn[aria-pressed="true"] {
+  color: var(--ink);
+}
+
+.segBtn:active,
+.replay:active {
+  transform: scale(0.98);
+}
+
+.replay {
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: 500 var(--size-small) / 18px var(--font-evidence);
+  color: var(--ink);
+  text-decoration: underline 1px var(--rule-strong);
+  text-underline-offset: 3px;
+  cursor: pointer;
+  transition:
+    text-decoration-color var(--dur-hover) var(--ease-press),
+    transform var(--dur-press) var(--ease-press);
+}
+
+.replay:hover {
+  text-decoration-color: currentColor;
+}
+
+/* ---------- Byte table ---------- */
+
+.table {
+  grid-area: table;
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font: 400 var(--size-small) / 18px var(--font-evidence);
+}
+
+.table th {
+  padding: 0 0 4px;
+  font-weight: 500;
+  text-align: left;
+  color: var(--ink-2);
+  border-bottom: 1px solid var(--rule);
+}
+
+.table td {
+  padding: 0 12px 0 0;
+  white-space: nowrap;
+  transition: background-color var(--dur-state) var(--ease-out);
+}
+
+.table tbody tr:first-child td {
+  padding-top: 4px;
+}
+
+.cOff {
+  width: var(--off);
+}
+
+.cBytes {
+  width: var(--bytes);
+}
+
+.cBar {
+  width: var(--gutter);
+}
+
+.table td.cBar {
+  padding: 0;
+}
+
+.tAsm,
+.candAsm {
+  color: var(--ink);
+}
+
+.mnemonic {
+  font-weight: 500;
+}
+
+.none {
+  color: var(--ink-2);
+}
+
+.b {
+  display: inline-block;
+}
+
+.diff {
+  text-decoration: underline 2px var(--miss);
+  text-underline-offset: 3px;
+}
+
+.offBtn {
+  display: block;
+  width: 100%;
+  min-height: 18px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--ink-2);
+  text-align: left;
+  cursor: pointer;
+}
+
+.bar {
+  display: block;
+  width: 2px;
+  height: 18px;
+  margin: 0 auto;
+  background: var(--match);
+  transform-origin: top;
+  transition: background-color var(--dur-state) var(--ease-out);
+}
+
+.table tr[data-ok="false"] .bar {
+  background: var(--miss);
+}
+
+.table tr[data-ok="false"] td:not(.cBar):not(.cOff) {
+  background: var(--miss-bg);
+}
+
+.table tr[data-lit="true"] td:not(.cBar):not(.cOff) {
+  background: var(--rule);
+  transition-duration: var(--dur-hover);
+}
+
+.swap {
+  display: inline-block;
+}
+
+/* ---------- Motion ----------
+   Only with html.km (JS on, motion allowed). Otherwise every state below is
+   skipped and the server-rendered end state stands. */
+
+:global(.km) .lock[data-phase="idle"] .cand .b {
+  color: transparent;
+  background-color: var(--rule);
+}
+
+:global(.km) .lock[data-phase="idle"] .asmIn,
+:global(.km) .lock[data-phase="idle"] .count,
+:global(.km) .lock[data-phase="idle"] .hashLine,
+:global(.km) .lock[data-phase="idle"] .mapLine,
+:global(.km) .lock[data-phase="idle"] .missLine {
+  opacity: 0;
+}
+
+:global(.km) .lock[data-phase="idle"] .bar {
+  transform: scaleY(0);
+}
+
+.lock[data-phase="run"] .cand .b {
+  animation: resolve var(--dur-row) var(--ease-out) both;
+  animation-delay: calc(var(--i) * var(--stagger-row));
+}
+
+.lock[data-phase="run"] .asmIn {
+  display: inline-block;
+  animation: rise var(--dur-row) var(--ease-out) both;
+  animation-delay: calc(var(--i) * var(--stagger-row));
+}
+
+.lock[data-phase="run"] .bar {
+  animation: draw var(--dur-row) var(--ease-out) both;
+  animation-delay: calc(var(--i) * var(--stagger-row));
+}
+
+.lock[data-phase="run"] .count {
+  animation: lock-in var(--dur-spring) var(--spring-lock) var(--count-delay) both;
+}
+
+.lock[data-phase="run"] .hashLine {
+  animation: fade var(--dur-state) var(--ease-out) calc(var(--count-delay) + 200ms) both;
+}
+
+.lock[data-phase="run"] .mapLine,
+.lock[data-phase="run"] .missLine {
+  animation: fade var(--dur-state) var(--ease-out) calc(var(--count-delay) + 150ms) both;
+}
+
+/* The toggle: only what changed moves. */
+.lock[data-phase="swap"] .count,
+.lock[data-phase="swap"] .captions p,
+.lock[data-phase="swap"] .swapPane,
+.lock[data-phase="swap"] tr[data-changed="true"] .swap {
+  animation: fade var(--dur-state) var(--ease-out) both;
+}
+
+.blink {
+  animation: blink 120ms linear;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .blink {
+    animation-duration: 120ms !important;
+  }
+}
+
+@keyframes resolve {
+  from {
+    color: transparent;
+    background-color: var(--rule);
+    transform: translateY(2px);
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+}
+
+@keyframes draw {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+@keyframes lock-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes blink {
+  50% {
+    opacity: 0.2;
+  }
+}
+
+/* ---------- Phone and narrow windows ---------- */
+
+@media (max-width: 999px) {
+  .lock {
+    grid-template-areas:
+      "count"
+      "table"
+      "sources";
+  }
+
+  .countRow {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "count replay"
+      "cap cap"
+      "prov prov"
+      "seg seg";
+    row-gap: 6px;
+    margin: 0 0 12px;
+    padding-left: 0;
+  }
+
+  .controls {
+    display: contents;
+  }
+
+  .provPhone {
+    display: block;
+    grid-area: prov;
+    margin: 0;
+    font: 400 var(--size-small) / 18px var(--font-evidence);
+    color: var(--ink-2);
+  }
+
+  .segment {
+    grid-area: seg;
+    margin-top: 6px;
+  }
+
+  .segBtn {
+    min-height: 40px;
+  }
+
+  .replay {
+    grid-area: replay;
+    min-height: 44px;
+  }
+
+  .sources {
+    grid-template-columns: minmax(0, 1fr);
+    padding-left: 0;
+    margin-top: 24px;
+  }
+
+  .pane:last-child {
+    grid-column: auto;
+    margin-top: 16px;
+  }
+
+  .pane .prov {
+    display: none;
+  }
+
+  :global(.js) .tabs {
+    display: flex;
+    gap: 4px;
+    border-bottom: 1px solid var(--rule);
+    margin-bottom: 8px;
+  }
+
+  .tab {
+    min-height: 44px;
+    padding: 0 12px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    margin-bottom: -1px;
+    background: none;
+    font: 500 var(--size-small) / 18px var(--font-evidence);
+    color: var(--ink-2);
+    cursor: pointer;
+  }
+
+  .tab[aria-selected="true"] {
+    color: var(--ink);
+    border-bottom-color: var(--ink);
+  }
+
+  :global(.js) .pane[data-active="false"] {
+    display: none;
+  }
+
+  :global(.js) .pane {
+    margin-top: 0;
+  }
+
+  :global(.js) .pane .file {
+    display: none;
+  }
+
+  /* Stacked rows: target bytes on top, candidate bytes directly under, the
+     gutter bar down the left edge. Asm on tap. */
+  .table,
+  .table tbody {
+    display: block;
+  }
+
+  .table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+  }
+
+  .table tr {
+    display: grid;
+    grid-template-columns: 14px minmax(0, 1fr) auto;
+    grid-template-areas:
+      "bar tb off"
+      "bar cb off";
+    align-items: center;
+    padding: 4px 0;
+    border-bottom: 1px solid var(--rule);
+    font-size: var(--size-small);
+    line-height: 17px;
+  }
+
+  .table tr[data-open="true"] {
+    grid-template-areas:
+      "bar tb off"
+      "bar ta off"
+      "bar cb off"
+      "bar ca off";
+  }
+
+  .table td {
+    display: block;
+    padding: 0;
+  }
+
+  .table tbody tr:first-child td {
+    padding-top: 0;
+  }
+
+  .table td.cBar {
+    grid-area: bar;
+    align-self: stretch;
+    width: auto;
+  }
+
+  .bar {
+    height: 100%;
+    margin: 0;
+  }
+
+  .tBytes {
+    grid-area: tb;
+  }
+
+  .cand {
+    grid-area: cb;
+  }
+
+  .tAsm {
+    grid-area: ta;
+  }
+
+  .candAsm {
+    grid-area: ca;
+  }
+
+  .tAsm,
+  .candAsm {
+    display: none !important;
+    color: var(--ink-2);
+  }
+
+  .table tr[data-open="true"] .tAsm,
+  .table tr[data-open="true"] .candAsm {
+    display: block !important;
+  }
+
+  .table td.cOff {
+    grid-area: off;
+    width: auto;
+  }
+
+  .offBtn {
+    min-width: 56px;
+    min-height: 44px;
+    text-align: right;
+  }
+
+  .offBtn::after {
+    content: "";
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin-left: 8px;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    transform: translateY(-3px) rotate(45deg);
+    transition: transform var(--dur-state) var(--ease-out);
+  }
+
+  .table tr[data-open="true"] .offBtn::after {
+    transform: translateY(0) rotate(-135deg);
+  }
+
+  .table tr[data-ok="false"] td:not(.cBar):not(.cOff),
+  .table tr[data-lit="true"] td:not(.cBar):not(.cOff) {
+    background: none;
+  }
+
+  .table tr[data-ok="false"] {
+    background: var(--miss-bg);
+  }
+}

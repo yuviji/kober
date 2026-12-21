@@ -1,0 +1,247 @@
+.readout {
+  margin-top: 16px;
+}
+
+.result {
+  max-width: var(--measure);
+  margin: 0;
+}
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 32px;
+  margin: 24px 0 0;
+  padding: 12px 0;
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+  font: 400 var(--size-small) / 18px var(--font-evidence);
+}
+
+.facts div {
+  display: flex;
+  gap: 8px;
+}
+
+.facts dt {
+  color: var(--ink-2);
+}
+
+.facts dd {
+  margin: 0;
+  font-weight: 500;
+}
+
+.sub {
+  margin: 40px 0 12px;
+  font-size: var(--size-body);
+  line-height: 26px;
+  font-weight: 600;
+}
+
+/* Timeline: five marks on one rule, the gap in blocks between each. */
+.timeline {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--rule-strong);
+  font: 400 var(--size-small) / 18px var(--font-evidence);
+}
+
+.timeline li {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 14px 12px 0 0;
+}
+
+.tick {
+  position: absolute;
+  top: -5px;
+  left: 0;
+  width: 1px;
+  height: 9px;
+  background: var(--ink);
+}
+
+.block {
+  font-weight: 500;
+}
+
+.label {
+  color: var(--ink-2);
+}
+
+.delta {
+  position: absolute;
+  top: -22px;
+  left: -8px;
+  transform: translateX(-100%);
+  color: var(--ink-2);
+}
+
+.tableWrap {
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font: 400 var(--size-small) / 18px var(--font-evidence);
+}
+
+.table th,
+.table td {
+  padding: 8px 16px 8px 0;
+  text-align: left;
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+.table thead th {
+  font-weight: 500;
+  color: var(--ink-2);
+  border-bottom: 1px solid var(--rule-strong);
+}
+
+.table tbody + tbody {
+  border-top: 1px solid var(--rule);
+}
+
+.table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.miner {
+  font-weight: 400;
+}
+
+.minerName {
+  display: block;
+  font-weight: 500;
+}
+
+.hotkey {
+  display: block;
+  color: var(--ink-2);
+}
+
+.legend {
+  font-weight: 400;
+}
+
+.bestM {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.track {
+  position: relative;
+  display: inline-block;
+  width: 140px;
+  height: 18px;
+}
+
+.track::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 8px;
+  height: 1px;
+  background: var(--rule-strong);
+}
+
+.fill {
+  position: absolute;
+  left: 0;
+  top: 7px;
+  height: 3px;
+  background: var(--ink-2);
+}
+
+.payLine {
+  position: absolute;
+  top: 2px;
+  width: 1px;
+  height: 14px;
+  background: var(--ink);
+}
+
+.mValue {
+  font-variant-numeric: tabular-nums;
+}
+
+.rejects {
+  color: var(--ink-2);
+}
+
+.note {
+  max-width: var(--measure);
+  margin: 12px 0 0;
+  color: var(--ink-2);
+}
+
+.note code {
+  overflow-wrap: anywhere;
+}
+
+.weightLine {
+  margin: 0 0 8px;
+  font: 500 var(--size-small) / 18px var(--font-evidence);
+}
+
+.record {
+  margin: 12px 0 0;
+  padding: 14px 16px;
+  background: var(--code-bg);
+  border-radius: 6px;
+  font: 400 var(--size-small) / 18px var(--font-evidence);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.caveats {
+  max-width: var(--measure);
+  margin: 0;
+  padding-left: 20px;
+}
+
+.caveats li + li {
+  margin-top: 6px;
+}
+
+@media (max-width: 700px) {
+  .timeline {
+    grid-template-columns: minmax(0, 1fr);
+    border-top: 0;
+    border-left: 1px solid var(--rule-strong);
+    margin-left: 4px;
+  }
+
+  .timeline li {
+    padding: 0 0 14px 16px;
+  }
+
+  .tick {
+    top: 8px;
+    left: -5px;
+    width: 9px;
+    height: 1px;
+  }
+
+  .delta {
+    position: static;
+    transform: none;
+    order: -1;
+    font-size: var(--size-small);
+  }
+
+  .track {
+    width: 80px;
+  }
+}

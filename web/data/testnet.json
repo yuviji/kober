@@ -1,3 +1,301 @@
 {
+  "network": "test",
+  "netuid": 691,
+  "subnet_name": "Kober",
+  "tempo": 360,
+  "commit_reveal": true,
+  "snapshot_block": 8658066,
+  "neurons": [
+    {
+      "uid": 0,
+      "role": "owner",
+      "name": "owner",
+      "hotkey": "5CPWXeAxPZHKTK1WfkmfsUdCnTpVTQkMoHJhV5Gc8KMij2ZD",
+      "about": "Subnet owner hotkey. The weights of every validator point here, so it is the burn UID.",
+      "registered": null
+    },
+    {
+      "uid": 1,
+      "role": "validator",
+      "name": "validator",
+      "hotkey": "5FuvusGzqBdYfBefu4ferpjN6YC378pgt4bMPryMYMff4CP1",
+      "about": "Validator registered on Dec 8 from another machine. It did not run in this round.",
+      "registered": null
+    },
+    {
+      "uid": 2,
+      "role": "validator",
+      "name": "validator2",
+      "hotkey": "5EL3YJ71v3c86uDbW1ekyFg3KyiQbVZNig3mTGHiRwSfZRDF",
+      "about": "Validator running the sandboxed checker on private pool tasks. Runs on the same host as the three miners.",
+      "registered": "8657338-0008"
+    },
+    {
+      "uid": 3,
+      "role": "validator",
+      "name": "validator3",
+      "hotkey": "5H6yjtZEmyPoo3FcVpc294rJR2YV7X7gHRf1hxDeZSsXgbZ4",
+      "about": "Second validator with its own private task pool, running the same checker on the same host.",
+      "registered": "8657343-0007"
+    },
+    {
+      "uid": 4,
+      "role": "miner",
+      "name": "miner-floor",
+      "hotkey": "5GnDgboHCpLc9MYYQhS6L7Myj38q3G1cW6b94h2Tjby85UBy",
+      "about": "Public reference miner: corpus retrieval plus a bounded permuter search. The floor.",
+      "registered": "8657380-0009"
+    },
+    {
+      "uid": 5,
+      "role": "miner",
+      "name": "miner-base",
+      "hotkey": "5DvrSoEUFHdnC74TCeW9vgdm441sqpumx1SX8V6apvghvGej",
+      "about": "Baseline miner: leaf-function patterns plus corpus retrieval.",
+      "registered": "8657384-0008"
+    },
+    {
+      "uid": 6,
+      "role": "miner",
+      "name": "miner-null",
+      "hotkey": "5CvkexWT9M3krs7zBMB9xFexi9QSY22GascqnHBeBR6Qaph7",
+      "about": "Contrast miner: answers with text that is not C, so every answer is rejected as a compile error.",
+      "registered": "8657388-0008"
+    }
+  ],
+  "rounds": [
+    {
+      "round": 122,
+      "kind": "scripted",
+      "epoch_start_block": 8657695,
+      "issued_block": 8657695,
+      "answer_block": 8657743,
+      "deadline_block": 8657920,
+      "scored_at": "2026-12-14T00:31:37-08:00",
+      "colocated": true,
+      "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d",
+      "config_hash": "aaf762f3bbd997f217e496276e6be3c75b589be054aeac04287f32bf8c715800",
+      "config_commits": [
+        "8657680-0007",
+        "8657680-0008"
+      ],
+      "near_miss_threshold": 0.9,
+      "near_miss_cap": 0.2,
+      "verdict_count": 48,
+      "exact_count": 0,
+      "over_pay_line_count": 0,
+      "results": [
+        {
+          "uid": 4,
+          "validator_uid": 2,
+          "tasks": 8,
+          "exact": 0,
+          "over_pay_line": 0,
+          "best_m": 0.656716,
+          "best_task": {
+            "task_id": "5b000970c5fdaa534efe4589",
+            "tier": "Os",
+            "instruction_count": 268
+          },
+          "s_sum": 0.0,
+          "batch_score": 0.0,
+          "rejects": {}
+        },
+        {
+          "uid": 5,
+          "validator_uid": 2,
+          "tasks": 8,
+          "exact": 0,
+          "over_pay_line": 0,
+          "best_m": 0.219355,
+          "best_task": {
+            "task_id": "736c6f6cfc549f03cac13609",
+            "tier": "Os",
+            "instruction_count": 155
+          },
+          "s_sum": 0.0,
+          "batch_score": 0.0,
+          "rejects": {}
+        },
+        {
+          "uid": 6,
+          "validator_uid": 2,
+          "tasks": 8,
+          "exact": 0,
+          "over_pay_line": 0,
+          "best_m": 0.0,
+          "best_task": {
+            "task_id": "ddef1065a6a27057ee057e17",
+            "tier": "O1",
+            "instruction_count": 756
+          },
+          "s_sum": 0.0,
+          "batch_score": 0.0,
+          "rejects": {
+            "compile_error": 8
+          }
+        },
+        {
+          "uid": 4,
+          "validator_uid": 3,
+          "tasks": 8,
+          "exact": 0,
+          "over_pay_line": 0,
+          "best_m": 0.803571,
+          "best_task": {
+            "task_id": "608c04efcf6381956aa34c8e",
+            "tier": "O0",
+            "instruction_count": 784
+          },
+          "s_sum": 0.0,
+          "batch_score": 0.0,
+          "rejects": {}
+        },
+        {
+          "uid": 5,
+          "validator_uid": 3,
+          "tasks": 8,
+          "exact": 0,
+          "over_pay_line": 0,
+          "best_m": 0.167308,
+          "best_task": {
+            "task_id": "91d1e2b89fc4b6cf878296a7",
+            "tier": "O2",
+            "instruction_count": 520
+          },
+          "s_sum": 0.0,
+          "batch_score": 0.0,
+          "rejects": {}
+        },
+        {
+          "uid": 6,
+          "validator_uid": 3,
+          "tasks": 8,
+          "exact": 0,
+          "over_pay_line": 0,
+          "best_m": 0.0,
+          "best_task": {
+            "task_id": "515db6ae6e5fd52e203f75fc",
+            "tier": "O2",
+            "instruction_count": 531
+          },
+          "s_sum": 0.0,
+          "batch_score": 0.0,
+          "rejects": {
+            "compile_error": 8
+          }
+        }
+      ],
+      "utilisation": 0.0,
+      "burn_uid": 0,
+      "commits": [
+        {
+          "validator_uid": 2,
+          "commit": "8657784-0008",
+          "reveal_block": 8658061,
+          "weights": [
+            [
+              0,
+              65535
+            ]
+          ]
+        },
+        {
+          "validator_uid": 3,
+          "commit": "8657784-0007",
+          "reveal_block": 8658060,
+          "weights": [
+            [
+              0,
+              65535
+            ]
+          ]
+        }
+      ],
+      "epoch_step_block": 8658055,
+      "incentive": [
+        65535,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "dividends": [
+        0,
+        0,
+        34056,
+        31478,
+        0,
+        0,
+        0
+      ],
+      "sample_verdict": {
+        "answer_block": 8657743,
+        "chain": "0x8f9cf856-691-8614106",
+        "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d",
+        "colocated": true,
+        "deadline_block": 8657920,
+        "exact": false,
+        "flags": [
+          "-c",
+          "-O0",
+          "-std=c11",
+          "-nostdinc",
+          "-isystem",
+          "/kober/include",
+          "-march=x86-64",
+          "-mtune=generic",
+          "-fno-pie",
+          "-ffunction-sections",
+          "-fdata-sections",
+          "-fno-reorder-blocks-and-partition",
+          "-fmerge-constants",
+          "-fno-stack-protector",
+          "-fno-stack-clash-protection",
+          "-fcf-protection=none",
+          "-fno-asynchronous-unwind-tables",
+          "-fno-unwind-tables",
+          "-g0",
+          "-fno-ident",
+          "-Werror=date-time"
+        ],
+        "hotkey": "5GnDgboHCpLc9MYYQhS6L7Myj38q3G1cW6b94h2Tjby85UBy",
+        "instruction_count": 784,
+        "m": 0.803571,
+        "object_sha256": "48c16292270d2ff71f16721dd0af83cb4135a1909723b0c1b31abcb4f8aa014c",
+        "reject_reason": null,
+        "response_sha256": "47924a978bd1d0920557dbe3469bab490fdbb44fa4524ffa54e247d6a26787bf",
+        "round": 122,
+        "s": 0.0,
+        "settled": null,
+        "source_sha256": "39edb3eecf0b61b4f5eddc936a720ecfb95c8470919a4324e881fa6cf76966b6",
+        "status": "judged",
+        "task_id": "608c04efcf6381956aa34c8e",
+        "tier": "O0",
+        "uid": 4,
+        "validator": "5H6yjtZEmyPoo3FcVpc294rJR2YV7X7gHRf1hxDeZSsXgbZ4",
+        "w": 14.0
+      },
+      "caveats": [
+        "The miners ran on the validators' own host over loopback (127.0.0.2), because no public miner host was available. Every verdict record is marked colocated.",
+        "No miner reached the 0.9 pay line (best m 0.803571), so each validator gave all its weight to UID 0, the burn UID, and no miner was paid.",
+        "The committed Season config still carries a placeholder floor F.",
+        "One coldkey owns every UID in this run, including both validators and all three miners."
+      ],
+      "sources": [
+        "logs/testnet-run/state-v2/verdicts.jsonl",
+        "logs/testnet-run/state-v3/verdicts.jsonl",
+        "logs/testnet-run/state-v2/weights.jsonl",
+        "logs/testnet-run/state-v3/weights.jsonl",
+        "logs/testnet-run/snapshot-after.json",
+        "logs/testnet-run/reveal-evidence.txt",
+        "logs/testnet-run/tx.jsonl",
+        "logs/testnet-run/validator-v2.log"
+      ]
+    }
+  ],
+  "featured_round": 122,
   "match": null
 }

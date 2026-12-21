@@ -90,7 +90,7 @@ That config comment says `F` must be the higher of this miner's and the retrieva
 score, measured with this exact `task_score`. Committing the Season 1 value is a one-line config change
 done (config hash `11c16913…`); `season_floor_in_use` sits next to the measured figure in the report.
 
-**Open question for Yuvraj (not decided here): which distribution is `F` subtracted from?** The proposal
+**Open question (not decided here): which distribution is `F` subtracted from?** The proposal
 defines `F` on the ungated distribution, and that stays the default. But miners are scored on issued
 (gated) tasks, where the floor miner by construction scores about 0, so subtracting an ungated `F` from
 scores on gated tasks may discount free work twice. The report supports deciding: run `--gated` as well and

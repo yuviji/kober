@@ -1,0 +1,160 @@
+{
+  "id": "hash31-near",
+  "pair_id": "hash31",
+  "near_c": "unsigned int hash31(\n    const unsigned char *p,\n    unsigned long n)\n{\n    unsigned int acc = 0;\n    while (n--)\n        acc = (acc << 5) - acc ^ *p++;\n    return acc;\n}\n",
+  "changed_lines": [
+    7
+  ],
+  "candidate_hex": "4885f6742b4801fe31c0660f1f44000089c24883c701c1e20529c20fb647ff31d04839f775eac3660f1f84000000000031c0c3",
+  "d": 1,
+  "ops": [
+    {
+      "op": "equal",
+      "target_index": 0,
+      "candidate_offset": 0,
+      "candidate_bytes": "48 85 f6",
+      "asm_candidate": "test rsi,rsi"
+    },
+    {
+      "op": "equal",
+      "target_index": 1,
+      "candidate_offset": 3,
+      "candidate_bytes": "74 2b",
+      "asm_candidate": "je 0x30"
+    },
+    {
+      "op": "equal",
+      "target_index": 2,
+      "candidate_offset": 5,
+      "candidate_bytes": "48 01 fe",
+      "asm_candidate": "add rsi,rdi"
+    },
+    {
+      "op": "equal",
+      "target_index": 3,
+      "candidate_offset": 8,
+      "candidate_bytes": "31 c0",
+      "asm_candidate": "xor eax,eax"
+    },
+    {
+      "op": "equal",
+      "target_index": 4,
+      "candidate_offset": 10,
+      "candidate_bytes": "66 0f 1f 44 00 00",
+      "asm_candidate": "nop word ptr [rax+rax]"
+    },
+    {
+      "op": "equal",
+      "target_index": 5,
+      "candidate_offset": 16,
+      "candidate_bytes": "89 c2",
+      "asm_candidate": "mov edx,eax"
+    },
+    {
+      "op": "equal",
+      "target_index": 6,
+      "candidate_offset": 18,
+      "candidate_bytes": "48 83 c7 01",
+      "asm_candidate": "add rdi,0x1"
+    },
+    {
+      "op": "equal",
+      "target_index": 7,
+      "candidate_offset": 22,
+      "candidate_bytes": "c1 e2 05",
+      "asm_candidate": "shl edx,0x5"
+    },
+    {
+      "op": "equal",
+      "target_index": 8,
+      "candidate_offset": 25,
+      "candidate_bytes": "29 c2",
+      "asm_candidate": "sub edx,eax"
+    },
+    {
+      "op": "equal",
+      "target_index": 9,
+      "candidate_offset": 27,
+      "candidate_bytes": "0f b6 47 ff",
+      "asm_candidate": "movzx eax,byte ptr [rdi-0x1]"
+    },
+    {
+      "op": "sub",
+      "target_index": 10,
+      "candidate_offset": 31,
+      "candidate_bytes": "31 d0",
+      "asm_candidate": "xor eax,edx"
+    },
+    {
+      "op": "equal",
+      "target_index": 11,
+      "candidate_offset": 33,
+      "candidate_bytes": "48 39 f7",
+      "asm_candidate": "cmp rdi,rsi"
+    },
+    {
+      "op": "equal",
+      "target_index": 12,
+      "candidate_offset": 36,
+      "candidate_bytes": "75 ea",
+      "asm_candidate": "jne 0x10"
+    },
+    {
+      "op": "equal",
+      "target_index": 13,
+      "candidate_offset": 38,
+      "candidate_bytes": "c3",
+      "asm_candidate": "ret"
+    },
+    {
+      "op": "equal",
+      "target_index": 14,
+      "candidate_offset": 39,
+      "candidate_bytes": "66 0f 1f 84 00 00 00 00 00",
+      "asm_candidate": "nop word ptr [rax+rax]"
+    },
+    {
+      "op": "equal",
+      "target_index": 15,
+      "candidate_offset": 48,
+      "candidate_bytes": "31 c0",
+      "asm_candidate": "xor eax,eax"
+    },
+    {
+      "op": "equal",
+      "target_index": 16,
+      "candidate_offset": 50,
+      "candidate_bytes": "c3",
+      "asm_candidate": "ret"
+    }
+  ],
+  "s": 0.033909259520000005,
+  "verdict": {
+    "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16cross1-x86_64-on-aarch64+8ec09cab7d05+38f770e09f5d",
+    "exact": false,
+    "hotkey": null,
+    "m": 0.941176,
+    "reject_reason": null,
+    "task_id": "hash31-near"
+  },
+  "verify": {
+    "command": "uv run kober compile web/pairs/hash31/target.c --opt O2 -o target.o && uv run kober verify target.o web/pairs/hash31/near.c --symbol hash31 --opt O2 --task-id hash31-near",
+    "mac_command": "scripts/dev/linux.sh 'uv run kober compile web/pairs/hash31/target.c --opt O2 -o target.o && uv run kober verify target.o web/pairs/hash31/near.c --symbol hash31 --opt O2 --task-id hash31-near'",
+    "lines": [
+      {
+        "stream": "stderr",
+        "text": "wrote target.o (856 bytes)"
+      },
+      {
+        "stream": "stdout",
+        "text": "{\"checker_version\":\"kober-checker/0.1.0+py3.13+gcc-13.3.0-16cross1-x86_64-on-aarch64+8ec09cab7d05+38f770e09f5d\",\"exact\":false,\"hotkey\":\"\",\"m\":0.941176,\"reject_reason\":null,\"task_id\":\"hash31-near\"}"
+      },
+      {
+        "stream": "stderr",
+        "text": "NO MATCH  hash31  m=0.941176"
+      }
+    ],
+    "varying": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16cross1-x86_64-on-aarch64+8ec09cab7d05+38f770e09f5d",
+    "exit_code": 1
+  }
+}

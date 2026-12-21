@@ -85,9 +85,12 @@ class TestBatchAndRunning:
         assert 0.85 < s < 0.9
 
 
+F05 = SeasonConfig(floor=0.05)  # the worked arithmetic below is at the old placeholder floor
+
+
 class TestWeights:
     def test_no_miner_above_floor_burns_everything(self):
-        wv = compute_weights({1: 0.0, 2: 0.03, 3: SEASON_1.floor}, burn_uid=BURN)
+        wv = compute_weights({1: 0.0, 2: 0.03, 3: 0.05}, burn_uid=BURN, cfg=SeasonConfig(floor=0.05))
         assert wv.utilisation == 0.0
         assert wv.weights == {BURN: 1.0}
 
@@ -101,6 +104,11 @@ class TestWeights:
         assert wv.utilisation == pytest.approx(1 / 8)
         assert wv.weights[1] == pytest.approx(1 / 8)
         assert wv.weights[BURN] == pytest.approx(7 / 8)
+
+    def test_season_1_floor_is_the_measured_zero(self):
+        assert SEASON_1.floor == 0.0  # docs/floor/season1-floor.json: the floor miner is paid nothing
+        assert compute_weights({1: 0.0}, burn_uid=BURN).weights == {BURN: 1.0}
+        assert compute_weights({1: 0.01}, burn_uid=BURN).weights[1] > 0
 
     def test_eight_perfect_miners_use_everything(self):
         wv = compute_weights({uid: 1.0 for uid in range(1, 9)}, burn_uid=BURN)
@@ -124,19 +132,19 @@ class TestWeights:
         assert sum(wv.weights.values()) == pytest.approx(1.0)
 
     def test_weights_sum_to_one(self):
-        wv = compute_weights({1: 0.4, 2: 0.2, 3: 0.06, 4: 0.01}, burn_uid=BURN)
+        wv = compute_weights({1: 0.4, 2: 0.2, 3: 0.06, 4: 0.01}, burn_uid=BURN, cfg=F05)
         assert sum(wv.weights.values()) == pytest.approx(1.0)
         assert 4 not in wv.weights  # below the floor: no weight
         assert wv.weights[1] > wv.weights[2] > wv.weights[3] > 0
 
     def test_squared_quality(self):
-        wv = compute_weights({1: 0.45, 2: 0.25}, burn_uid=BURN)
+        wv = compute_weights({1: 0.45, 2: 0.25}, burn_uid=BURN, cfg=F05)
         assert wv.weights[1] / wv.weights[2] == pytest.approx((0.4 / 0.2) ** 2)
 
     def test_burn_uid_is_never_a_miner(self):
-        wv = compute_weights({BURN: 1.0, 1: 0.5}, burn_uid=BURN)
+        wv = compute_weights({BURN: 1.0, 1: 0.5}, burn_uid=BURN, cfg=F05)
         assert BURN not in wv.q
-        assert wv.weights[1] == pytest.approx(0.45 / SEASON_1.q_target)
+        assert wv.weights[1] == pytest.approx(0.45 / F05.q_target)
 
     def test_sybil_split_earns_less_than_consolidation(self):
         """The same solving capacity on one hotkey beats it split across two.
@@ -145,8 +153,8 @@ class TestWeights:
         half of each sybil's (distinct) tasks, so each converges to S = 0.5.
         An honest rival R solves everything either way.
         """
-        consolidated = compute_weights({1: 1.0, 9: 1.0}, burn_uid=BURN)
-        split = compute_weights({1: 0.5, 2: 0.5, 9: 1.0}, burn_uid=BURN)
+        consolidated = compute_weights({1: 1.0, 9: 1.0}, burn_uid=BURN, cfg=F05)
+        split = compute_weights({1: 0.5, 2: 0.5, 9: 1.0}, burn_uid=BURN, cfg=F05)
         whole = consolidated.weights[1]
         pieces = split.weights[1] + split.weights[2]
         assert pieces < whole
@@ -162,8 +170,8 @@ class TestWeights:
         assert compute_weights({1: 0.31}, burn_uid=BURN, cfg=cfg).weights[1] > 0
 
     def test_q_target_definition(self):
-        assert SEASON_1.q_target == pytest.approx(8 * 0.95)
-        assert math.isclose(SEASON_1.q_target, 7.6)
+        assert SEASON_1.q_target == pytest.approx(8 * (1 - SEASON_1.floor))
+        assert math.isclose(SeasonConfig(floor=0.05).q_target, 7.6)
 
 
 class TestNearMissFarming:
@@ -182,8 +190,10 @@ class TestNearMissFarming:
             s = update_running(s, batch)
         assert s == pytest.approx(0.162)
 
-        placeholder = compute_weights({1: s}, burn_uid=BURN)
+        placeholder = compute_weights({1: s}, burn_uid=BURN, cfg=F05)
         assert placeholder.weights[1] == pytest.approx((0.162 - 0.05) / 7.6)
+        measured_zero = compute_weights({1: s}, burn_uid=BURN)  # Season 1's measured F = 0: near misses are paid
+        assert measured_zero.weights[1] == pytest.approx(0.162 / 8)
 
         measured = SeasonConfig(floor=0.17)
         assert compute_weights({1: s, 2: 1.0}, burn_uid=BURN, cfg=measured).weights.get(1, 0.0) == 0.0
@@ -242,7 +252,7 @@ class TestScoreBook:
 
 # Every validator commits this hash on chain. Changing it is a Season change:
 # update it on purpose, together with the announcement.
-SEASON_1_HASH = "aaf762f3bbd997f217e496276e6be3c75b589be054aeac04287f32bf8c715800"
+SEASON_1_HASH = "11c16913c51b52bc5d877d4792fd30c2fa909a01824378e1e801603bf3348a01"
 
 
 def test_the_season_1_config_hash_is_pinned():

@@ -13,6 +13,7 @@ index or a model client.
 from __future__ import annotations
 
 import importlib
+import inspect
 import re
 from typing import Protocol
 
@@ -82,8 +83,18 @@ class AutoChecker:
             return None
 
 
-def open_strategy(name: str):
+def _accepted(build, options: dict) -> dict:
+    """The options (not None) that ``build`` takes by name; the rest are ignored."""
+    params = inspect.signature(build).parameters
+    if any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()):
+        return {k: v for k, v in options.items() if v is not None}
+    return {k: v for k, v in options.items() if v is not None and k in params}
+
+
+def open_strategy(name: str, **options):
     """``(module, strategy)`` for ``--strategy name``.
+
+    ``options`` (``model``, ``max_usd``, ...) go to ``build_strategy`` when it accepts them.
 
     ``strategy`` is the object the neuron calls. ``module`` is the module, so
     the neuron can still see ``DEV_ORACLE``.
@@ -96,7 +107,7 @@ def open_strategy(name: str):
         raise SystemExit(f"unknown strategy {name!r}") from exc
     build = getattr(module, "build_strategy", None)
     if build is not None:
-        strategy = build()
+        strategy = build(**_accepted(build, options))
     elif hasattr(module, "solve"):
         strategy = module
     else:

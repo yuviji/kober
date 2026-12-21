@@ -67,12 +67,19 @@ class SeasonConfig:
     # sum of q when target_miners miners each match every task, so each has
     # B = 1 every tempo and its running score has converged to S = 1.
     #
-    # F must be the higher of the reference (floor) miner's and the retrieval
+    # F is the higher of the reference (floor) miner's and the retrieval
     # attacker's converged running score, measured with this exact task_score,
-    # near-miss credit included (4.9). 0.05 is a placeholder until that
-    # measurement lands: a miner with m = 0.99 on every task and no exact
-    # match converges to S = 0.162 and clears it.
-    floor: float = 0.05
+    # near-miss credit included (4.9). It REPLACES the proposal's 0.05
+    # pre-measurement start value (4.5). Measured, docs/floor/season1-floor.json
+    # and docs/taskgen.md "Season 1 floor F": the floor miner's p99 steady-state
+    # running score on the ungated distribution is 0.0 (no task reached
+    # m >= 0.9, so none was paid), and the attacker's last measured result is
+    # 0 exact and 0 paid too. F = 0.0. The consequence: any miner whose running
+    # score is above 0 earns weight at once, there is no margin below which
+    # emission burns. A miner with m = 0.99 on every task and no exact match
+    # converges to S = 0.162 and earns on that, so near-miss farming is paid
+    # at this F; the floor miner itself still sits at S = 0 and earns nothing.
+    floor: float = 0.0
     target_miners: int = 8
 
     # Where the unspent 1 - U goes: the UID holding the subnet owner hotkey,

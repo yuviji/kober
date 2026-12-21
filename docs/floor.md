@@ -7,8 +7,9 @@ wired into issue yet). The code is in this repository and will be published with
 hardware, never on validators, and is meant to earn nothing by construction: `F` is set so that a hotkey
 running it earns nothing (see "The floor F").
 
-**Status: built and tested, not yet measured.** No floor number exists yet; the measurement runs on an
-x86-64 box (see "Reproduce"). Every result below is "pending". Nothing here is a result.
+**Status: built, tested and measured once.** On 200 ungated tasks (25 batches) the floor miner got 0 exact
+matches, 0 paid tasks and a best m of 0.895, so F = 0.0 (`docs/taskgen.md` "Season 1 floor F",
+`docs/floor/season1-floor.json`).
 
 Code in `kober/floor/`, tests in `tests/floor/` (CI runs them), the box runner in `scripts/box/floor-measure.sh`.
 
@@ -83,12 +84,11 @@ for example the 32 gated public samples ("floor score on issued tasks"). Provena
 and dirty flag, sha256 of the corpus index, of `groups.json` and of the task index, the generation seed and
 tempo, the gates that were off, `PYTHONHASHSEED`, CPU model, checker version.
 
-**How scoring takes `F`.** `subnet/kober_subnet/config.py` holds `SEASON_1.floor = 0.05`, a placeholder.
+**How scoring takes `F`.** `subnet/kober_subnet/config.py` holds `SEASON_1.floor = 0.0`, the measured F; it replaced the proposal's 0.05 start value.
 `compute_weights` gives each miner `q = max(0, S - floor)`, and `Q_target = target_miners * (1 - floor)`.
 That config comment says `F` must be the higher of this miner's and the retrieval attacker's converged
 score, measured with this exact `task_score`. Committing the Season 1 value is a one-line config change
-after the measurement (with the report's hash in the commit message); `season_floor_in_use` sits next to the
-measured figure. Pending.
+done (config hash `11c16913…`); `season_floor_in_use` sits next to the measured figure in the report.
 
 **Open question for Yuvraj (not decided here): which distribution is `F` subtracted from?** The proposal
 defines `F` on the ungated distribution, and that stays the default. But miners are scored on issued
@@ -161,7 +161,7 @@ both in the pinned x86-64 image):
 scripts/dev/linux.sh 'uv sync && ./toolchain/fetch.sh && uv run pytest -q tests/floor'
 ```
 
-Measured results: **pending** (`F`, exact and paid counts per stage, p50/p95/p99, the gated floor score).
+Measured results: see `docs/taskgen.md` "Season 1 floor F" (F = 0.0; gated floor score not run).
 
 ## Known limits
 

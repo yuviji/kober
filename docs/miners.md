@@ -38,6 +38,91 @@ The scripted provider returns a function with the task's signature that
 `return`s the first immediate in the disassembly, then, after a clean
 compile, replaces that constant with the next immediate.
 
+## LLM agent miner (xAI Grok)
+
+`--strategy agent`. A paid, iterative miner: per task the model sees the target listing (instructions,
+relocations, read-only data) and `context.h`, writes C, the checker's own sandbox compiles it, and the model gets
+back the edit similarity, both instruction counts and a diff of the two listings. It revises for up to
+`rounds` calls (stops on an exact match, a per-task spend cap, or a time limit), then a bounded permuter climb
+polishes the best answer. The submitted source is the best one, re-judged by the checker. If the budget is gone,
+the model is down, or nothing compiled, the public floor miner answers the task so the neuron still answers in
+time. Code: `kober/agent/` (loop, ledger, model), `subnet/kober_subnet/miners/agent.py` (strategy).
+
+**What the agent ranks by.** The checker's m equals the edit similarity only when the two functions'
+instruction counts are within 10%; outside that window it is the length bound `1 - gap/longest`. A search that
+climbs m parks just outside the window (m ≈ 0.899, true similarity ≈ 0.1): the first live round on 691 did
+exactly that. The agent ranks candidates by the full edit similarity (`kober.agent.miner.edit_similarity`,
+the checker's own tokens and Levenshtein distance), tells the model when its count is outside the window, and
+always submits under the checker's verdict.
+
+**Hard spend cap.** Every HTTP request, retries included, first reserves its worst-case cost in a ledger file:
+prompt characters / 2.5 as tokens at the input price, plus `max_tokens + max_call_seconds × 250` output tokens
+(reasoning tokens may not count against `max_tokens`, so the reservation also covers what a call could
+generate before it is cut). If spent + reserved + that estimate would pass the cap, nothing is sent. Replies
+are streamed (server-sent events) and a call that runs past `max_call_seconds` (default 240 s) is cut and
+charged its whole reservation. A finished call is charged its real cost (`usage.cost_in_usd_ticks`,
+1e10 ticks = $1; if absent, the price table with reasoning tokens counted as output). A call that dies after
+sending (timeout, dropped connection) is charged its worst case; a dropped connection is retried under a fresh
+reservation. A call the server answered with an error is not charged. The ledger is a JSON file (default
+`/tmp/kober-llm-spend.json`, `--spend-file` or `KOBER_LLM_SPEND_FILE`), locked with `flock` so threads and
+processes share one cap, and it persists across restarts. No cap can exceed `HARD_CEILING_USD` ($10, the
+approved budget). The constructor only tightens the cap; `SpendLedger.set_cap` (operator action, recorded in
+the ledger) can restore it up to the ceiling. The ledger holds totals, a per-model split and a short per-call
+list (time, model, task id, tokens, USD); no prompts and no key. A model not in the price table is refused.
+
+Prices (USD per 1M tokens, input / cached / output, from `GET /v1/language-models`, Dec 21, 2026): grok-4.7 and
+grok-4.6 2.00 / 0.50 / 6.00; grok-4.5 2.00 / 0.30 / 6.00; grok-4.3 and grok-4.20-0309 (reasoning and
+non-reasoning) 1.25 / 0.20 / 2.50.
+
+**Model choice (measured on this box).** grok-4.7 (a reasoning model) ran one call for 22 minutes at the API's
+default effort, and at `reasoning_effort=low` it still passed 240–300 s on 96–100-instruction tasks, at times
+spending its whole `max_tokens` on reasoning and answering with no code. `grok-4.20-0309-non-reasoning`
+answers in 2–20 s for about $0.01 a call, so a task gets 10–30 compile-and-diff rounds. The live runs use it.
+
+```sh
+export XAI_API_KEY=...            # environment only; never logged, never in the ledger or results
+uv run --project subnet python -m kober_subnet.miner --strategy agent \
+    --model grok-4.20-0309-non-reasoning --max-usd 5 --wallet W --hotkey H --netuid N --network NET --port P
+```
+
+Flags: `--model` (default grok-4.7), `--max-usd` (required unless `KOBER_LLM_MAX_USD` or the ledger file has a
+cap), `--spend-file`, `--reasoning-effort low|medium|high|xhigh` (unset: the API default). Environment:
+`KOBER_AGENT_PARALLEL` (tasks on the model at once, default 2), `KOBER_AGENT_ROUNDS`, `KOBER_AGENT_USD_PER_TASK`,
+`KOBER_AGENT_MAX_SECONDS`, `KOBER_AGENT_MAX_TOKENS`, `KOBER_AGENT_CALL_SECONDS`, `KOBER_AGENT_MAX_INSNS` (larger
+targets go to the free floor miner only), `KOBER_AGENT_SEED_FLOOR=1` (start from the floor miner's answer; off
+by default: its true similarity is about 0.1), `KOBER_SOLVE_CONCURRENCY` (the neuron's tasks at once, default 4),
+`KOBER_AGENT_RESULTS` (per-task JSONL, default `/tmp/kober-agent-results.jsonl`: exact, m, stage, rounds, USD,
+tokens, whether it fell back to the floor). On the testnet box: `scripts/testnet/start-miners.sh` with
+`KOBER_FLOOR_STRATEGY=agent`, `KOBER_FLOOR_ARGS` and `KOBER_FLOOR_ENV` (see the script header).
+
+Offline batch run over a task directory (same ledger and cap; `--usd-total` also bounds this run):
+
+```sh
+uv run python -m kober.agent.run --tasks corpus/sample-tasks --limit 2 --smallest \
+    --model grok-4.20-0309-non-reasoning --max-usd 10 --usd-total 0.30 --usd-per-task 0.15 --report /tmp/r.json
+```
+
+### Measured (Dec 21, 2026; full record `docs/testnet-llm-round.json`)
+
+The agent did **not** reach the 0.9 pay line, locally or on NetUID 691. Total spend $9.18 of the approved $10
+(ledger total, worst-case charges for cut calls included; 356 calls, 4.89M prompt and 1.27M completion tokens).
+
+| Run | Model, setup | Tasks | Exact | m ≥ 0.9 | Best m | USD |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Local, 2 smallest samples | grok-4.7 low effort, 6 rounds | 2 | 0 | 0 | 0.835 | 0.21 (+ cut calls) |
+| Local, same 2 | grok-4.20 non-reasoning, floor seed, 8 rounds | 2 | 0 | 0 | 0.8958* | 0.15 |
+| Local, task `ec6fdaa0` | grok-4.20 non-reasoning, floor seed, 12 rounds | 1 | 0 | 0 | 0.8958* | 0.16 |
+| 691 round 271 (UID 4) | grok-4.20 non-reasoning, floor seed, 12 rounds, checker m objective | 16 | 0 | 0 | 0.8995* | 2.51 (14 on the model, 4 stopped by the cap) |
+| 691 round 272 (UID 4) | grok-4.20 non-reasoning, 30 rounds, edit-similarity objective, ≤ 350 insns only | 16 | 0 | 0 | 0.697 | 4.20 (7 on the model, 2 stopped by the cap) |
+
+\* the checker's length bound, not a near match: the counts differ by more than 10% (0.8958 = 1 − 10/96).
+
+What this says about the mechanism: private mutated tasks of 150–965 instructions (mostly O2/Os) are not
+solved by a general model with a compile-and-diff loop on a $10 budget, and the near-miss band is not reachable
+by padding instruction counts. What it says about this miner: the first live round's m values looked close to
+the line and were not; the honest objective scores 0.08–0.70 on the same kind of task.
+
+
 ## Benchmark
 
 32 public sample tasks in `corpus/sample-tasks` (demo seed, four hotkeys,
@@ -149,3 +234,56 @@ Per task:
 Answers equal to `secret.c`: 0.
 A rejected submission scores s = 0 and is left out of mean m.
 mean m is over compiled comparisons only.
+
+## Local (non-paid) miner
+
+`--strategy local`. No model, no network, no cost. It is `kober.floor.local.LocalMiner`, a separate strategy from
+the public reference miner (`--strategy floor`): the reference miner's budget and behaviour are what measure F
+and were not touched. Differences from the floor miner:
+
+1. Wider retrieval: 5 header and 8 image candidates (the floor miner takes 3 and 3).
+2. Successive halving instead of one climb with restarts: the 4 best starts get 40 evaluations each, the best 2
+   continue for 150 each, the rest of the 600-evaluation budget goes to the best chain.
+3. Constant snapping: 30% of climb steps replace an integer literal with an immediate that appears in the target's
+   machine code and not yet in the function.
+4. The final checks skip candidates the checker would reject for size, and fall back to the untouched retrieved
+   sources if every edited candidate is rejected.
+
+It climbs on the exact edit similarity, as the floor miner does. Budget: `LOCAL_BUDGET` in `kober/floor/local.py`
+(613 evaluations at most, against the floor miner's 312). `KOBER_LOCAL_PARALLEL` (default 2) sets how many tasks run at once.
+
+**Benchmark, 32 `corpus/sample-tasks`, same harness** (`kober.floor.bench`; raw rows and the rejected variant in
+`docs/floor/local-miner-bench.json`). `m` is the checker verdict's m; `true m` is the exact edit similarity of the
+submitted source to the target. Below 0.9, `m` is the length bound whenever instruction counts differ by more than
+10%, which is almost every row here, so `m` there is not a similarity. They agree wherever m can pay.
+
+| | floor miner (published budget) | local miner |
+| --- | --- | --- |
+| exact matches | 0 | 0 |
+| tasks with m >= 0.9 (paid) | 0 | 0 |
+| tasks with m >= 0.6 | 5 | 4 |
+| m mean / median / max | 0.403 / 0.339 / 0.829 | 0.397 / 0.346 / 0.802 |
+| true m mean / median / max | 0.084 / 0.085 / 0.154 | 0.088 / 0.084 / 0.168 |
+| B per hotkey | 0, 0, 0, 0 | 0, 0, 0, 0 |
+| seconds per task (mean) / wall time, 5 workers | 17.5 / 190 s | 43.3 / 374 s |
+| per task vs floor miner: better / worse / same (true m) | | 15 / 10 / 7 |
+
+Honest reading: **no improvement worth the cost.** Neither miner matches or earns anything on these tasks; the
+local miner's true m is higher by 0.004 on average, about 2.5 times the time. The m columns differ in noise
+(14 tasks up, 13 down, 4 equal; a single task moves by up to 0.4 because the length bound jumps). Both miners are
+far from the pay band: the best true m on any task is 0.17. Retrieval does not find a start near these fused,
+rewritten targets, and a hill climb on a flat edit similarity does not make up the difference.
+
+Two variants were tried and measured on the way:
+
+- **Climbing on `kober.checker.similarity`** instead of the exact edit similarity. The checker's m outside the 10%
+  window is the length bound, which is flat in everything but length, so the search drives every candidate to a
+  length just outside the window. Result: m mean 0.870, 31 of 32 tasks at m >= 0.6, best 0.8998, all under 0.9;
+  true m mean 0.040, half the floor miner's. It looks like a large improvement and is none, and it earns nothing.
+  Rejected. The pay metric and the exact edit similarity are equal wherever m can reach 0.9, so the exact one is the
+  better guide.
+- **Final checks over 3 candidates only** (the floor miner's setting) let one task end with `candidate_too_large` and
+  m = 0 (all top candidates were one oversized retrieved unit and its edits); the size filter and the fallback fix it.
+
+Not tried: type and signature recovery from `context.h`, and anything that reads the target beyond immediates.
+Tests: `tests/floor/test_local.py` (fast, plus one `realcompile` test on the pinned toolchain).

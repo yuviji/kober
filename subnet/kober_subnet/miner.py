@@ -29,6 +29,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import logging
+import os
 import subprocess
 import time
 from collections.abc import Iterable
@@ -44,7 +45,7 @@ from .protocol import ANSWERS_PATH, RESPONSE_METHOD, TASKS_PATH, AnswerQuery, An
 log = logging.getLogger("kober.miner")
 VALIDATOR_REFRESH_S = 30
 LONG_TIER = "long"
-SOLVE_CONCURRENCY = 4
+SOLVE_CONCURRENCY = int(os.environ.get("KOBER_SOLVE_CONCURRENCY", "4"))  # tasks solved at once
 
 
 def default_ip() -> str:
@@ -283,7 +284,10 @@ async def serve_axon(client: bt.Client, wallet: bt.Wallet, netuid: int, ip: str,
 
 async def run(args: argparse.Namespace) -> None:
     wallet = bt.Wallet(args.wallet, args.hotkey)
-    module, strategy = open_strategy(args.strategy)
+    module, strategy = open_strategy(
+        args.strategy, model=args.model, max_usd=args.max_usd, spend_file=args.spend_file,
+        reasoning_effort=args.reasoning_effort,
+    )
     if getattr(module, "DEV_ORACLE", False):
         log.warning(
             "strategy %s is a DEV ORACLE: it reads the public dev task seed and decompiles nothing", args.strategy
@@ -305,10 +309,17 @@ async def run(args: argparse.Namespace) -> None:
         await asyncio.Event().wait()
 
 
-def main() -> None:
+def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--strategy", required=True,
-                   help="module in kober_subnet.miners: baseline, llm, null, echo_oracle, llm_stub")
+                   help="module in kober_subnet.miners: baseline, floor, llm, agent, null, echo_oracle, llm_stub")
+    p.add_argument("--model", default="grok-4.7", help="agent strategy: xAI model id")
+    p.add_argument("--max-usd", type=float, default=None,
+                   help="agent strategy: hard USD cap on the persistent spend ledger (required for --strategy agent "
+                        "unless KOBER_LLM_MAX_USD or the ledger file already has one)")
+    p.add_argument("--spend-file", default=None, help="agent strategy: ledger path (default /tmp/kober-llm-spend.json)")
+    p.add_argument("--reasoning-effort", default=None, choices=("low", "medium", "high", "xhigh"),
+                   help="agent strategy: xAI reasoning_effort (unset: the API default)")
     p.add_argument("--wallet", required=True)
     p.add_argument("--hotkey", default="default")
     p.add_argument("--netuid", type=int, required=True)
@@ -327,7 +338,11 @@ def main() -> None:
     p.add_argument("--answer-offsets", default="",
                    help="dev: comma-separated blocks relative to the deadline (e.g. -100,10) at which to release "
                         "the 1st, 2nd, ... task of each batch")
-    args = p.parse_args()
+    return p
+
+
+def main() -> None:
+    args = build_parser().parse_args()
     args.ip = args.ip or default_ip()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     asyncio.run(run(args))

@@ -166,4 +166,4 @@ directory holds the verdict log, the weights log (`weights.jsonl`, with extrinsi
 
 * A private pool generated on an x86-64 box (`measure --emit POOL --seed-file SEED`), copied to the validator host.
 * A public host for real miners; then register miners and watch the pool tasks flow.
-* The floor `F` from the reference miner's measurement (the Season config still carries a placeholder).
+* The floor `F` from the reference miner's measurement (measured 0.0, now in the Season config; the config hash is `11c16913c51b52bc5d877d4792fd30c2fa909a01824378e1e801603bf3348a01`, so re-commit it).

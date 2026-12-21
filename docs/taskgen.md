@@ -332,6 +332,40 @@ uv run python -m kober.taskgen.attacks.helpers --tasks <A> --out out/helpers-<se
 
 Read from the reports: acceptance and rejection reasons (watch `fragoracle_*`, and failed tasks: with the oracle in the gate a host may exhaust its 64 attempts), seconds and evaluations per issued task, the fragment oracle and e2e attackers' exact, s > 0 and m >= 0.6 counts, and `harvest_all_sites_tried` and `harvest_sites_tried_share`. Measure the gate's cost once with `ResampleGate(fragment_oracle=False)` on a few hotkeys to separate the oracle's share. Until step 1 has regenerated and committed the samples, `corpus/PRE_HARDENING_SAMPLES` exists and the slow comparison test in `tests/taskgen/test_samples.py` is a strict xfail (the two-hash-seed agreement test is always enforced) (the samples still verify, but the current generator no longer reproduces them); regenerating deletes the marker and the test is enforced from then on.
 
+## Season 1 floor F
+
+**F = 0.0**, measured on 200 ungated tasks (25 batches), the full sample of record. `SEASON_1.floor` in `subnet/kober_subnet/config.py` is now 0.0 and **replaces the proposal's 0.05 start value** (proposal 4.5 called 0.05 the Season 1 start value until a measurement existed). The Season 1 config hash changed with it, from `aaf762f3bbd997f217e496276e6be3c75b589be054aeac04287f32bf8c715800` to `11c16913c51b52bc5d877d4792fd30c2fa909a01824378e1e801603bf3348a01` (pinned in `tests/subnet/test_scoring.py`); any hash already committed on chain is stale.
+
+What F = 0 means, plainly: `q = max(0, S - F)` is positive for any running score above 0, so a miner earns weight as soon as its running score is above what the free reference miner earns, which is nothing. There is no margin below which emission burns. A miner with m = 0.99 on every task and no exact match converges to S = 0.162 and is paid on it (test `TestNearMissFarming`): near-miss credit, capped at 0.2 per task, is paid from the first task above m = 0.9. The proposal's 0.05 would have absorbed a little of that; the measurement does not justify it, and no margin has been added.
+
+Raw report (rows, batches, provenance, no submitted sources): `docs/floor/season1-floor.json`.
+
+| | floor miner (`kober-floor/1`), ungated |
+| --- | --- |
+| tasks / batches | **200 / 25** (25 demo hotkeys, 8 tasks each; full, `of_record: true`) |
+| exact matches / tasks with s > 0 (m >= 0.9) | **0 / 0** |
+| tasks with m >= 0.6 | 40 of 200 |
+| m: min / p25 / median / p75 / p90 / max | 0.123 / 0.301 / 0.438 / 0.554 / 0.684 / **0.895** |
+| m: mean | 0.434 |
+| batch score B | 0 on every batch (mean, stdev and 95% bootstrap interval all 0) |
+| steady-state running score p50 / p95 / **p99** | 0.0 / 0.0 / **0.0** |
+| errors / unjudged / sandbox-limited compiles | 0 / 0 / 0 |
+| exact by stage | retrieval 0, permute 0 |
+| wall time | 1,163 s with 5 workers on the 8-core box, shared with other jobs |
+
+The closest task reached m = 0.895, below the 0.9 near-miss line, so nothing was paid. 0.895 is close enough that a slightly stronger free miner would start to be paid on some tasks: F = 0 holds for this miner, not for a better free one (see the local miner in `docs/miners.md`, which is a different strategy and does not set F).
+
+**The retrieval-inversion attacker.** Not re-run on the ungated set: it costs about 157 s per task (median, one process), roughly 9 CPU-hours for 200 tasks, and the box is shared. The last measured result is the one above in "Inversion attack: no exact match, no task score": 0 exact, 0 paid, best m median 0.14 and max 0.25 on the 32 samples (run 47793671158, pre-hardening code), 0 of 128 on the batch (run 47778252838). Its converged running score is 0, so it does not raise F. The fragment-lifting oracle is not a miner (it is handed the fragments), and is excluded; it paid 2 of 32 tasks with B at most 0.008, a running score below 0.001, which would not change F at any rounding used here. Re-measure the attacker on the ungated set at the next season boundary, and the floor miner weekly (proposal 4.8).
+
+**Method.** Per task s is `kober_subnet.scoring.task_score` (1 for an exact match, `0.2 * ((m - 0.9) / 0.1)^2` for 0.9 <= m < 1, else 0); per batch of 8, B is the weighted mean; the running score follows `S <- 0.9 S + 0.1 B`; F is the p99 of 4,000 steady-state resamples of the batch scores (`kober.floor.scoring`). The floor miner used the published `Budget()`: `header_k=3`, `image_k=3`, `permute_evals=300`, `stall_restart=100`, seed `kober-floor-seed-v1`, no decompiler and no model. Limits: the proposal's reference miner also has an open decompiler and a model pass, neither built (`model_pass: "not implemented"`), so this is a lower bound on what a free method reaches. Provenance in the report: git commit `8bb6bb7` with a dirty tree (the local-miner files were added while the run was in flight; the floor code and budget were not touched), corpus index sha256, `PYTHONHASHSEED=0`, Intel Xeon, checker version `kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d`.
+
+Commands (x86-64 Season toolchain, from the repo root):
+
+```sh
+PYTHONHASHSEED=0 uv run python -m kober.floor.ungated --hotkeys 25 --emit out/ungated
+PYTHONHASHSEED=0 uv run python -m kober.floor.run --tasks out/ungated --out out/season1-floor.json --workers 5
+```
+
 ## Attackers
 
 `kober/taskgen/attacks/` holds the attacks every generator change must be measured against. They use only what a miner receives plus the public corpus and grammar.

@@ -1,6 +1,6 @@
 {
   "id": "hash31",
-  "toolchain_id": "gcc-13.3.0-16cross1-x86_64-on-aarch64",
+  "toolchain_id": "gcc-13.3.0-16-x86_64-linux-gnu",
   "flags": "-c -O2 -std=c11 -nostdinc -isystem /kober/include -march=x86-64 -mtune=generic -fno-pie -ffunction-sections -fdata-sections -fno-reorder-blocks-and-partition -fmerge-constants -fno-stack-protector -fno-stack-clash-protection -fcf-protection=none -fno-asynchronous-unwind-tables -fno-unwind-tables -g0 -fno-ident -Werror=date-time",
   "flags_tier": "-O2",
   "symbol": "hash31",
@@ -353,7 +353,7 @@
     }
   ],
   "verdict": {
-    "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16cross1-x86_64-on-aarch64+8ec09cab7d05+38f770e09f5d",
+    "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d",
     "exact": true,
     "hotkey": null,
     "m": 1.0,
@@ -370,14 +370,14 @@
       },
       {
         "stream": "stdout",
-        "text": "{\"checker_version\":\"kober-checker/0.1.0+py3.13+gcc-13.3.0-16cross1-x86_64-on-aarch64+8ec09cab7d05+38f770e09f5d\",\"exact\":true,\"hotkey\":\"\",\"m\":1.0,\"reject_reason\":null,\"task_id\":\"hash31-demo\"}"
+        "text": "{\"checker_version\":\"kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d\",\"exact\":true,\"hotkey\":\"\",\"m\":1.0,\"reject_reason\":null,\"task_id\":\"hash31-demo\"}"
       },
       {
         "stream": "stderr",
         "text": "MATCH     hash31  -O2  identical bytes, relocations and rodata"
       }
     ],
-    "varying": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16cross1-x86_64-on-aarch64+8ec09cab7d05+38f770e09f5d",
+    "varying": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d",
     "exit_code": 0
   }
 }

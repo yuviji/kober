@@ -130,7 +130,7 @@
   ],
   "s": 0.033909259520000005,
   "verdict": {
-    "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16cross1-x86_64-on-aarch64+8ec09cab7d05+38f770e09f5d",
+    "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d",
     "exact": false,
     "hotkey": null,
     "m": 0.941176,
@@ -147,14 +147,14 @@
       },
       {
         "stream": "stdout",
-        "text": "{\"checker_version\":\"kober-checker/0.1.0+py3.13+gcc-13.3.0-16cross1-x86_64-on-aarch64+8ec09cab7d05+38f770e09f5d\",\"exact\":false,\"hotkey\":\"\",\"m\":0.941176,\"reject_reason\":null,\"task_id\":\"hash31-near\"}"
+        "text": "{\"checker_version\":\"kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d\",\"exact\":false,\"hotkey\":\"\",\"m\":0.941176,\"reject_reason\":null,\"task_id\":\"hash31-near\"}"
       },
       {
         "stream": "stderr",
         "text": "NO MATCH  hash31  m=0.941176"
       }
     ],
-    "varying": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16cross1-x86_64-on-aarch64+8ec09cab7d05+38f770e09f5d",
+    "varying": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d",
     "exit_code": 1
   }
 }

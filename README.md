@@ -29,7 +29,8 @@ Built for the 2026 Bittensor Global Hackathon, Track 1 (Build a Subnet), by the 
 
 ## Status (Dec 21, 2026)
 
-- **Live on Bittensor testnet as NetUID 691.** Two validators (UIDs 2 and 3) score three miners (UIDs 4, 5 and 6).
+- **Live on Bittensor testnet as NetUID 691.** Two validators (UIDs 2 and 3) and three miners (UIDs 4, 5 and 6)
+  are registered. They run in scoring sessions, not around the clock.
 - **Three rounds have been scored end to end with commit-reveal.** In each one, the validators issued private
   pool tasks, the pinned checker judged every answer, and timelocked weights were committed. Rounds 122 and 271
   were checked as revealed on chain. Round 272 was committed with a drand reveal round, and its reveal had not

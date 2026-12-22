@@ -18,8 +18,8 @@ Read from the chain on Dec 8, 2026 (block 8,614,132 and after):
 | `MaxAllowedValidators` | 64 |
 | `MaxAllowedUids` | 256 |
 | `MinBurn` / `MaxBurn` | 0.0005 / 100 TAO |
-| registration burn (`Burn`) | 0.951 TAO at block 8,614,132; registering `validator` cost 0.9414 TAO including the fee |
-| `RegistrationsThisInterval` / target | 0 / 2 (the burn rises with each registration and decays between them) |
+| registration cost (`Burn`) | 0.951 TAO at block 8,614,132; registering `validator` cost 0.9414 TAO including the fee |
+| `RegistrationsThisInterval` / target | 0 / 2 (the cost rises with each registration and decays between them) |
 | alpha price | 0.000523 TAO per alpha; pool of 1 TAO and 1,912 alpha |
 
 ## Register a hotkey
@@ -30,7 +30,7 @@ $B wallet new-hotkey --wallet-name kober-test --hotkey validator --n-words 12 --
 $B subnets register --wallet-name kober-test --hotkey validator --netuid 691 --network test --no-prompt
 ```
 
-Each registration burns the current `Burn` (about 0.95 TAO and rising per registration). `btcli subnet show` fails
+Each registration costs the current `Burn` (about 0.95 TAO and rising per registration). `btcli subnet show` fails
 on this chain (`RootClaimType` is missing from its metadata); read hyperparameters with
 `btcli subnet hyperparameters` or the SDK (`client.query(("SubtensorModule", "Burn"), [691])`).
 
@@ -44,8 +44,8 @@ on this chain (`RootClaimType` is missing from its metadata); read hyperparamete
    registration or last set), `MinAllowedWeights` (1) and a version key at least the subnet's.
 
 The subnet owner hotkey (UID 0) received a permit at the subnet's first epoch step (none at block 8,614,106 or
-8,614,132, one by 8,614,140) with 13.25 alpha (0 at creation, read at block 8,614,200), so it can set weights. Kober does not use it as the validator: UID 0 is the **burn UID** that the
-scoring code routes the unspent share to (that the chain then burns this share is not yet confirmed; see the evidence), and a validator that scores must be a separate hotkey. The owner hotkey
+8,614,132, one by 8,614,140) with 13.25 alpha (0 at creation, read at block 8,614,200), so it can set weights. Kober does not use it as the validator: UID 0 **receives the unpaid share**
+(no miner is paid for it; what the chain then does with that share is not yet confirmed, see the evidence), and a validator that scores must be a separate hotkey. The owner hotkey
 was used once, as a probe, to exercise commit-reveal immediately (see the evidence).
 
 The validator also checks that miners would accept it as a caller (`CallerPolicy`: a permit, at least 10 alpha of
@@ -139,7 +139,7 @@ computed value. The pin is part of the committed Season config hash, so a re-pin
 validator must re-commit it on chain before it sets weights again.
 
 Until a private pool exists the validator runs `--task-source none --checker pending`: it issues nothing, so all
-weight goes to the burn UID (utilisation 0), and it commits the Season config hash on chain and keeps
+weight goes to UID 0 (utilisation 0, no miner paid), and it commits the Season config hash on chain and keeps
 its `last_update` fresh. That is the honest state of the subnet: there is nothing to pay for yet.
 
 ## Run the validator

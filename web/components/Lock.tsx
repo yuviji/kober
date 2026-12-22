@@ -2,6 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
+import { formatM } from "@/lib/format";
 import type { NearMiss, Pair, SourceSpan } from "@/lib/types";
 import styles from "./Lock.module.css";
 
@@ -277,8 +278,8 @@ export function Lock({ pair, near }: { pair: Pair; near: NearMiss }) {
     mode === "match"
       ? pair.verdict.exact
         ? `${matchedBytes} / ${totalBytes}`
-        : `m = ${pair.verdict.m.toFixed(3)}`
-      : `m = ${near.verdict.m.toFixed(3)}`;
+        : `m = ${formatM(pair.verdict.m)}`
+      : `m = ${formatM(near.verdict.m)}`;
   const statusOk = mode === "match" && pair.verdict.exact;
 
   const lineA =

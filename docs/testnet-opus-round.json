@@ -5,7 +5,7 @@
  "epoch_start_block": 8713495,
  "pay_line": {
   "exact": 1.0,
-  "near_miss_from_m": 0.9,
+  "near_miss_above_m": 0.9,
   "near_miss_cap": 0.2
  },
  "validators": [

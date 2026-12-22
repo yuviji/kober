@@ -14,7 +14,7 @@ from .config import SEASON_1, SeasonConfig
 
 
 def task_score(exact: bool, m: float, rejected: bool = False, cfg: SeasonConfig = SEASON_1) -> float:
-    """s = 1 for an exact match; 0.2 * ((m - 0.9) / 0.1)^2 for 0.9 <= m < 1; else 0.
+    """s = 1 for an exact match; 0.2 * ((m - 0.9) / 0.1)^2 for 0.9 < m < 1; else 0.
 
     A rejected or late submission scores 0 whatever m says. A non-exact
     submission with m >= 1 (identical instruction text, different bytes, e.g.

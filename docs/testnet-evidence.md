@@ -7,7 +7,7 @@ not in the repo. Commands and design: [testnet.md](testnet.md).
 | --- | --- |
 | NetUID | 691, name "Kober", tempo 360, commit-reveal on (reveal period 1 epoch) |
 | Coldkey | `5Chdxn6vb4PRPNjfy3g1MkdCB2pWKv3V8aomXAwZv36web4b` (`kober-test`) |
-| UID 0, hotkey `owner` | `5CPWXeAxPZHKTK1WfkmfsUdCnTpVTQkMoHJhV5Gc8KMij2ZD`, subnet owner, the burn UID |
+| UID 0, hotkey `owner` | `5CPWXeAxPZHKTK1WfkmfsUdCnTpVTQkMoHJhV5Gc8KMij2ZD`, subnet owner; receives the unpaid share |
 | UID 1, hotkey `validator` | `5FuvusGzqBdYfBefu4ferpjN6YC378pgt4bMPryMYMff4CP1` |
 | Miners | none registered (no public host to serve from; see testnet.md) |
 
@@ -15,7 +15,7 @@ not in the repo. Commands and design: [testnet.md](testnet.md).
 
 | Block-extrinsic index (as the SDK prints it; btcli drops the zero padding) | Step |
 | --- | --- |
-| 8614138-0006 | `btcli subnets register` of `validator`: UID 1, balance 18.9981 -> 18.0567 TAO (burn plus fee) |
+| 8614138-0006 | `btcli subnets register` of `validator`: UID 1, balance 18.9981 -> 18.0567 TAO (registration cost plus fee) |
 | 8614142-0006 | `btcli stake add` 0.5 TAO on `validator`, netuid 691: 201.94 alpha (balance 18.0567 -> 17.5558) |
 | 8614162-0006 | validator `Commitments.set_commitment`: `kober:cfg:56886209efd00f82a71b65fce691d7de058575c966b5da25a12545e92deca5d9` (the Season 1 config as it stands, success. Its canonical JSON pins `checker_version` "unpinned-placeholder" and `floor` 0.05, both placeholders; a new hash is committed once the checker pin and the measured floor F exist) |
 | 8614210-0006 | **probe**: `owner` (UID 0, already has a permit) `SetWeights {0: 1.0}`. Event `TimelockedWeightsCommitted(owner, 691, 0x05eaaeb3...e702e, reveal_round 34637638)`, no fee |
@@ -37,7 +37,7 @@ At block 8614498 both rows were still empty, so the reveal landed between 861449
 commit, as `RevealPeriodEpochs = 1` says. The validator sent no reveal transaction. The validator's round-2 commit
 (8614496) reveals at the next epoch step (block 8614855); it was not awaited, so that reveal is not evidenced here.
 
-The validator's own weights are 100% to UID 0, the burn UID, with utilisation 0: no tasks were issued and no miner
+The validator's own weights are 100% to UID 0, with utilisation 0: no tasks were issued and no miner
 was scored or paid (`Incentive[691] = [0, 0]`, `Dividends[691] = [0, 0]` after the 8614495 step). That is by design
 until a private pool and a real checker exist.
 
@@ -47,10 +47,10 @@ What the chain did with UID 0's share at the 8614495 epoch step (read-only queri
 * The owner hotkey's staked alpha on 691 went from 13.2537 (block 8614200 to 8614494) to 213.1428.
 * `RecycleOrBurn[691] = Burn`.
 
-The first two reads show UID 0's hotkey accumulating stake; they do not by themselves show a burn, and this document
+The first two reads show UID 0's hotkey accumulating stake; they do not show what the chain does with the unpaid share, and this document
 does not explain the roughly 200 alpha increase (the subnet owner cut, `SubnetOwnerCut` 11796/65535, is one source
-of owner-side alpha). The scoring code routes the unspent share to UID 0 on the assumption that the chain burns
-the owner UID's miner emission (`RecycleOrBurn`); confirming that against the pallet's epoch code and a later epoch
+of owner-side alpha). The scoring code routes the unpaid share to UID 0 on the assumption that the chain does not
+pay out the owner UID's miner emission (`RecycleOrBurn`); confirming that against the pallet's epoch code and a later epoch
 is open work. Until then, claim only "no miner was paid".
 
 ## Run record

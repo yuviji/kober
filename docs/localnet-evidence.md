@@ -18,7 +18,7 @@ round 2 scored weights {0: 0.987671, 2: 0.00699, 5: 0.00534}
 round 19 scored weights {0: 0.8029, 2: 0.1119, 5: 0.0852} U=0.1971 -> success=True Success (59.4s)
 ```
 
-- Round 1: not an active validator yet, all weight to the burn UID. Rounds 2
+- Round 1: not an active validator yet, all weight to UID 0. Rounds 2
   to 19 scored, 32 verdict lines each, 576 in all, 0 duplicate
   (round, hotkey, task_id), 0 lines naming another chain, 0 watchdog exits,
   0 supervisor restarts.
@@ -27,7 +27,7 @@ round 19 scored weights {0: 0.8029, 2: 0.1119, 5: 0.0852} U=0.1971 -> success=Tr
   signatures verified.
 - Batch score, round 19: uid 2 (dev oracle) 1.0, uid 3 (near-miss stub)
   0.04567, uid 4 (null) 0.0, uid 5 (slow oracle) 0.896551. Running scores
-  moved the validator's burn weight from 0.987671 to 0.802895 and uid 2 from
+  moved the validator's weight on UID 0 (the unpaid share) from 0.987671 to 0.802895 and uid 2 from
   0.00699 to 0.111887, uid 5 from 0.00534 to 0.085218.
 
 ## The owner hotkey as a validator
@@ -37,22 +37,22 @@ arm64 image (`sha256:485bfb12...1c16`, the testnet tag) on port 9955 with its
 own state and throwaway wallets, run by `bootstrap.sh` with `HOME` pointing
 elsewhere, so the live chain on 9944 was not touched. Netuid 2, tempo 360,
 miners uid 2 (`echo_oracle`), 3 (`llm_stub`) and 4 (`null`). The question:
-the owner hotkey holds the burn UID, so if it runs the Kober validator, its
-burn weight is a weight on its own UID. Does the chain count it?
+UID 0 receives the unpaid share and is the owner hotkey, so if that hotkey runs
+the Kober validator, the unpaid share is a weight on its own UID. Does the chain count it?
 
 **The owner hotkey alone.** The validator hotkey's stake was removed, so the
 owner hotkey (uid 0, 500 TAO staked) was the only validator. It ran
 `kober_subnet.validator --wallet kober-local-owner`, passed its own caller
 check at once, and scored every round from round 8.
 
-| Weights set (round) | uid 0 (burn) | uid 2 | Metagraph incentive (block) | uid 0 | uid 2 |
+| Weights set (round) | uid 0 (unpaid share) | uid 2 | Metagraph incentive (block) | uid 0 | uid 2 |
 | --- | --- | --- | --- | --- | --- |
 | round 10 | 0.970921 | 0.029079 | block 2474 | 0.970916 | 0.029068 |
 | round 13 | 0.944926 | 0.055074 | block 3495 | 0.944915 | 0.055070 |
 
-Incentive equals the owner's vector, burn weight included, to within u16
+Incentive equals the owner's vector, the unpaid share included, to within u16
 quantization. On this runtime the chain does not mask a validator's weight
-on its own UID, so the burn works with the owner as the validator. Had it
+on its own UID, so routing the unpaid share to UID 0 works with the owner as the validator. Had it
 been masked, uid 0 would have had 0 incentive and uid 2 all of it.
 
 **The owner hotkey and a second validator.** Both validators then ran the
@@ -81,7 +81,7 @@ disagreement. 384 verdict lines across both validators, all `judged`, none
 needing a settle check.
 
 **Recommendation for testnet.** Run the Kober validator on the owner hotkey
-from registration. Its weight on the burn UID counts, it sets weights from
+from registration. Its weight on UID 0 counts, it sets weights from
 the first epoch, so it is never the silent stake that clips every miner to 0
 for the first 5,000 blocks, and it is a second validator for proposal 4.7's
 cross-validator checks. The cost: the owner hotkey quickly holds most of the
@@ -114,7 +114,7 @@ round 58 scored weights {0: 0.7819, 2: 0.1256, 5: 0.0925} ...
   `{"0": 0.781929, "2": 0.125567, "5": 0.092505}`, logged
   `{"0": 0.781926, "2": 0.125565, "5": 0.092509}`.
 - **Incentive follows the weights** on this chain: at block 19925 the
-  metagraph has uid 0 (burn) 0.783429, uid 2 0.12462, uid 5 0.09192, against
+  metagraph has uid 0 (unpaid share) 0.783429, uid 2 0.12462, uid 5 0.09192, against
   round 57's set of 0.783442, 0.124624, 0.091934 (the epoch at 19672 ran on
   it); the validator has dividends 1.0. The owner hotkey's `last_update` is
   543, far outside the activity cutoff of 5,000 blocks, which is the
@@ -148,7 +148,7 @@ round 12 scored weights {0: 0.8518, 2: 0.0841, 5: 0.064} U=0.1482 -> success=Tru
 ```
 
 - Round 2: the new validator had no permit yet, so it scored no one instead
-  of issuing batches miners would refuse. Its all-burn set failed (the log
+  of issuing batches miners would refuse. Its set of all weight on UID 0 failed (the log
   then dropped the chain's reason; it now keeps it). It got its permit at the
   next epoch and scored rounds 3 to 12, every one issued 6 to 8 blocks into
   its epoch, with no watchdog exit and no supervisor restart.
@@ -167,7 +167,7 @@ round 12 scored weights {0: 0.8518, 2: 0.0841, 5: 0.064} U=0.1482 -> success=Tru
 - **Relay probe**: miner1, serving an axon, gets 403 on tasks and on answers;
   the gate trusts only the validator (`5GrwStrz`).
 - **Incentive was 0 for every uid** at block 4044. The owner hotkey (uid 0,
-  the burn UID) holds a validator permit and 2,629 alpha against the
+  which receives the unpaid share) holds a validator permit and 2,629 alpha against the
   validator's 1,248, and has set no weights; its `last_update` is its
   registration block 166, still inside the subnet's activity cutoff, so it
   counts as an active validator voting 0 for every miner, and Yuma's
@@ -178,7 +178,7 @@ round 12 scored weights {0: 0.8518, 2: 0.0841, 5: 0.064} U=0.1482 -> success=Tru
   12 s).
 
 **Second runner run, 18 rounds** (run 47763540429 at commit b1c85d7, Dec 6,
-10:24 to 10:53 PM PT): round 2 held; its all-burn set failed with the
+10:24 to 10:53 PM PT): round 2 held; its set of all weight on UID 0 failed with the
 chain's reason now logged, `The caller is setting non-self weights or a
 service without being a permitted validator.` Rounds 3 to 20 were scored,
 each issued 5 to 14 blocks into its epoch: 576 verdict lines, 0 duplicates,
@@ -348,7 +348,7 @@ The weight vector the validator set, round 46:
 
 Check: S = 0.3439 (= 1 - 0.9^4, four rounds since the reset), q = S - 0.05 =
 0.2939, U = q / 7.6 = 0.038671. The one miner above the floor gets all of U;
-the owner burn UID 0 gets 1 - U. The near-miss stub (S = 0.011) stays under
+UID 0 receives the unpaid share, 1 - U. The near-miss stub (S = 0.011) stays under
 the floor and earns nothing.
 
 On chain, after round 46's set and before round 47's:
@@ -361,7 +361,7 @@ $ btcli query weights --netuid 2 --json
 Metagraph after the epoch at block 16351 (which ran on round 46's weights):
 
 ```
-uid 0  incentive 0.961318   (owner hotkey: burn UID)
+uid 0  incentive 0.961318   (owner hotkey: unpaid share)
 uid 1  dividends 1.0        (validator)
 uid 2  incentive 0.038666   (echo_oracle, dev oracle)
 uid 3  incentive 0          (llm_stub)
@@ -371,13 +371,13 @@ uid 4  incentive 0          (null)
 Yuma turned the validator's vector into incentive one for one (to u16
 precision).
 
-**The burn is real.** The metagraph lists an "emission" for uid 0, which reads
-as if the owner were paid for the burn weight. It is not. Across the epoch at
+**UID 0 is not paid for its weight.** The metagraph lists an "emission" for uid 0, which reads
+as if the owner were paid for that weight. On this localnet it was not. Across the epoch at
 block 16351 (stake read at blocks 16350 and 16352):
 
 | uid | listed emission | alpha stake change |
 | --- | ---: | ---: |
-| 0 (owner, burn UID) | 141.89 | **+64.80** = the 18% owner cut of 360, nothing for the burn weight |
+| 0 (owner) | 141.89 | **+64.80** = the 18% owner cut of 360, nothing for the unpaid share |
 | 1 (validator) | 147.60 | +147.60 |
 | 2 (echo_oracle) | 5.71 | +5.71 |
 
@@ -461,9 +461,9 @@ feed; commit-reveal stays on there and must be verified there, including when
 
 ## Testnet facts (read-only, no wallet, no transaction)
 
-**Weight limits.** The design sometimes puts all weight on one UID (the burn),
+**Weight limits.** The design sometimes puts all weight on one UID (UID 0, when no miner is paid),
 so the subnet's `max_weights_limit` and `min_allowed_weights` must allow
-`{burn: 1.0}`. Read from testnet Dec 6, 2026, about 8:30 PM PT, block
+`{0: 1.0}`. Read from testnet Dec 6, 2026, about 8:30 PM PT, block
 8,605,657, spec 499, across all 682 subnets:
 
 | (`MaxWeightsLimit`, `MinAllowedWeights`) | subnets |

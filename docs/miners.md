@@ -104,10 +104,10 @@ uv run python -m kober.agent.run --tasks corpus/sample-tasks --limit 2 --smalles
 
 ### Measured (Dec 21, 2026; full record `docs/testnet-llm-round.json`)
 
-The agent did **not** reach the 0.9 pay line, locally or on NetUID 691. Total spend $9.18 of the approved $10
+The agent did **not** get above the 0.9 pay line, locally or on NetUID 691. Total spend $9.18 of the approved $10
 (ledger total, worst-case charges for cut calls included; 356 calls, 4.89M prompt and 1.27M completion tokens).
 
-| Run | Model, setup | Tasks | Exact | m ≥ 0.9 | Best m | USD |
+| Run | Model, setup | Tasks | Exact | m > 0.9 | Best m | USD |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | Local, 2 smallest samples | grok-4.7 low effort, 6 rounds | 2 | 0 | 0 | 0.835 | 0.21 (+ cut calls) |
 | Local, same 2 | grok-4.20 non-reasoning, floor seed, 8 rounds | 2 | 0 | 0 | 0.8958* | 0.15 |
@@ -188,7 +188,7 @@ in 15 against 18 in 32 offline says how much the result depends on what the prov
 
 ### Measured offline (Dec 21, 2026; commit `4e14fcf`, all 32 sample tasks, four at a time, 48 minutes)
 
-**8 of 32 exact, 10 of 32 paid (m ≥ 0.90), $0.00.** The safety checks stopped 18 tasks, and the floor miner that answered
+**8 of 32 exact, 10 of 32 paid (m > 0.9), $0.00.** The safety checks stopped 18 tasks, and the floor miner that answered
 them was paid for none. Of the 14 tasks the model could work on, 8 were exact and 10 paid. The exact matches took 64 to
 534 s (median 219 s), two of them finished by the local search; no task took more than 600 s. The weighted batch
 score over all 32 is B = 0.199. Every verdict was reproduced by a second run of the checker. These are
@@ -217,7 +217,7 @@ Stopped, answered by the floor miner (best m 0.8072): `0f7c21d7`, `0fc3543e`, `2
 
 32 public sample tasks in `corpus/sample-tasks` (demo seed, four hotkeys,
 eight tasks each). s is the Season task score: 1 for an exact byte match,
-the near-miss curve when m is at least 0.9, otherwise 0. B is that score
+the near-miss curve when m is above 0.9, otherwise 0. B is that score
 weighted across one demo hotkey's eight tasks. m is the checker's similarity.
 When the two functions differ in length by more than a tenth, the checker
 reports the length-gap bound instead of the edit distance; that bound is
@@ -350,7 +350,7 @@ submitted source to the target. Below 0.9, `m` is the length bound whenever inst
 | | floor miner (published budget) | local miner |
 | --- | --- | --- |
 | exact matches | 0 | 0 |
-| tasks with m >= 0.9 (paid) | 0 | 0 |
+| tasks with m > 0.9 (paid) | 0 | 0 |
 | tasks with m >= 0.6 | 5 | 4 |
 | m mean / median / max | 0.403 / 0.339 / 0.829 | 0.397 / 0.346 / 0.802 |
 | true m mean / median / max | 0.084 / 0.085 / 0.154 | 0.088 / 0.084 / 0.168 |
@@ -370,7 +370,7 @@ Two variants were tried and measured on the way:
   window is the length bound, which is flat in everything but length, so the search drives every candidate to a
   length just outside the window. Result: m mean 0.870, 31 of 32 tasks at m >= 0.6, best 0.8998, all under 0.9;
   true m mean 0.040, half the floor miner's. It looks like a large improvement and is none, and it earns nothing.
-  Rejected. The pay metric and the exact edit similarity are equal wherever m can reach 0.9, so the exact one is the
+  Rejected. The pay metric and the exact edit similarity are equal wherever m can pay, so the exact one is the
   better guide.
 - **Final checks over 3 candidates only** (the floor miner's setting) let one task end with `candidate_too_large` and
   m = 0 (all top candidates were one oversized retrieved unit and its edits); the size filter and the fallback fix it.

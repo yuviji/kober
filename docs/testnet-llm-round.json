@@ -1,10 +1,10 @@
 {
  "network": "test",
  "netuid": 691,
- "result": "UID 4 (xAI Grok agent miner) did NOT cross the 0.9 pay line in either live round. Both validators scored every answer with the pinned checker and committed timelocked weights {0: 1.0} (all to the burn UID, utilisation 0).",
+ "result": "UID 4 (xAI Grok agent miner) did NOT get above the 0.9 pay line in either live round. Both validators scored every answer with the pinned checker and committed timelocked weights {0: 1.0} (all to UID 0, utilisation 0: no miner was paid).",
  "pay_line": {
   "exact": 1.0,
-  "near_miss_from_m": 0.9,
+  "near_miss_above_m": 0.9,
   "near_miss_cap": 0.2
  },
  "season_config": {
@@ -26,7 +26,7 @@
    "epoch_start_block": 8711335,
    "pay_line": {
     "exact": 1.0,
-    "near_miss_from_m": 0.9,
+    "near_miss_above_m": 0.9,
     "near_miss_cap": 0.2
    },
    "validators": [
@@ -1295,7 +1295,7 @@
    "epoch_start_block": 8711695,
    "pay_line": {
     "exact": 1.0,
-    "near_miss_from_m": 0.9,
+    "near_miss_above_m": 0.9,
     "near_miss_cap": 0.2
    },
    "validators": [

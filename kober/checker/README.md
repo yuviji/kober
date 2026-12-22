@@ -62,7 +62,7 @@ For PC-relative relocations the addend is corrected by the distance to the end o
 
 `m = 1 - edit_distance / max(len_a, len_b)` over instruction tokens. A token is the instruction's bytes (relocation sites zeroed) plus its normalized relocations. Branch displacements stay as encoded, so inserting one instruction only changes the branches that jump across it.
 
-When the instruction counts differ by more than 10% of the longer one, m is below 0.9 whatever the edit distance, and near misses earn nothing there. The edit distance is then skipped and `m = 1 - |len_a - len_b| / max(len_a, len_b)` is returned: an upper bound on the true m, below 0.9, deterministic. Because of that, never average raw `m` in a report: an unrelated function 85% of the target's length reports 0.85. Report the task score `s` (near-miss credit, zero below 0.9) or the share of tasks with `m >= 0.9`, and show out-of-band values as "below 0.9".
+When the instruction counts differ by more than 10% of the longer one, m is below 0.9 whatever the edit distance, and near misses earn nothing there (credit is 0 at m = 0.9 and positive only above it). The edit distance is then skipped and `m = 1 - |len_a - len_b| / max(len_a, len_b)` is returned: an upper bound on the true m, below 0.9, deterministic. Because of that, never average raw `m` in a report: an unrelated function 85% of the target's length reports 0.85. Report the task score `s` (near-miss credit, zero up to and including 0.9) or the share of tasks with `m > 0.9`, and show out-of-band values as "below 0.9".
 
 ## `check(target_obj, symbol, source, flags_tier, context_header=None, task_id="", hotkey="") -> Verdict`
 

@@ -178,7 +178,7 @@ def render_doc(facts: dict, rows: list[Row], index_seconds: float, rounds: int) 
         "",
         "32 public sample tasks in `corpus/sample-tasks` (demo seed, four hotkeys,",
         "eight tasks each). s is the Season task score: 1 for an exact byte match,",
-        "the near-miss curve when m is at least 0.9, otherwise 0. B is that score",
+        "the near-miss curve when m is above 0.9, otherwise 0. B is that score",
         "weighted across one demo hotkey's eight tasks. m is the checker's similarity.",
         "When the two functions differ in length by more than a tenth, the checker",
         "reports the length-gap bound instead of the edit distance; that bound is",

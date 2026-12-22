@@ -25,6 +25,7 @@ function Mark() {
 }
 
 export default function Home() {
+  const match = testnetState.match;
   const v = pair.verdict;
   const record: [string, string][] = [
     ["task_id", v.task_id],
@@ -54,6 +55,14 @@ export default function Home() {
           </h1>
           <p className={styles.lede}>
             Kober is a Bittensor subnet that pays for C that compiles to a target&rsquo;s exact bytes.
+            {match && (
+              <>
+                {" "}
+                <a href="#testnet">
+                  A testnet miner matched a {match.instruction_count}-instruction function in round {match.round}.
+                </a>
+              </>
+            )}
           </p>
           <Lock pair={pair} near={nearMiss} />
         </section>

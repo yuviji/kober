@@ -1,10 +1,10 @@
-import type { MinerRoundResult, ModelMiner, ModelTask, TestnetNeuron, TestnetRound, TestnetState } from "@/lib/types";
+import type { MinerRoundResult, ModelMiner, ModelTask, TestnetNeuron, TestnetRound, TestnetState, WeightCommit } from "@/lib/types";
+import { formatM, formatShare } from "@/lib/format";
 import { ShellCommand } from "./ShellCommand";
 import styles from "./TestnetRound.module.css";
 
 const n = (x: number) => x.toLocaleString("en-US");
 const short = (ss58: string) => `${ss58.slice(0, 6)}…${ss58.slice(-5)}`;
-const m3 = (m: number) => m.toFixed(3);
 
 const MINER_LABEL: Record<string, string> = {
   "miner-floor": "floor",
@@ -17,8 +17,6 @@ const ANSWERED_BY: Record<ModelTask["answered_by"], string> = {
   search: "model, then local search",
   floor: "floor miner",
 };
-
-const pct = (share: number) => `${(100 * share).toFixed(share > 0 && share < 1 ? 2 : 0)}%`;
 
 const list = (items: string[]) =>
   items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
@@ -44,7 +42,7 @@ function BestM({ m, line }: { m: number; line: number }) {
         <span className={styles.fill} style={{ width: `${m * 100}%` }} />
         <span className={styles.payLine} style={{ left: `${line * 100}%` }} />
       </span>
-      <span className={styles.mValue}>{m3(m)}</span>
+      <span className={styles.mValue}>{formatM(m, line)}</span>
     </span>
   );
 }
@@ -120,6 +118,9 @@ export function TestnetReadout({ state, round }: { state: TestnetState; round: T
     return who ? (MINER_LABEL[who.name] ?? who.name) : "miner";
   };
   const named = (uids: number[]) => list(uids.map((u) => `UID ${u} (${label(u)})`));
+  const validator = (uid: number) => `UID ${uid} (${byUid.get(uid)?.name ?? "validator"})`;
+  const shareOf = (c: WeightCommit, uid: number) =>
+    c.shares?.[uid] ?? (uid === round.burn_uid ? 1 - (c.utilisation ?? round.utilisation) : 0);
   const paid = miners.filter((uid) => round.commits.some((c) => (c.shares?.[uid] ?? 0) > 0));
   const payers = round.commits.filter((c) => paid.some((u) => (c.shares?.[u] ?? 0) > 0)).map((c) => `UID ${c.validator_uid}`);
   const unpaid = miners.filter((uid) => !paid.includes(uid));
@@ -144,10 +145,10 @@ export function TestnetReadout({ state, round }: { state: TestnetState; round: T
       <p className={styles.result}>
         Round {round.round} judged {n(round.verdict_count)} answers from {miners.length} miners.{" "}
         {round.exact_count === 0 ? "None matched exactly" : `${round.exact_count} matched byte for byte`}
-        {nearMisses > 0 && `, ${nearMisses} more reached the ${round.near_miss_threshold.toFixed(2)} pay line`}
-        {paidNobody && `, none reached the ${round.near_miss_threshold.toFixed(2)} pay line`}
+        {nearMisses > 0 && `, ${nearMisses} more got above the ${round.near_miss_threshold.toFixed(2)} pay line`}
+        {paidNobody && `, none got above the ${round.near_miss_threshold.toFixed(2)} pay line`}
         {paidNobody
-          ? `, so all weight went to UID ${round.burn_uid}, the burn UID. Nobody was paid, which is what the rules say should happen.`
+          ? `, so no miner was paid and UID ${round.burn_uid} received all the weight. That is what the rules say should happen.`
           : paid.length > 0
             ? `. ${named(paid)} earned weight from ${payers.length === round.commits.length && payers.length > 1 ? "every validator" : `validator ${list(payers)}`}.${unpaid.length > 0 ? ` ${named(unpaid)} earned none.` : ""}`
             : "."}
@@ -176,6 +177,114 @@ export function TestnetReadout({ state, round }: { state: TestnetState; round: T
         </div>
       </dl>
 
+      <h3 className={styles.sub}>Where the weight went</h3>
+      <p className={styles.modelNote}>
+        {round.commits
+          .map((c) => {
+            const earned = paid.filter((u) => (c.shares?.[u] ?? 0) > 0);
+            return earned.length > 0
+              ? `${validator(c.validator_uid)} gave ${list(earned.map((u) => `${c.shares?.[u]} of its weight to UID ${u}`))}`
+              : `${validator(c.validator_uid)} sent all its weight to UID ${round.burn_uid}, so it paid no miner`;
+          })
+          .join(". ")}
+        . UID {round.burn_uid} receives the unpaid share.
+      </p>
+      <div className={styles.tableWrap} role="region" aria-label="Weights by miner" tabIndex={0}>
+        <table className={`${styles.table} ${styles.weights}`}>
+          <caption className="sr-only">Share of each validator&rsquo;s weight per UID</caption>
+          <thead>
+            <tr>
+              <th scope="col">Weight to</th>
+              {round.commits.map((c) => (
+                <th key={c.validator_uid} scope="col" className={styles.num}>
+                  UID {c.validator_uid} gave
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {[...miners, round.burn_uid].map((uid) => (
+              <tr key={uid}>
+                <th scope="row" className={styles.minerName}>
+                  UID {uid} · {uid === round.burn_uid ? "unpaid share, no miner" : label(uid)}
+                </th>
+                {round.commits.map((c) => {
+                  const share = shareOf(c, uid);
+                  const earned = uid !== round.burn_uid && share > 0;
+                  return (
+                    <td key={c.validator_uid} className={earned ? `${styles.num} ${styles.exact}` : styles.num}>
+                      {share > 0 && share < 1 ? (
+                        <>
+                          {share} <span className={styles.percent}>({formatShare(share)})</span>
+                        </>
+                      ) : (
+                        formatShare(share)
+                      )}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <h3 className={styles.sub}>The weights on chain</h3>
+      <div className={styles.tableWrap} role="region" aria-label="Weight commits and reveals" tabIndex={0}>
+        <table className={styles.table}>
+          <caption className="sr-only">Timelocked weight commits and their reveal by the chain</caption>
+          <thead>
+            <tr>
+              <th scope="col">Validator</th>
+              <th scope="col">Commit (timelocked)</th>
+              <th scope="col">Revealed by the chain</th>
+              <th scope="col">Weights as stored</th>
+            </tr>
+          </thead>
+          <tbody>
+            {round.commits.map((c) => (
+              <tr key={c.validator_uid}>
+                <td>{validator(c.validator_uid)}</td>
+                <td>{c.commit}</td>
+                <td>block {n(c.reveal_block)}</td>
+                <td>[{c.weights.map(([uid, w]) => `(${uid}, ${w})`).join(", ")}]</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {round.commits.some((c) => c.extrinsic_hash) && (
+        <dl className={styles.hashes}>
+          {round.commits.map((c) => (
+            <div key={c.validator_uid}>
+              <dt>Extrinsic hash, {validator(c.validator_uid)}</dt>
+              <dd>{c.extrinsic_hash}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      <p className={styles.note}>
+        No validator sent a reveal: the chain opened both commits itself after the epoch step at block{" "}
+        {n(round.epoch_step_block)}.{" "}
+        {paid.length > 0
+          ? "That step still ran on the round before, so these weights first count at the next one."
+          : `Incentive after the step: [${round.incentive.join(", ")}].`}
+      </p>
+
+      {state.match?.round === round.round && (
+        <>
+          <h3 className={styles.sub}>Re-check the exact match</h3>
+          <p className={styles.modelNote}>
+            Task {state.match.verdict.task_id.slice(0, 8)}, {n(state.match.instruction_count)} instructions at -
+            {state.match.tier}. The target object and the miner&rsquo;s C are in <code>{state.match.path}</code>. This prints{" "}
+            <code>MATCH</code>:
+          </p>
+          <pre className={styles.record}>
+            <ShellCommand command={state.match.command} />
+          </pre>
+        </>
+      )}
+
       <h3 className={styles.sub}>The round, in blocks</h3>
       <ol className={styles.timeline}>
         {steps.map((s, i) => (
@@ -194,7 +303,7 @@ export function TestnetReadout({ state, round }: { state: TestnetState; round: T
       <div className={styles.tableWrap} role="region" aria-label="Round table" tabIndex={0}>
         <table className={styles.table}>
           <caption className="sr-only">
-            {`Round ${round.round} results per miner and validator. The pay line is m ${round.near_miss_threshold.toFixed(2)}.`}
+            {`Round ${round.round} results per miner and validator. A near miss pays only above m = ${round.near_miss_threshold.toFixed(2)}.`}
           </caption>
           <thead>
             <tr>
@@ -207,7 +316,7 @@ export function TestnetReadout({ state, round }: { state: TestnetState; round: T
                 Exact
               </th>
               <th scope="col" className={styles.num}>
-                ≥ {round.near_miss_threshold.toFixed(2)}
+                &gt; {round.near_miss_threshold.toFixed(2)}
               </th>
               <th scope="col">
                 Best m <span className={styles.legend}>| {round.near_miss_threshold.toFixed(2)} pay line</span>
@@ -253,66 +362,13 @@ export function TestnetReadout({ state, round }: { state: TestnetState; round: T
       </div>
       <p className={styles.note}>
         {bestMiner && !round.model ? `The ${label(best.uid)} miner` : `UID ${best.uid}`}
-        &rsquo;s best answer: m = {m3(best.best_m)} on an {best.best_task.tier} task of{" "}
-        {n(best.best_task.instruction_count)} instructions, judged by UID {best.validator_uid}. Below{" "}
-        {round.near_miss_threshold.toFixed(2)}, a near miss scores nothing.
+        &rsquo;s best answer: m = {formatM(best.best_m, round.near_miss_threshold)} on an {best.best_task.tier} task of{" "}
+        {n(best.best_task.instruction_count)} instructions, judged by UID {best.validator_uid}. A near miss
+        scores {round.near_miss_cap} × ((m − {round.near_miss_threshold}) / {(1 - round.near_miss_threshold).toFixed(1)})²: nothing at m ={" "}
+        {round.near_miss_threshold} or below, and at most {round.near_miss_cap}.
       </p>
 
       {round.model && <ModelTasks model={round.model} line={round.near_miss_threshold} />}
-
-      {state.match?.round === round.round && (
-        <>
-          <h3 className={styles.sub}>Re-check the exact match</h3>
-          <p className={styles.modelNote}>
-            Task {state.match.verdict.task_id.slice(0, 8)}, {n(state.match.instruction_count)} instructions at -
-            {state.match.tier}. The target object and the miner&rsquo;s C are in <code>{state.match.path}</code>. This prints{" "}
-            <code>MATCH</code>:
-          </p>
-          <pre className={styles.record}>
-            <ShellCommand command={state.match.command} />
-          </pre>
-        </>
-      )}
-
-      <h3 className={styles.sub}>Where the weight went</h3>
-      {round.commits.map((c) => (
-        <p key={c.validator_uid} className={styles.weightLine}>
-          UID {c.validator_uid} gave {paid.map((u) => `${pct(c.shares?.[u] ?? 0)} to UID ${u} and `).join("")}
-          {pct(1 - (c.utilisation ?? round.utilisation))} to UID {round.burn_uid}, the burn UID
-        </p>
-      ))}
-      <div className={styles.tableWrap} role="region" aria-label="Round table" tabIndex={0}>
-        <table className={styles.table}>
-          <caption className="sr-only">Timelocked weight commits and their reveal by the chain</caption>
-          <thead>
-            <tr>
-              <th scope="col">Validator</th>
-              <th scope="col">Commit (timelocked)</th>
-              <th scope="col">Revealed by the chain</th>
-              <th scope="col">Weights as stored</th>
-            </tr>
-          </thead>
-          <tbody>
-            {round.commits.map((c) => (
-              <tr key={c.validator_uid}>
-                <td>UID {c.validator_uid}</td>
-                <td>{c.commit}</td>
-                <td>block {n(c.reveal_block)}</td>
-                <td>
-                  {c.weights.map(([uid, w]) => `(${uid}, ${w})`).join(", ")}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <p className={styles.note}>
-        No validator sent a reveal: the chain opened both commits itself after the epoch step at block{" "}
-        {n(round.epoch_step_block)}.{" "}
-        {paid.length > 0
-          ? "That step still ran on the round before, so these weights first count at the next one."
-          : `Incentive after the step: [${round.incentive.join(", ")}].`}
-      </p>
 
       <h3 className={styles.sub}>One verdict record, verbatim</h3>
       <p className={styles.note}>

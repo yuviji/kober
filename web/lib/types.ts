@@ -108,7 +108,7 @@ export type NearMiss = {
   /** Edit distance over instruction tokens; asserted equal to (1 - m) * max(len). */
   d: number;
   ops: EditOp[];
-  /** Task score s = 0.2 * ((m - 0.9) / 0.1)^2 for m >= 0.9, else 0. */
+  /** Task score s = 0.2 * ((m - 0.9) / 0.1)^2 for m > 0.9, else 0 (so 0 at m = 0.9 itself). */
   s: number;
   verdict: Verdict;
   /** The real `kober compile && kober verify` run for near.c (exit 1, NO MATCH). */
@@ -164,7 +164,7 @@ export type MinerRoundResult = {
   validator_uid: number;
   tasks: number;
   exact: number;
-  /** Tasks with m >= the pay line (near_miss_threshold). Never a mean of m. */
+  /** Exact answers plus those with m strictly above the pay line (near_miss_threshold), where near-miss credit begins. Never a mean of m. */
   over_pay_line: number;
   /** Highest m among this miner's verdicts from this validator. */
   best_m: number;
@@ -182,6 +182,8 @@ export type MinerRoundResult = {
 export type WeightCommit = {
   validator_uid: number;
   commit: ExtrinsicId;
+  /** Hash of the commit extrinsic, when the reveal evidence recorded it. */
+  extrinsic_hash?: string;
   /** Block in which the chain revealed it (TimelockedWeightsRevealed). */
   reveal_block: number;
   /** Revealed weights as the chain stores them: [uid, u16 weight]. */
@@ -248,8 +250,9 @@ export type TestnetRound = {
   exact_count: number;
   over_pay_line_count: number;
   results: MinerRoundResult[];
-  /** Largest share of weight a validator gave to miners (0 when nobody earned; the rest goes to the burn UID). */
+  /** Largest share of weight a validator gave to miners (0 when no miner was paid; `burn_uid` receives the rest). */
   utilisation: number;
+  /** The UID that receives the unpaid share (the subnet owner's). No miner is paid for it. */
   burn_uid: number;
   commits: WeightCommit[];
   /** Epoch step block after which the chain revealed the commits. */

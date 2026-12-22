@@ -181,7 +181,7 @@ def table(rows: list[dict], header: bool = True) -> str:
                    f"{r['usd']:.2f} |" + (f" stopped: {r['error']}" if r["error"] and not header else ""))
     if header and rows:
         out.append(f"\n{len(rows)} tasks: {sum(r['exact'] for r in rows)} exact, {sum(r['s'] > 0 for r in rows)} paid "
-                   f"(m >= 0.90), ${sum(r['usd'] for r in rows):.2f} API spend")
+                   f"(m > 0.9), ${sum(r['usd'] for r in rows):.2f} API spend")
     return "\n".join(out)
 
 

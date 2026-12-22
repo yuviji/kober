@@ -269,7 +269,7 @@ def feedback(ev: _Eval, target: FunctionImage, best_m: float, helpers: dict[str,
     if symbol and (helpers or listing.local_callees(ev.obj, symbol)):
         more += _helper_diffs(helpers or {}, listing.helpers(ev.obj, symbol))
     return (f"Compiled. Edit similarity = {ev.m:.4f} (best so far {best_m:.4f}; 1.0 is an exact match, "
-            f"pay starts at 0.90). Target has {n_t} instructions, yours {n_c}.{window} Diff of instruction listings "
+            f"pay starts above 0.90). Target has {n_t} instructions, yours {n_c}.{window} Diff of instruction listings "
             f"(- target, + yours; `-> x` is a branch target, and branches that only moved with their code are left out):\n"
             f"```diff\n{diff}\n```{more}\nChange the C so the compiler emits the target's code; answer with the whole file "
             "again.")

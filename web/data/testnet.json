@@ -11,7 +11,7 @@
       "role": "owner",
       "name": "owner",
       "hotkey": "5CPWXeAxPZHKTK1WfkmfsUdCnTpVTQkMoHJhV5Gc8KMij2ZD",
-      "about": "Subnet owner hotkey. The weights of every validator point here, so it is the burn UID.",
+      "about": "Subnet owner hotkey. Receives the share of weight that no miner earned; no miner is paid for it.",
       "registered": null
     },
     {
@@ -198,7 +198,11 @@
               0,
               65535
             ]
-          ]
+          ],
+          "utilisation": 0.0,
+          "shares": {
+            "0": 1.0
+          }
         },
         {
           "validator_uid": 3,
@@ -209,7 +213,11 @@
               0,
               65535
             ]
-          ]
+          ],
+          "utilisation": 0.0,
+          "shares": {
+            "0": 1.0
+          }
         }
       ],
       "epoch_step_block": 8658055,
@@ -280,7 +288,7 @@
       },
       "caveats": [
         "The miners ran on the validators' own host over loopback (127.0.0.2), because no public miner host was available. Every verdict record is marked colocated.",
-        "No miner reached the 0.9 pay line (best m 0.803571), so each validator gave all its weight to UID 0, the burn UID, and no miner was paid.",
+        "No miner got above the 0.9 pay line (best m 0.803571), so each validator gave all its weight to UID 0 and no miner was paid.",
         "The committed Season config still carries a placeholder floor F.",
         "One coldkey owns every UID in this run, including both validators and all three miners."
       ],
@@ -423,6 +431,7 @@
         {
           "validator_uid": 2,
           "commit": "8713569-0006",
+          "extrinsic_hash": "0x436f3f24489fb130e26e0a27a71e7501c0d19ea6cc5f017199c4e1c050aaa620",
           "reveal_block": 8713860,
           "weights": [
             [
@@ -443,6 +452,7 @@
         {
           "validator_uid": 3,
           "commit": "8713608-0007",
+          "extrinsic_hash": "0xa37aba9415af8bebabccaa8c87e9fc3edca6b3f6fe0d5794aacf670a65a0fdb3",
           "reveal_block": 8713861,
           "weights": [
             [
@@ -728,7 +738,7 @@
       "caveats": [
         "The miners ran on the validators' own host over loopback (127.0.0.2), because no public miner host was available. Every verdict record is marked colocated.",
         "The model gave no answer for 13 of UID 4's 15 tasks (13 stopped by its provider's safety checks). The public floor miner answered those.",
-        "One round moves a running score by a tenth of its batch score, so the miners' share of the weight is 0.21% at most. The rest is burned.",
+        "One round moves a running score by a tenth of its batch score, so the miners' share of the weight is 0.21% at most. UID 0 receives the rest, and no miner is paid for it.",
         "One coldkey owns every UID in this run, including both validators and all three miners."
       ],
       "sources": [

@@ -6,7 +6,16 @@ byte. Validators never run miner code and never judge style. They compile each a
 bytes, and pay for exact matches. Each miner works on its own private, mutated tasks (the Proving Ground), so
 miners cannot copy each other's answers.
 
-Built for the 2026 Bittensor Global Hackathon, Track 1 (Build a Subnet), by the Kober team.
+Built for the 2026 Bittensor Global Hackathon, Track 1 (Build a Subnet), by the Kober team. Final submission: Jan 19, 2027.
+
+**Start here**
+
+- **[How we attacked it](docs/attacks.md):** the attacks we ran on the subnet code, what each one gained, the fix, the test
+  that keeps it fixed, and the ones that are still open.
+- **[Re-check a live match](docs/testnet-match-277/README.md):** one `kober verify` line on the exact answer that earned weight
+  on NetUID 691 in round 277.
+- **[Testnet record](STATUS.md):** every scored round, with weights, extrinsics and reveals.
+- **[Checker](docs/checker.md), [tasks and floor](docs/taskgen.md), [miners](docs/miners.md):** how each part works and what it measured.
 
 ## What the prototype shows
 
@@ -22,8 +31,8 @@ Built for the 2026 Bittensor Global Hackathon, Track 1 (Build a Subnet), by the 
   attacker tests whether tasks can be traced back to the corpus. There is also a local search miner and two LLM
   miners: one on a metered API, and one on Claude Opus 5.6 through the Claude Code CLI, started from a Ghidra draft.
 - **Subnet neurons** (`subnet/kober_subnet/`). The validator and miners implement the Season 1 scoring: batch
-  score, running score, floor, utilisation, and a burn of the unpaid share to UID 0. The validator commits the
-  Season config hash on chain and sets weights with commit-reveal.
+  score, running score, floor and utilisation. UID 0 receives the unpaid share, and no miner is paid for it. The
+  validator commits the Season config hash on chain and sets weights with commit-reveal.
 - **The judge page** (`web/`). It walks through one real, checker-verified pair: the target function, the
   pinned compile, the byte diff, a near miss, and the testnet round data.
 
@@ -43,19 +52,21 @@ Built for the 2026 Bittensor Global Hackathon, Track 1 (Build a Subnet), by the 
 | Round | Best miner | Best m | Exact matches | Weights |
 | --- | --- | --- | --- | --- |
 | 277 | UID 4, Claude Opus 5.6 miner | 1.0 | 1 of 15 | UID 2: `{0: 0.997937, 4: 0.002063}`; UID 3: `{0: 1.0}` |
-| 122 | UID 4, public floor miner | 0.80 | 0 | `{0: 1.0}` (burn UID) |
-| 271 | UID 4, xAI Grok agent miner | 0.8995 | 0 | `{0: 1.0}` (burn UID) |
-| 272 | UID 4, xAI Grok agent miner | 0.697 | 0 | `{0: 1.0}` (burn UID) |
+| 122 | UID 4, public floor miner | 0.8036 | 0 | `{0: 1.0}` (no miner paid) |
+| 271 | UID 4, xAI Grok agent miner | 0.8995 | 0 | `{0: 1.0}` (no miner paid) |
+| 272 | UID 4, xAI Grok agent miner | 0.697 | 0 | `{0: 1.0}` (no miner paid) |
 
 **Reading round 277.** The model worked on 2 of UID 4's 15 tasks and matched one. Its provider's safety checks stopped
 the other 13, and the public floor miner answered those; none of them paid. Validator UID 3's eight tasks for UID 4
-held no paid answer, so it burned all of its weight. The baseline (UID 5, best m 0.20) and the null miner (UID 6)
+held no paid answer, so it gave all of its weight to UID 0 and paid no miner. The baseline (UID 5, best m 0.20) and the null miner (UID 6)
 earned nothing. The share is small by design: one round moves a running score by a tenth of its batch score, and
-full utilisation needs eight strong miners. The rest is burned. The round cost $0.00 in metered API calls.
+full utilisation needs eight strong miners. UID 0 receives the rest, and no miner is paid for it. The round cost $0.00 in metered API calls.
 
-An exact match earns 1.0. Near-miss credit starts at m = 0.9 and is capped at 0.2. In rounds 122, 271 and 272 nobody
-reached 0.9, so both validators burned everything. The 0.8995 in round 271 is the checker's length bound, not a near miss: the candidate's instruction count falls just outside the
-10% window, and its true edit similarity is about 0.1 ([docs/miners.md](docs/miners.md)).
+**What pays.** An exact match scores 1.0. A near miss scores `s = 0.2 * ((m - 0.9) / 0.1)^2`, and only above m = 0.9: at
+m = 0.9 itself the score is 0, and it never exceeds 0.2. In rounds 122, 271 and 272 no answer got above 0.9, so no miner
+was paid and both validators gave all their weight to UID 0. The 0.8995 in round 271 is below the line, and it is the
+checker's length bound, not a near miss: the candidate's instruction count falls just outside the 10% window, and its
+true edit similarity is about 0.1 ([docs/miners.md](docs/miners.md)).
 
 **Caveat.** The miners run on the validators' own host and publish loopback axons, because no public miner
 host was available. Each verdict from them is marked `colocated: true`.

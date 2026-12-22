@@ -207,9 +207,36 @@
   overflow-wrap: anywhere;
 }
 
-.weightLine {
-  margin: 0 0 8px;
-  font: 500 var(--size-small) / 18px var(--font-evidence);
+/* The first column wraps, so both validators' shares fit a phone without scrolling. */
+.weights {
+  max-width: var(--measure);
+}
+
+.weights tbody th {
+  display: table-cell;
+  white-space: normal;
+}
+
+.weights .num:last-child {
+  padding-right: 0;
+}
+
+.hashes {
+  margin: 16px 0 0;
+  font: 400 var(--size-small) / 18px var(--font-evidence);
+}
+
+.hashes div + div {
+  margin-top: 8px;
+}
+
+.hashes dt {
+  color: var(--ink-2);
+}
+
+.hashes dd {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .record {
@@ -260,5 +287,9 @@
 
   .track {
     width: 80px;
+  }
+
+  .percent {
+    display: block;
   }
 }

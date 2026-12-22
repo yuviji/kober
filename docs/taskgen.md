@@ -133,7 +133,7 @@ m is the checker's fuzzy score: 1 - Levenshtein / max(length) over its instructi
 
 **Helpers: mutate and gate, not reject.** Every surviving helper is mutated (edits land on any function, and helpers draw fragments) and gated like the target. Rejecting every task with a surviving helper was the alternative; GCC inlines nothing at `-O0`, so that would have removed nearly every `-O0` task whose host or donor calls a static helper. Measured below: the two helper gates rejected 35 of 159 sample attempts and 60 of 332 batch attempts, and 18 of 32 samples (62 of 128 batch tasks) still ship at least one surviving, mutated helper.
 
-**Why 0.6 for the nearest-neighbour threshold.** Near-miss pay starts at m = 0.9, so a corpus function below 0.6 leaves at least 40% of the instruction sequence to change before near-miss pay even starts. For 181 sampled corpus functions at `-O2`, the nearest *other* corpus function has median m = 0.31, and 18% of real functions already have a neighbour at 0.6 or above (measured with the earlier objdump-based score, which tokenises the same instructions). It is the same number as the own-original gate, so there is one published threshold.
+**Why 0.6 for the nearest-neighbour threshold.** Near-miss pay is 0 at m = 0.9 and positive only above it, so a corpus function below 0.6 leaves at least 40% of the instruction sequence to change before any near-miss pay. For 181 sampled corpus functions at `-O2`, the nearest *other* corpus function has median m = 0.31, and 18% of real functions already have a neighbour at 0.6 or above (measured with the earlier objdump-based score, which tokenises the same instructions). It is the same number as the own-original gate, so there is one published threshold.
 
 **Nearest-neighbour search.** m <= min(len)/max(len), so corpus functions whose length ratio is below the threshold are skipped exactly and every other one gets the exact score. The decision equals an exhaustive search; the measurement below re-checks every issued task exhaustively.
 
@@ -179,14 +179,14 @@ The runners are GitHub's standard Linux runners for a private repository: **2 vC
 | | sample (32) | batch (128) |
 | --- | --- | --- |
 | exact matches | **0** | **0** |
-| task score s > 0 (needs m >= 0.9) | 0 | 0 |
+| task score s > 0 (needs m > 0.9) | 0 | 0 |
 | batch score B per hotkey (min / max) | 0 / 0 | 0 / 0 |
 | best m: median / p90 / max | 0.14 / 0.19 / 0.25 | 0.15 / 0.21 / 0.46 |
 | tasks with best m >= 0.6 | 0 | 0 |
 | best mnemonic-only similarity: median / max | 0.38 / 0.56 | 0.37 / 0.56 |
 | attacker time per task: median / p90 (one process) | 157 s / 308 s | 79 s / 234 s |
 
-The baseline, on the previous generator's 32 samples with the same attack: 4 exact matches from 64 draws alone (5 with a hand-guided constant solver), 9 of 32 at m >= 0.9, 26 of 32 at m >= 0.6.
+The baseline, on the previous generator's 32 samples with the same attack: 4 exact matches from 64 draws alone (5 with a hand-guided constant solver), 9 of 32 at 0.9 or above (0.9 itself pays nothing), 26 of 32 at m >= 0.6.
 
 Task score s follows proposal 4.4: s = 1 for an exact match, 0.2 * ((m - 0.9) / 0.1)^2 for 0.9 <= m < 1, else 0. B = sum(w * s) / sum(w) with w = sqrt(instructions) * opt_factor.
 
@@ -199,13 +199,13 @@ The resample gate's "30% unaligned" rule holds only because of the synthesised f
 | | fragment oracle | inversion attack (no fragments) |
 | --- | --- | --- |
 | exact matches | **0** | 0 |
-| tasks with best m >= 0.9 (s > 0) | **2** (0.929 and 0.961; s = 0.017 and 0.075) | 0 |
+| tasks with best m > 0.9 (s > 0) | **2** (0.929 and 0.961; s = 0.017 and 0.075) | 0 |
 | tasks with best m >= 0.6 | **14 of 32** | 0 |
 | best m: median / p90 / max | 0.56 / 0.85 / 0.96 | 0.14 / 0.19 / 0.25 |
 | best mnemonic-only similarity: median / max | 0.79 / 1.00 | 0.38 / 0.56 |
 | batch score B per hotkey (max) | 0.008 | 0 |
 
-So handing the attacker the fragments moves the median best m from 0.14 to 0.56 and puts 14 of 32 tasks above the 0.6 gate threshold. The 14 span every tier (1 at `-O0`, 3 at `-O1`, 5 at `-O2`, 5 at `-Os`) and the two that reached the pay band have 113 and 155 instructions, the small end of the range (median 266). No exact match, but near-miss pay starts at m = 0.9, so a fragment lifter would be paid a little on small tasks. What the number does and does not say:
+So handing the attacker the fragments moves the median best m from 0.14 to 0.56 and puts 14 of 32 tasks above the 0.6 gate threshold. The 14 span every tier (1 at `-O0`, 3 at `-O1`, 5 at `-O2`, 5 at `-Os`) and the two that reached the pay band have 113 and 155 instructions, the small end of the range (median 266). No exact match, but near-miss credit is positive above m = 0.9, so a fragment lifter would be paid a little on small tasks. What the number does and does not say:
 
 - The oracle bounds how well fragments are lifted (it gets the lift for free); it is not an upper bound on attacker strength. Nothing here lifts fragments: that is a separate decompilation problem. The fragments are a small published template (mixing, rotation, xorshift, odd multiplier, select, bit branch, counted loop, byte load), so a decompiler or pattern matcher aimed at them is plausible, and this is the open risk for the incentive mechanism.
 - The constant solver tried only 1 to 5 of the 43 to 195 constant sites per task (86 of 3,951 overall), so a miner who searches further reaches more than this. Both pay-band tasks have mnemonic similarity 1.00, meaning the instruction sequence is fully recovered and only operands differ: `a4cf431b` (m 0.961, 3 of 87 sites tried) and `7b23f0bd` (m 0.929, 1 of 43 sites tried). A miner that reads immediates straight off the disassembly closes that gap far more cheaply than the bit-flip solver does.
@@ -336,14 +336,14 @@ Read from the reports: acceptance and rejection reasons (watch `fragoracle_*`, a
 
 **F = 0.0**, measured on 200 ungated tasks (25 batches), the full sample of record. `SEASON_1.floor` in `subnet/kober_subnet/config.py` is now 0.0 and **replaces the proposal's 0.05 start value** (proposal 4.5 called 0.05 the Season 1 start value until a measurement existed). The Season 1 config hash changed with it, from `aaf762f3bbd997f217e496276e6be3c75b589be054aeac04287f32bf8c715800` to `11c16913c51b52bc5d877d4792fd30c2fa909a01824378e1e801603bf3348a01` (pinned in `tests/subnet/test_scoring.py`); any hash already committed on chain is stale.
 
-What F = 0 means, plainly: `q = max(0, S - F)` is positive for any running score above 0, so a miner earns weight as soon as its running score is above what the free reference miner earns, which is nothing. There is no margin below which emission burns. A miner with m = 0.99 on every task and no exact match converges to S = 0.162 and is paid on it (test `TestNearMissFarming`): near-miss credit, capped at 0.2 per task, is paid from the first task above m = 0.9. The proposal's 0.05 would have absorbed a little of that; the measurement does not justify it, and no margin has been added.
+What F = 0 means, plainly: `q = max(0, S - F)` is positive for any running score above 0, so a miner earns weight as soon as its running score is above what the free reference miner earns, which is nothing. There is no margin below which a positive score goes unpaid. A miner with m = 0.99 on every task and no exact match converges to S = 0.162 and is paid on it (test `TestNearMissFarming`): near-miss credit, capped at 0.2 per task, is paid from the first task above m = 0.9. The proposal's 0.05 would have absorbed a little of that; the measurement does not justify it, and no margin has been added.
 
 Raw report (rows, batches, provenance, no submitted sources): `docs/floor/season1-floor.json`.
 
 | | floor miner (`kober-floor/1`), ungated |
 | --- | --- |
 | tasks / batches | **200 / 25** (25 demo hotkeys, 8 tasks each; full, `of_record: true`) |
-| exact matches / tasks with s > 0 (m >= 0.9) | **0 / 0** |
+| exact matches / tasks with s > 0 (m > 0.9) | **0 / 0** |
 | tasks with m >= 0.6 | 40 of 200 |
 | m: min / p25 / median / p75 / p90 / max | 0.123 / 0.301 / 0.438 / 0.554 / 0.684 / **0.895** |
 | m: mean | 0.434 |
@@ -408,7 +408,7 @@ They cover:
 
 ## Known limits
 
-- **Fragment hardening is unmeasured.** The pre-hardening numbers (fragment oracle: m >= 0.6 on 14 of 32 samples, m >= 0.9 on 2) describe the old template. The hardened design is built and unit-tested, but its effect, its acceptance rate and its cost per task are pending the box run in How to reproduce; until then no gaming-resistance claim stands and nothing is paid from generated tasks. Known weaknesses of the new design: host-local writes are rare because the sink analysis is conservative; the e2e attacker has no template-matching lifter, so a miner with a real lifter is unmeasured; the harvest solver covers about 4% of candidate values at 600 s; no fragment was executed under a sanitizer (the toolchain is a cross compiler); the oracle hands over the stream, not the placement, so it is weaker than an attacker who finds each segment's host context.
+- **Fragment hardening is unmeasured.** The pre-hardening numbers (fragment oracle: m >= 0.6 on 14 of 32 samples, m > 0.9 on 2) describe the old template. The hardened design is built and unit-tested, but its effect, its acceptance rate and its cost per task are pending the box run in How to reproduce; until then no gaming-resistance claim stands and nothing is paid from generated tasks. Known weaknesses of the new design: host-local writes are rare because the sink analysis is conservative; the e2e attacker has no template-matching lifter, so a miner with a real lifter is unmeasured; the harvest solver covers about 4% of candidate values at 600 s; no fragment was executed under a sanitizer (the toolchain is a cross compiler); the oracle hands over the stream, not the placement, so it is weaker than an attacker who finds each segment's host context.
 - **The host is still retrievable from `context.h`** in about half the tasks (see the header attack). Struct types are shuffled but not otherwise mutated, enum values are the upstream's, and members that shared an upstream name share a number across structs.
 - **The reference-miner gate is not built.** Proposal 4.3 step 4 also drops tasks that the public reference miner matches; until the floor miner exists, a task can be one it solves.
 - **Per-miner privacy at scale is not designed.** Per-miner tasks cost about 110 CPU-seconds each; a shared base pool with cheap final mutations would let two miners receive siblings of one base task, and a solution to one would be close to a solution to the other. A sibling-solution attacker has not been built or measured.

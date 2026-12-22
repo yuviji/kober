@@ -90,7 +90,7 @@ scripts/localnet/container.sh exec 'cd subnet && $UV_PROJECT_ENVIRONMENT/bin/pyt
 
 | uid | wallet | role |
 | --- | --- | --- |
-| 0 | kober-local-owner | subnet owner hotkey = **burn UID** |
+| 0 | kober-local-owner | subnet owner hotkey; **receives the unpaid share** (no miner is paid for it) |
 | 1 | kober-local-validator | validator, 500 TAO staked |
 | 2 | kober-local-miner1 | `echo_oracle`: **dev oracle**, reads the public dev seed |
 | 3 | kober-local-miner2 | `llm_stub`: reads the dev seed too, then changes one constant (near misses) |
@@ -146,7 +146,7 @@ chain only), `miners/`.
    then is not scored that round). If a check of the task's own source failed,
    the validator self-checks again, and a failure voids the round.
 6. **Score and set weights.** Batch score B, running score S (EMA), floor,
-   utilisation, squared weights, the remainder to the burn UID
+   utilisation, squared weights, the unpaid remainder to UID 0
    (proposal 4.4 and 4.5). Weights go on chain with `SetWeights`, waiting out
    the weights rate limit.
 
@@ -204,10 +204,10 @@ response signature.
   falls outside the 5,000-block activity cutoff it counts as a validator
   voting 0 for every miner, and miners earn nothing (measured on a fresh
   localnet, localnet-evidence.md). The owner hotkey never sets weights of its
-  own: any other vector (all-burn, say) would make it a permanent validator
+  own: any other vector (all weight on UID 0, say) would make it a permanent validator
   whose 0 for every miner clips them all. Run the Kober validator on the
   owner hotkey from registration: on a scratch localnet the chain counted
-  its weight on its own burn UID, and incentive matched its vector
+  its weight on its own UID 0, and incentive matched its vector
   (localnet-evidence.md, "The owner hotkey as a validator"). It then holds
   most of the stake, so any other validator needs at least 1% of the
   eligible stake to pass the miners' gate. The fallback is to register early

@@ -34,7 +34,7 @@ class SeasonConfig:
     tempo_blocks: int = 360
     min_task_instructions: int = 12
 
-    # Task score (4.4): exact = 1; near miss pays only for m in [threshold, 1)
+    # Task score (4.4): exact = 1; near miss pays only for m in (threshold, 1)
     near_miss_threshold: float = 0.9
     near_miss_cap: float = 0.2
 

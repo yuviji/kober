@@ -76,7 +76,7 @@ function checkedTestnet(state: TestnetState, pin: SeasonPin): TestnetState {
 
     for (const x of r.results) {
       const who = `${tag} UID ${x.uid} from validator ${x.validator_uid}`;
-      if ((x.best_m >= r.near_miss_threshold) !== (x.over_pay_line > 0)) {
+      if ((x.exact > 0 || x.best_m > r.near_miss_threshold) !== (x.over_pay_line > 0)) {
         fail(`${who}: best_m ${x.best_m} and over_pay_line ${x.over_pay_line} disagree at the ${r.near_miss_threshold} line`);
       }
       if (x.exact > x.over_pay_line) fail(`${who}: more exact matches than answers over the pay line`);
@@ -92,14 +92,17 @@ function checkedTestnet(state: TestnetState, pin: SeasonPin): TestnetState {
     }
 
     for (const c of r.commits) {
+      if (c.extrinsic_hash !== undefined && !/^0x[0-9a-f]{64}$/.test(c.extrinsic_hash)) {
+        fail(`${tag} validator ${c.validator_uid}: extrinsic_hash is not a 32-byte hash`);
+      }
       if (!c.shares) continue;
       const who = `${tag} validator ${c.validator_uid}`;
       const stored = c.weights.reduce((n, [, w]) => n + w, 0);
       for (const [uid, w] of c.weights) {
         if (Math.abs(w / stored - (c.shares[uid] ?? 0)) > 2e-5) fail(`${who}: revealed weight of UID ${uid} is not what it committed`);
       }
-      const burn = c.shares[r.burn_uid] ?? 0;
-      if (Math.abs(1 - burn - (c.utilisation ?? 0)) > 2e-6) fail(`${who}: burn share ${burn} is not 1 - utilisation`);
+      const unpaid = c.shares[r.burn_uid] ?? 0;
+      if (Math.abs(1 - unpaid - (c.utilisation ?? 0)) > 2e-6) fail(`${who}: unpaid share ${unpaid} is not 1 - utilisation`);
     }
 
     if ((r.kind === "llm") !== (r.model !== undefined)) fail(`${tag}: kind ${r.kind} and the model block disagree`);

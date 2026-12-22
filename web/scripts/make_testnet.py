@@ -49,7 +49,7 @@ SUBNET_NAME = "Kober"
 # Public labels for the neurons. The hotkeys are checked against the snapshot.
 ABOUT = {
     0: ("owner", "owner",
-        "Subnet owner hotkey. The weights of every validator point here, so it is the burn UID."),
+        "Subnet owner hotkey. Receives the share of weight that no miner earned; no miner is paid for it."),
     1: ("validator", "validator",
         "Validator registered on Dec 8 from another machine. It did not run in this round."),
     2: ("validator", "validator2",
@@ -256,7 +256,7 @@ def build_round(rnd: int, kind: str, run_dir: Path, states: list[str], log_name:
             "validator_uid": vuid,
             "tasks": len(mine),
             "exact": sum(1 for v in mine if v["exact"]),
-            "over_pay_line": sum(1 for v in mine if v["m"] >= threshold),
+            "over_pay_line": sum(1 for v in mine if v["exact"] or v["m"] > threshold),
             "best_m": best["m"],
             "best_task": {"task_id": best["task_id"], "tier": best["tier"],
                           "instruction_count": best["instruction_count"]},
@@ -277,7 +277,9 @@ def build_round(rnd: int, kind: str, run_dir: Path, states: list[str], log_name:
               and set(stored) <= set(w["weights"]), f"validator {vuid}: revealed weights differ from what it committed")
         if "commits" in evidence:
             check(evidence["commits"][vuid]["extrinsic"] == w["extrinsic"], f"validator {vuid}: another commit extrinsic")
+            check(evidence["commits"][vuid]["success"], f"validator {vuid}: the commit extrinsic failed")
         commits.append({"validator_uid": vuid, "commit": w["extrinsic"],
+                        **({"extrinsic_hash": evidence["commits"][vuid]["extrinsic_hash"]} if "commits" in evidence else {}),
                         "reveal_block": evidence["reveals"][vuid], "weights": chain_w,
                         "utilisation": w["utilisation"], "shares": {u: x for u, x in w["weights"].items()}})
     check(len(evidence["incentive"]) == len(snapshot["neurons"]), "incentive vector length != neuron count")
@@ -302,13 +304,13 @@ def build_round(rnd: int, kind: str, run_dir: Path, states: list[str], log_name:
     caveats = [
         "The miners ran on the validators' own host over loopback (127.0.0.2), because no public miner host "
         "was available. Every verdict record is marked colocated." if colocated else None,
-        f"No miner reached the {threshold} pay line (best m {best_overall}), so each validator gave all its "
-        f"weight to UID {burn_uid}, the burn UID, and no miner was paid." if over == 0 else None,
+        f"No miner got above the {threshold} pay line (best m {best_overall}), so each validator gave all its "
+        f"weight to UID {burn_uid} and no miner was paid." if over == 0 else None,
         "The committed Season config still carries a placeholder floor F." if rnd == 122 else None,
         f"The model gave no answer for {by_floor} of UID {model['uid']}'s {len(model['tasks'])} tasks ({declined} stopped by its "
         "provider's safety checks). The public floor miner answered those." if by_floor else None,
         f"One round moves a running score by a tenth of its batch score, so the miners' share of the weight is "
-        f"{100 * utilisation:.2f}% at most. The rest is burned." if utilisation else None,
+        f"{100 * utilisation:.2f}% at most. UID {burn_uid} receives the rest, and no miner is paid for it." if utilisation else None,
         "One coldkey owns every UID in this run, including both validators and all three miners."
         if len({n["owner_coldkey"] for n in snapshot["neurons"]}) == 1 else None,
     ]

@@ -115,7 +115,7 @@ def main() -> None:
         "netuid": 691,
         "round": a.round,
         "epoch_start_block": validators[0]["epoch_start_block"],
-        "pay_line": {"exact": 1.0, "near_miss_from_m": 0.9, "near_miss_cap": 0.2},
+        "pay_line": {"exact": 1.0, "near_miss_above_m": 0.9, "near_miss_cap": 0.2},
         "validators": validators,
         "llm_spend": spend(a.spend),
         "llm_api_usd": round(sum(r.get("usd") or 0.0 for r in rows), 4) if rows is not None else None,

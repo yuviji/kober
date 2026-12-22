@@ -91,6 +91,26 @@ function checkedTestnet(state: TestnetState, pin: SeasonPin): TestnetState {
       }
     }
 
+    for (const c of r.commits) {
+      if (!c.shares) continue;
+      const who = `${tag} validator ${c.validator_uid}`;
+      const stored = c.weights.reduce((n, [, w]) => n + w, 0);
+      for (const [uid, w] of c.weights) {
+        if (Math.abs(w / stored - (c.shares[uid] ?? 0)) > 2e-5) fail(`${who}: revealed weight of UID ${uid} is not what it committed`);
+      }
+      const burn = c.shares[r.burn_uid] ?? 0;
+      if (Math.abs(1 - burn - (c.utilisation ?? 0)) > 2e-6) fail(`${who}: burn share ${burn} is not 1 - utilisation`);
+    }
+
+    if ((r.kind === "llm") !== (r.model !== undefined)) fail(`${tag}: kind ${r.kind} and the model block disagree`);
+    if (r.model) {
+      const { uid, tasks: own } = r.model;
+      const rows = r.results.filter((x) => x.uid === uid);
+      if (own.length !== rows.reduce((n, x) => n + x.tasks, 0)) fail(`${tag}: the model block does not cover UID ${uid}'s tasks`);
+      if (own.filter((t) => t.exact).length !== rows.reduce((n, x) => n + x.exact, 0)) fail(`${tag}: the model block's exact matches disagree with results`);
+      if (Math.max(...own.map((t) => t.m)) !== Math.max(...rows.map((x) => x.best_m))) fail(`${tag}: the model block's best m disagrees with results`);
+    }
+
     if (r.sample_verdict.round !== r.round) fail(`${tag}: sample_verdict is from round ${String(r.sample_verdict.round)}`);
     const bestM = Math.max(...r.results.map((x) => x.best_m));
     if (r.sample_verdict.m !== bestM) fail(`${tag}: sample_verdict.m is not the best m of the round (${bestM})`);

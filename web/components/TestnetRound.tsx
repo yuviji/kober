@@ -1,4 +1,4 @@
-import type { MinerRoundResult, TestnetNeuron, TestnetRound, TestnetState } from "@/lib/types";
+import type { MinerRoundResult, ModelMiner, ModelTask, TestnetNeuron, TestnetRound, TestnetState } from "@/lib/types";
 import styles from "./TestnetRound.module.css";
 
 const n = (x: number) => x.toLocaleString("en-US");
@@ -10,6 +10,17 @@ const MINER_LABEL: Record<string, string> = {
   "miner-base": "baseline",
   "miner-null": "null",
 };
+
+const ANSWERED_BY: Record<ModelTask["answered_by"], string> = {
+  model: "model",
+  search: "model, then local search",
+  floor: "floor miner",
+};
+
+const pct = (share: number) => `${(100 * share).toFixed(share > 0 && share < 1 ? 2 : 0)}%`;
+
+const list = (items: string[]) =>
+  items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 
 function rejects(r: MinerRoundResult) {
   const parts = Object.entries(r.rejects).map(([why, count]) => `${count} × ${why}`);
@@ -37,40 +48,104 @@ function BestM({ m, line }: { m: number; line: number }) {
   );
 }
 
+/** The model-backed miner's round, one row per task. */
+function ModelTasks({ model, line }: { model: ModelMiner; line: number }) {
+  const own = model.tasks.filter((t) => t.answered_by !== "floor").length;
+  return (
+    <>
+      <h3 className={styles.sub}>
+        UID {model.uid}, task by task: {model.label}
+      </h3>
+      <p className={styles.modelNote}>
+        Ghidra drafts the function, the model rewrites it as C, and the pinned compiler&rsquo;s diff goes back until the
+        bytes match or time runs out. The model answered {own} of {model.tasks.length} tasks
+        {own < model.tasks.length && "; the public floor miner answered the rest"}. Metered API spend: $
+        {model.api_usd.toFixed(2)}.
+      </p>
+      <div className={styles.tableWrap} role="region" aria-label={`Tasks of UID ${model.uid}`} tabIndex={0}>
+        <table className={styles.table}>
+          <caption className="sr-only">{`Every task of UID ${model.uid} in this round, best first`}</caption>
+          <thead>
+            <tr>
+              <th scope="col">Task</th>
+              <th scope="col">
+                m <span className={styles.legend}>| {line.toFixed(2)} pay line</span>
+              </th>
+              <th scope="col">Exact</th>
+              <th scope="col">Answered by</th>
+              <th scope="col">Tier</th>
+              <th scope="col" className={styles.num}>
+                Instructions
+              </th>
+              <th scope="col" className={styles.num}>
+                Model calls
+              </th>
+              <th scope="col">Judged by</th>
+            </tr>
+          </thead>
+          <tbody>
+            {model.tasks.map((t) => (
+              <tr key={t.task_id}>
+                <td title={t.task_id}>{t.task_id.slice(0, 8)}</td>
+                <td>
+                  <BestM m={t.m} line={line} />
+                </td>
+                <td className={t.exact ? styles.exact : undefined}>{t.exact ? "exact" : "no"}</td>
+                <td className={styles.rejects}>{ANSWERED_BY[t.answered_by]}</td>
+                <td>{t.tier}</td>
+                <td className={styles.num}>{n(t.instruction_count)}</td>
+                <td className={styles.num}>{t.rounds}</td>
+                <td>UID {t.validator_uid}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
 export function TestnetReadout({ state, round }: { state: TestnetState; round: TestnetRound }) {
   const byUid = new Map<number, TestnetNeuron>(state.neurons.map((x) => [x.uid, x]));
   const miners = [...new Set(round.results.map((r) => r.uid))].sort((a, b) => a - b);
   const best = round.results.reduce((a, b) => (b.best_m > a.best_m ? b : a));
   const bestMiner = byUid.get(best.uid);
-  const minerWeight = Math.round(round.utilisation * 100);
-  const burnShare = 100 - minerWeight;
+  const label = (uid: number) => {
+    if (round.model?.uid === uid) return round.model.label;
+    const who = byUid.get(uid);
+    return who ? (MINER_LABEL[who.name] ?? who.name) : "miner";
+  };
+  const named = (uids: number[]) => list(uids.map((u) => `UID ${u} (${label(u)})`));
+  const paid = miners.filter((uid) => round.commits.some((c) => (c.shares?.[uid] ?? 0) > 0));
+  const unpaid = miners.filter((uid) => !paid.includes(uid));
+  const nearMisses = round.over_pay_line_count - round.exact_count;
   const reveals = round.commits.map((c) => c.reveal_block).sort((a, b) => a - b);
-  const revealLabel =
-    reveals.length > 1 && reveals[0] !== reveals[reveals.length - 1]
-      ? `${n(reveals[0])} / ${String(reveals[reveals.length - 1]).slice(-3)}`
-      : n(reveals[0]);
-  const commitBlock = Number(round.commits[0]?.commit.split("-")[0]);
+  const commits = round.commits.map((c) => Number(c.commit.split("-")[0])).sort((a, b) => a - b);
+  // Two validators, two blocks: "8,658,060 / 061", or one number when they agree.
+  const span = (blocks: number[]) =>
+    blocks[0] === blocks[blocks.length - 1] ? n(blocks[0]) : `${n(blocks[0])} / ${String(blocks[blocks.length - 1]).slice(-3)}`;
   const paidNobody = round.exact_count === 0 && round.over_pay_line_count === 0;
 
   const steps = [
     { block: round.issued_block, label: "tasks issued", shown: n(round.issued_block) },
     { block: round.answer_block, label: "answers in", shown: n(round.answer_block) },
-    { block: commitBlock, label: "weights committed, timelocked", shown: n(commitBlock) },
+    { block: commits[commits.length - 1], label: "weights committed, timelocked", shown: span(commits) },
     { block: round.epoch_step_block, label: "epoch step", shown: n(round.epoch_step_block) },
-    { block: reveals[0], label: "revealed by the chain", shown: revealLabel },
+    { block: reveals[0], label: "revealed by the chain", shown: span(reveals) },
   ];
 
   return (
     <div className={styles.readout}>
       <p className={styles.result}>
         Round {round.round} judged {n(round.verdict_count)} answers from {miners.length} miners.{" "}
-        {round.exact_count === 0 ? "None matched exactly" : `${round.exact_count} matched exactly`}
-        {round.over_pay_line_count === 0
-          ? `, none reached the ${round.near_miss_threshold.toFixed(2)} pay line`
-          : `, ${round.over_pay_line_count} reached the pay line`}
+        {round.exact_count === 0 ? "None matched exactly" : `${round.exact_count} matched byte for byte`}
+        {nearMisses > 0 && `, ${nearMisses} more reached the ${round.near_miss_threshold.toFixed(2)} pay line`}
+        {paidNobody && `, none reached the ${round.near_miss_threshold.toFixed(2)} pay line`}
         {paidNobody
           ? `, so all weight went to UID ${round.burn_uid}, the burn UID. Nobody was paid, which is what the rules say should happen.`
-          : "."}
+          : paid.length > 0
+            ? `. ${named(paid)} earned weight.${unpaid.length > 0 ? ` ${named(unpaid)} earned none.` : ""}`
+            : "."}
       </p>
 
       <dl className={styles.facts}>
@@ -111,7 +186,7 @@ export function TestnetReadout({ state, round }: { state: TestnetState; round: T
       </ol>
 
       <h3 className={styles.sub}>What each miner got back</h3>
-      <div className={styles.tableWrap}>
+      <div className={styles.tableWrap} role="region" aria-label="Round table" tabIndex={0}>
         <table className={styles.table}>
           <caption className="sr-only">
             {`Round ${round.round} results per miner and validator. The pay line is m ${round.near_miss_threshold.toFixed(2)}.`}
@@ -147,7 +222,7 @@ export function TestnetReadout({ state, round }: { state: TestnetState; round: T
                     {i === 0 && (
                       <th scope="rowgroup" rowSpan={rows.length} className={styles.miner}>
                         <span className={styles.minerName}>
-                          UID {uid} · {who ? (MINER_LABEL[who.name] ?? who.name) : "miner"}
+                          UID {uid} · {label(uid)}
                         </span>
                         {who && (
                           <span className={styles.hotkey} title={who.hotkey}>
@@ -172,18 +247,22 @@ export function TestnetReadout({ state, round }: { state: TestnetState; round: T
         </table>
       </div>
       <p className={styles.note}>
-        {bestMiner ? `The ${MINER_LABEL[bestMiner.name] ?? bestMiner.name} miner` : `UID ${best.uid}`}
+        {bestMiner && !round.model ? `The ${label(best.uid)} miner` : `UID ${best.uid}`}
         &rsquo;s best answer: m = {m3(best.best_m)} on an {best.best_task.tier} task of{" "}
         {n(best.best_task.instruction_count)} instructions, judged by UID {best.validator_uid}. Below{" "}
         {round.near_miss_threshold.toFixed(2)}, a near miss scores nothing.
       </p>
 
+      {round.model && <ModelTasks model={round.model} line={round.near_miss_threshold} />}
+
       <h3 className={styles.sub}>Where the weight went</h3>
-      <p className={styles.weightLine}>
-        {burnShare}% to UID {round.burn_uid}, the burn UID · utilisation {round.utilisation} ·{" "}
-        {paidNobody ? "no miner paid" : "miners paid"}
-      </p>
-      <div className={styles.tableWrap}>
+      {round.commits.map((c) => (
+        <p key={c.validator_uid} className={styles.weightLine}>
+          UID {c.validator_uid} gave {paid.map((u) => `${pct(c.shares?.[u] ?? 0)} to UID ${u} and `).join("")}
+          {pct(1 - (c.utilisation ?? round.utilisation))} to UID {round.burn_uid}, the burn UID
+        </p>
+      ))}
+      <div className={styles.tableWrap} role="region" aria-label="Round table" tabIndex={0}>
         <table className={styles.table}>
           <caption className="sr-only">Timelocked weight commits and their reveal by the chain</caption>
           <thead>

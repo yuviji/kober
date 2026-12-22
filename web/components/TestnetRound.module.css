@@ -82,8 +82,14 @@
   color: var(--ink-2);
 }
 
+/* A shade on the side that has more to scroll to; the cover hides it at the end of the table. */
 .tableWrap {
   overflow-x: auto;
+  background:
+    linear-gradient(to right, var(--paper) 40%, transparent) left / 32px 100% no-repeat local,
+    linear-gradient(to left, var(--paper) 40%, transparent) right / 32px 100% no-repeat local,
+    linear-gradient(to right, var(--rule-strong), transparent) left / 10px 100% no-repeat scroll,
+    linear-gradient(to left, var(--rule-strong), transparent) right / 10px 100% no-repeat scroll;
 }
 
 .table {
@@ -177,6 +183,17 @@
 }
 
 .rejects {
+  color: var(--ink-2);
+}
+
+.exact {
+  font-weight: 500;
+  color: var(--match);
+}
+
+.modelNote {
+  max-width: var(--measure);
+  margin: 0 0 12px;
   color: var(--ink-2);
 }
 

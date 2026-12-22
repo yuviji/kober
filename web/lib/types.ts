@@ -176,6 +176,39 @@ export type WeightCommit = {
   reveal_block: number;
   /** Revealed weights as the chain stores them: [uid, u16 weight]. */
   weights: [number, number][];
+  /** This validator's utilisation: the share of its weight that went to miners. */
+  utilisation?: number;
+  /** The normalised weights it committed: uid -> share. */
+  shares?: Record<string, number>;
+};
+
+/** One task of the model-backed miner: the validator's verdict plus the miner's own log of how it got there. */
+export type ModelTask = {
+  task_id: string;
+  validator_uid: number;
+  tier: string;
+  instruction_count: number;
+  exact: boolean;
+  m: number;
+  s: number;
+  /** "search": the local search improved the model's answer; "floor": the model gave none, the floor miner answered. */
+  answered_by: "model" | "search" | "floor";
+  /** The provider's safety checks stopped the reply; the task was not asked again. */
+  declined: boolean;
+  /** Model calls. */
+  rounds: number;
+  seconds: number | null;
+};
+
+export type ModelMiner = {
+  uid: number;
+  /** Model id, e.g. "claude-opus-5-6". */
+  name: string;
+  label: string;
+  /** Metered API spend of the round in USD. */
+  api_usd: number;
+  /** Best first. */
+  tasks: ModelTask[];
 };
 
 export type TestnetRound = {
@@ -205,7 +238,7 @@ export type TestnetRound = {
   exact_count: number;
   over_pay_line_count: number;
   results: MinerRoundResult[];
-  /** Share of weight given to miners (0 when nobody earned; the rest goes to the burn UID). */
+  /** Largest share of weight a validator gave to miners (0 when nobody earned; the rest goes to the burn UID). */
   utilisation: number;
   burn_uid: number;
   commits: WeightCommit[];
@@ -219,6 +252,8 @@ export type TestnetRound = {
    * round). Field order as written by the validator.
    */
   sample_verdict: Record<string, unknown>;
+  /** Present when `kind` is "llm". */
+  model?: ModelMiner;
   /** Plain-English caveats that must travel with the round. */
   caveats: string[];
   /** Repo-relative or box-relative paths of the records this was derived from. */

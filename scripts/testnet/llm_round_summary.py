@@ -1,5 +1,11 @@
 """Sanitized, machine-readable summary of one scored NetUID 691 round (public data only).
 
+A round of the Claude Code CLI miner (no metered API, so no ledger):
+
+    uv run python scripts/testnet/llm_round_summary.py --round 277 --state ... --state ... --spend none \
+        --uid4 "miner-floor hotkey running --strategy claude (Claude Opus 5.6)" \
+        --reveal logs/testnet-run/reveal-277.json --agent-results logs/testnet-run/agent-results-277.jsonl --out ...
+
     uv run python scripts/testnet/llm_round_summary.py --round 140 \
         --state ~/kober-secrets/state-v2b --state ~/kober-secrets/state-v3b \
         [--reveal logs/testnet-run/reveal-140.json] [--spend /tmp/kober-llm-spend.json] \
@@ -85,7 +91,7 @@ def agent_rows(path: Path | None, task_ids: set[str]) -> list[dict] | None:
     if not path or not path.exists():
         return None
     keep = ("task_id", "tier", "exact", "m", "stage", "rounds", "evals", "usd", "prompt_tokens",
-            "completion_tokens", "seconds", "fallback", "model")
+            "completion_tokens", "reasoning_tokens", "seconds", "fell_back_to_floor", "model", "error", "trace")
     return [{k: r.get(k) for k in keep if k in r} for r in jsonl(path) if r.get("task_id") in task_ids]
 
 
@@ -96,11 +102,14 @@ def main() -> None:
     ap.add_argument("--reveal", type=Path, help="JSON from scripts/testnet/reveal_check.py")
     ap.add_argument("--spend", type=Path, default=Path("/tmp/kober-llm-spend.json"))
     ap.add_argument("--agent-results", type=Path, default=Path("/tmp/kober-agent-results.jsonl"))
+    ap.add_argument("--uid4", help="what UID 4 ran in this round (default: the xAI agent)")
     ap.add_argument("--note", action="append", default=[])
     ap.add_argument("--out", type=Path, required=True)
     a = ap.parse_args()
+    UIDS[4] = a.uid4 or UIDS[4]
     validators = [validator_block(s.expanduser(), a.round) for s in a.state]
     llm_ids = {r["task_id"] for v in validators for r in v["miners"].get("4", {}).get("verdicts", [])}
+    rows = agent_rows(a.agent_results, llm_ids)
     out = {
         "network": "test",
         "netuid": 691,
@@ -109,7 +118,8 @@ def main() -> None:
         "pay_line": {"exact": 1.0, "near_miss_from_m": 0.9, "near_miss_cap": 0.2},
         "validators": validators,
         "llm_spend": spend(a.spend),
-        "llm_tasks": agent_rows(a.agent_results, llm_ids),
+        "llm_api_usd": round(sum(r.get("usd") or 0.0 for r in rows), 4) if rows is not None else None,
+        "llm_tasks": rows,
         "reveal": json.loads(a.reveal.read_text()) if a.reveal and a.reveal.exists() else None,
         "notes": a.note,
     }

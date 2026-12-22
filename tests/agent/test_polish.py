@@ -13,7 +13,7 @@ import pytest
 from kober.agent import AgentBudget, AgentMiner, ScriptedModel
 from kober.agent import polish as polish_mod
 from kober.agent.miner import claude_miner
-from kober.agent.polish import OWN, Polished, Polisher, polish, step
+from kober.agent.polish import CONTEXT_INCLUDE, OWN, Polished, Polisher, parse, polish, step
 from kober.floor.task import FloorTask
 from kober.taskgen import cfront
 from kober.taskgen.core import Rng, find_funcdef
@@ -99,6 +99,20 @@ def test_the_pool_keeps_a_job_to_its_time_and_never_returns_worse():
         pool.close()
     assert p.evals > 1 and not p.exact
     assert p.m >= polish(task, source, 0.0, "s").m
+
+
+@needs_gcc
+def test_macros_comments_and_noinline_helpers_can_be_searched():
+    task, _ = smallest()
+    source = stub(task).replace("return y;", "return helper(ROT(y, 3)); /* c */").replace(
+        '"context.h"\n', '"context.h"\n#define ROT(x, n) ((x) << (n))  // macro\n'
+        "static __attribute__((noinline)) int helper(int v) { return v * 3; }\n")
+    unit, n_hdr = parse(task, source)
+    text = CONTEXT_INCLUDE + cfront.generate(unit.ext[n_hdr:])
+    assert "__attribute__((noinline))" in text and "_Noreturn" not in text and "ROT" not in text
+    score = polish_mod.Scorer(task)
+    assert score(source) == score(text) is not None
+    assert polish(task, source, 3.0, "s").evals > 1
 
 
 def test_a_source_that_does_not_compile_scores_zero(monkeypatch):

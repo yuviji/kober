@@ -4,7 +4,7 @@ The moves are the public grammar's rewrites and the generic permuter moves (`kob
 turn almost-right C into matching C by hand: moving a statement or declaration, splitting a declaration from its
 initialiser, `?:` to and from if/else, swapping the arms of a ternary, and adding or dropping an integer cast. A step
 applies one move and compiles once (the pinned gcc in the checker's sandbox; the allow-list scan is left for the final
-check, as task generation does), so one core tries about 25 candidates a second.
+check, as task generation does), so a core tries about 5 to 25 candidates a second.
 
 The search climbs the mean of two similarities: the checker's own (instruction bytes and relocations) and the same edit
 distance over mnemonics only. The second one rewards the right instructions in the wrong registers, which the first
@@ -20,6 +20,7 @@ import hashlib
 import math
 import multiprocessing
 import os
+import re
 import threading
 import time
 from concurrent.futures import Future, ProcessPoolExecutor
@@ -279,10 +280,34 @@ class Scorer:
         return (m + k) / 2, min(m, 0.9999)
 
 
+_NOINLINE = re.compile(r"__attribute__\s*\(\(\s*(?:__)?noinline(?:__)?\s*\)\)")
+
+
+def parse(task: FloorTask, source: str) -> tuple[c_ast.FileAST, int]:
+    """`source` under its header as a syntax tree, and how many of the tree's items are the header's.
+
+    The parser knows neither directives, comments nor attributes. The pinned gcc expands the first two; `noinline`
+    goes through as a function specifier the parser does know. Raises ParseError or KeyError for anything else.
+    """
+    header, body = task.context_header, source.replace(CONTEXT_INCLUDE, "", 1)
+    if "#" in body or "//" in body or "/*" in body:
+        run = run_gcc(["-E", "-P", "-std=c11", "-nostdinc", "-w", "-o", "out.i", SOURCE_NAME], {SOURCE_NAME: body}, ["out.i"])
+        if run.returncode != 0 or "out.i" not in run.outputs:
+            raise cfront.ParseError("cannot preprocess the source")
+        body = run.outputs["out.i"].decode(errors="replace")
+    noinline = "_Noreturn" not in body
+    unit = cfront.parse(header + "\n" + (_NOINLINE.sub("_Noreturn", body) if noinline else body))
+    n_hdr = len(cfront.parse(header).ext)
+    for d in cfront.walk(c_ast.FileAST(unit.ext[n_hdr:])):
+        if noinline and isinstance(d, c_ast.Decl) and "_Noreturn" in (d.funcspec or []):
+            d.funcspec = ["__attribute__((noinline))" if w == "_Noreturn" else w for w in d.funcspec]
+    find_funcdef(unit, task.symbol)
+    return unit, n_hdr
+
+
 def polish(task: FloorTask, source: str, seconds: float, seed: str) -> Polished:
     """The best source the search reaches from `source` within `seconds` of wall clock."""
     until = time.monotonic() + seconds
-    header, body = task.context_header, source.replace(CONTEXT_INCLUDE, "", 1)
     score = Scorer(task)
     first = score(source)
     if first is None:
@@ -291,11 +316,9 @@ def polish(task: FloorTask, source: str, seconds: float, seed: str) -> Polished:
     if best_m == 1.0:
         return Polished(source, 1.0, True, score.evals)
     try:
-        n_hdr = len(cfront.parse(header).ext)
-        unit = cfront.parse(header + "\n" + body)
-        find_funcdef(unit, task.symbol)
-    except (cfront.ParseError, KeyError, ValueError):
-        return Polished(source, best_m, False, score.evals)  # C the parser does not know (a GNU attribute, say)
+        unit, n_hdr = parse(task, source)
+    except (cfront.ParseError, HostFault, KeyError, ValueError):
+        return Polished(source, best_m, False, score.evals)  # C the parser does not know (another GNU attribute, say)
     rng = Rng(hashlib.sha256(f"{seed}/{task.task_id}/{hashlib.sha256(source.encode()).hexdigest()}".encode()).digest())
     cur, cur_obj = unit, first[0]
     top, top_obj, since, n = unit, first[0], 0, 0

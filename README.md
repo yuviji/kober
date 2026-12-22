@@ -2,7 +2,7 @@
 
 Kober is a Bittensor subnet for verifiable decompilation. A miner gets a compiled x86-64 function and returns C. Validators compile that C in a sandbox with the pinned compiler and compare the bytes with the target. An exact match pays in full. Live on Bittensor testnet as NetUID 691, where a miner has matched a private 270-instruction function byte for byte and earned weight for it.
 
-Bittensor Global Hackathon 2026, Track 1 (Build a Subnet). Team: Kober.
+Bittensor Global Hackathon 2026, Track 1 (Build a Subnet).
 
 <p align="center"><img src="docs/readme/demo.gif" width="100%" alt="A 15 second loop. The Kober judge page headline: Different C. The same bytes. Then 51 / 51 bytes match, the round 277 weights revealed on chain for validators UID 2 and UID 3, and a terminal where kober verify prints MATCH."></p>
 

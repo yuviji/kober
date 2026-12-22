@@ -5,7 +5,7 @@ description = "Kober: a Bittensor subnet for matching decompilation. The checker
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
-authors = [{ name = "Kober team" }]
+authors = [{ name = "Yuvraj Lakhotia" }]
 dependencies = [
     "libclang==18.1.1",
     "pyelftools==0.33",

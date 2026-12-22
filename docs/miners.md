@@ -123,6 +123,57 @@ by padding instruction counts. What it says about this miner: the first live rou
 the line and were not; the honest objective scores 0.08–0.70 on the same kind of task.
 
 
+## Claude Code CLI miner (offline runner only)
+
+`python -m kober.agent.run --backend claude`. The same loop as the agent above, with `claude -p` (model
+`claude-opus-5-6`) on the operator's own subscription login in place of a metered API, so a call costs $0.00. It is
+not a subnet strategy yet: `--strategy agent` still means the metered miner. Code: `kober/agent/claude_cli.py`,
+`kober/agent/polish.py`, `claude_miner` in `kober/agent/miner.py`.
+
+* **Start.** The model gets the target listing, `context.h`, every local function the target reaches, and Ghidra's
+  decompilation of the object as a draft (`R2GhidraDecompiler`: radare2 with the r2ghidra plugin, if installed).
+* **Isolation.** The CLI runs with no tools, no settings, an empty directory and a whitelisted environment: it cannot
+  read a task's files, and no API key reaches it.
+* **Time.** A batch is due 225 blocks (45 minutes) after the epoch starts. With two validators' eight tasks each and four at a
+  time, a task has about 600 s: up to 12 model calls in 540 s, then 45 s of local search. One call may take 240 s; one
+  that runs over is asked again at the next lower effort (default medium, then low).
+* **Local search.** While the model works on its next answer, and after its last, spare cores try small rewrites of the
+  best source (`polish.py`). If they get closer, the model is shown that version.
+* **Declined tasks.** The service's safety checks stop some replies, most likely because the corpus holds cryptography. The CLI
+  goes on once by itself, and an answer that follows is used. Otherwise the task is not asked again, and the public
+  floor miner answers it.
+
+```sh
+uv run python -m kober.agent.run --backend claude --parallel 4 --report /tmp/r.json   # all of corpus/sample-tasks
+```
+
+### Measured (Dec 21, 2026; commit `4e14fcf`, all 32 sample tasks, four at a time, 48 minutes)
+
+**8 of 32 exact, 10 of 32 paid (m ≥ 0.90), $0.00.** The safety checks stopped 18 tasks, and the floor miner that answered
+them was paid for none. Of the 14 tasks the model could work on, 8 were exact and 10 paid. The exact matches took 64 to
+534 s (median 219 s), two of them finished by the local search; no task took more than 600 s. The weighted batch
+score over all 32 is B = 0.199. Every verdict was reproduced by a second run of the checker. These are
+the public demo tasks run offline: nothing here was scored on testnet, and which tasks are stopped changes from run to run.
+
+| Task | Tier | Instructions | Rounds | Finished by | m | Exact | Seconds |
+| --- | --- | ---: | ---: | --- | ---: | :---: | ---: |
+| `445fd1b4` | Os | 138 | 2 | model | 1.0000 | yes | 64 |
+| `48d3fb46` | O0 | 555 | 1 | model | 1.0000 | yes | 165 |
+| `851aaf01` | O2 | 261 | 2 | model | 1.0000 | yes | 172 |
+| `e290c0ce` | O0 | 535 | 1 | model | 1.0000 | yes | 191 |
+| `d7d9f94f` | O2 | 164 | 4 | local search | 1.0000 | yes | 247 |
+| `7b23f0bd` | O2 | 113 | 11 | model | 1.0000 | yes | 448 |
+| `a4cf431b` | O1 | 155 | 6 | model | 1.0000 | yes | 467 |
+| `b9ef3ead` | Os | 145 | 9 | local search | 1.0000 | yes | 534 |
+| `193d7569` | O2 | 213 | 11 | model | 0.9631 | no | 585 |
+| `fcc6b1df` | O2 | 197 | 4 | model | 0.9188 | no | 540 |
+| `1e5dff3a` | Os | 336 | 6 | model | 0.7679 | no | 540 |
+| `9f2007a8` | O2 | 457 | 7 | model | 0.6893 | no | 540 |
+| `ca3fd3b7` | O2 | 494 | 6 | model | 0.4028 | no | 596 |
+| `73295fa1` | O2 | 661 | 5 | model | 0.3238 | no | 540 |
+
+Stopped, answered by the floor miner (best m 0.8072): `0f7c21d7`, `0fc3543e`, `2c69ccf2`, `4386fed5`, `458aa635`, `5aec8c22`, `5da8c1f5`, `6b59123f`, `7031fb65`, `94b22e06`, `aa4ef407`, `ad103650`, `bca4428a`, `cce85f31`, `da34e152`, `e214f13f`, `ec6fdaa0`, `ed961b48`.
+
 ## Benchmark
 
 32 public sample tasks in `corpus/sample-tasks` (demo seed, four hotkeys,

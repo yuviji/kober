@@ -1,7 +1,7 @@
 """Season 1 scoring: verdicts -> batch score -> running score -> weights.
 
-Pure functions, no chain or I/O. Section numbers refer to the proposal
-(handoff/kober-proposal.md 4.4 and 4.5).
+Pure functions, no chain or I/O. Section numbers such as 4.4 and
+4.5 refer to the Kober design proposal, which is not part of this repository.
 """
 
 from __future__ import annotations

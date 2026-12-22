@@ -19,7 +19,7 @@ Stdlib only. Every number comes from a record the validators or the chain wrote:
 
 Only the one-line `about` of each neuron and the `caveats` are text written here, and
 the caveats fill their numbers from the records. The script asserts every number that
-STATUS.md states (48 verdicts, commit and reveal blocks, ...) against the records and
+docs/testnet-record.md states (48 verdicts, commit and reveal blocks, ...) against the records and
 refuses to write anything if one disagrees. No mean of m is ever computed.
 
 Rounds already in the output file and not named on the command line are kept verbatim
@@ -371,12 +371,12 @@ def build_match(match_dir: Path, run_dir: Path, states: list[str], snapshot: dic
 
 
 def assert_status_md(r: dict, status_text: str | None) -> None:
-    """Round 122 as STATUS.md states it. Skipped for other rounds."""
+    """Round 122 as docs/testnet-record.md states it. Skipped for other rounds."""
     if r["round"] != 122:
         return
     check(r["verdict_count"] == 48 and r["exact_count"] == 0, "round 122: not 48 verdicts / 0 exact")
     best = {x["validator_uid"]: x["best_m"] for x in r["results"] if x["uid"] == 4}
-    check(best == {2: 0.656716, 3: 0.803571}, f"floor best m differs from STATUS.md: {best}")
+    check(best == {2: 0.656716, 3: 0.803571}, f"floor best m differs from docs/testnet-record.md: {best}")
     check(sorted(c["commit"] for c in r["commits"]) == ["8657784-0007", "8657784-0008"], "commit extrinsics")
     check({c["validator_uid"]: c["reveal_block"] for c in r["commits"]} == {2: 8658061, 3: 8658060}, "reveal blocks")
     check((r["epoch_step_block"], r["epoch_start_block"], r["deadline_block"], r["answer_block"])
@@ -387,7 +387,7 @@ def assert_status_md(r: dict, status_text: str | None) -> None:
     check(all(c["weights"] == [[0, 65535]] for c in r["commits"]), "revealed weights")
     if status_text is not None:
         for needle in ("placeholder floor", "48", "8657784-0008", "8657784-0007", "8658061", "8658060", "34056 31478", "00:31:37"):
-            check(needle in status_text, f"STATUS.md no longer mentions {needle!r}")
+            check(needle in status_text, f"docs/testnet-record.md no longer mentions {needle!r}")
 
 
 def main() -> None:
@@ -404,7 +404,9 @@ def main() -> None:
     ap.add_argument("--snapshot", default="snapshot-after.json", help="chain snapshot under --run-dir, taken after the reveal")
     ap.add_argument("--agent-results", help="the model miner's JSONL under --run-dir (kind llm)")
     ap.add_argument("--featured", type=int, default=122)
-    ap.add_argument("--status-md", type=Path, default=Path(__file__).resolve().parents[2] / "STATUS.md")
+    ap.add_argument("--status-md", type=Path,
+                    default=Path(__file__).resolve().parents[2] / "docs" / "testnet-record.md",
+                    help="the written testnet record that round 122 is checked against")
     ap.add_argument("--out", type=Path, default=OUT)
     args = ap.parse_args()
 

@@ -14,7 +14,7 @@ Built for the 2026 Bittensor Global Hackathon, Track 1 (Build a Subnet), by the 
   that keeps it fixed, and the ones that are still open.
 - **[Re-check a live match](docs/testnet-match-277/README.md):** one `kober verify` line on the exact answer that earned weight
   on NetUID 691 in round 277.
-- **[Testnet record](STATUS.md):** every scored round, with weights, extrinsics and reveals.
+- **[Testnet record](docs/testnet-record.md):** every scored round, with weights, extrinsics and reveals.
 - **[Checker](docs/checker.md), [tasks and floor](docs/taskgen.md), [miners](docs/miners.md):** how each part works and what it measured.
 
 ## What the prototype shows
@@ -71,7 +71,8 @@ true edit similarity is about 0.1 ([docs/miners.md](docs/miners.md)).
 **Caveat.** The miners run on the validators' own host and publish loopback axons, because no public miner
 host was available. Each verdict from them is marked `colocated: true`.
 
-Records: [STATUS.md](STATUS.md) (all four rounds), [docs/testnet-opus-round.json](docs/testnet-opus-round.json) (277),
+Records: [docs/testnet-record.md](docs/testnet-record.md) (all four rounds),
+[docs/testnet-opus-round.json](docs/testnet-opus-round.json) (277),
 [docs/testnet-llm-round.json](docs/testnet-llm-round.json) (271 and 272),
 [docs/testnet-evidence.md](docs/testnet-evidence.md).
 
@@ -223,5 +224,5 @@ To run a whole loop locally without testnet (a localnet node, a validator and fo
 
 ## Licence
 
-The project metadata declares MIT. Corpus units keep their upstream licences: see `corpus/licenses/`,
+MIT, see [LICENSE](LICENSE). Corpus units keep their upstream licences: see `corpus/licenses/`,
 `corpus/notices/` and `corpus/NOTICES.txt`.

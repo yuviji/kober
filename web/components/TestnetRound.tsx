@@ -1,4 +1,5 @@
 import type { MinerRoundResult, ModelMiner, ModelTask, TestnetNeuron, TestnetRound, TestnetState } from "@/lib/types";
+import { ShellCommand } from "./ShellCommand";
 import styles from "./TestnetRound.module.css";
 
 const n = (x: number) => x.toLocaleString("en-US");
@@ -254,6 +255,20 @@ export function TestnetReadout({ state, round }: { state: TestnetState; round: T
       </p>
 
       {round.model && <ModelTasks model={round.model} line={round.near_miss_threshold} />}
+
+      {state.match?.round === round.round && (
+        <>
+          <h3 className={styles.sub}>Re-check the exact match</h3>
+          <p className={styles.modelNote}>
+            Task {state.match.verdict.task_id.slice(0, 8)}, {n(state.match.instruction_count)} instructions at -
+            {state.match.tier}. The target, the miner&rsquo;s C and the verdict&rsquo;s digests are in{" "}
+            <code>{state.match.path}</code>. This prints MATCH:
+          </p>
+          <pre className={styles.record}>
+            <ShellCommand command={state.match.command} />
+          </pre>
+        </>
+      )}
 
       <h3 className={styles.sub}>Where the weight went</h3>
       {round.commits.map((c) => (

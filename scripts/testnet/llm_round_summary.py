@@ -23,7 +23,7 @@ from pathlib import Path
 
 UIDS = {4: "miner-floor (xAI Grok agent strategy)", 5: "miner-base (baseline)", 6: "miner-null (contrast)"}
 VERDICT_KEYS = ("task_id", "tier", "instruction_count", "exact", "m", "s", "w", "reject_reason", "status",
-                "settled", "answer_block", "deadline_block", "source_sha256", "response_sha256", "checker_version")
+                "settled", "answer_block", "deadline_block", "source_sha256", "object_sha256", "response_sha256", "checker_version")
 
 
 def jsonl(path: Path) -> list[dict]:

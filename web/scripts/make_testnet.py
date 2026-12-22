@@ -23,13 +23,15 @@ STATUS.md states (48 verdicts, commit and reveal blocks, ...) against the record
 refuses to write anything if one disagrees. No mean of m is ever computed.
 
 Rounds already in the output file and not named on the command line are kept verbatim
-(append, never rewrite). The `match` field is kept from the existing file; this script
-cannot derive it.
+(append, never rewrite). `--match-dir` holds one exact answer of a round (target.o, context.h,
+task.json, recovered.c); its digests must be the ones in that round's verdict record. Without it
+the `match` field is kept from the existing file.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sys
@@ -345,6 +347,27 @@ def build_round(rnd: int, kind: str, run_dir: Path, states: list[str], log_name:
     }
 
 
+def build_match(match_dir: Path, run_dir: Path, states: list[str], snapshot: dict) -> dict:
+    """A live exact match anyone can re-check: the files in the repo are the ones the validator judged."""
+    task = json.loads((match_dir / "task.json").read_text())
+    hits = [v for s in states for v in read_jsonl(run_dir / s / "verdicts.jsonl")
+            if v["task_id"] == task["task_id"] and v["exact"]]
+    check(len(hits) == 1, f"{match_dir.name}: {len(hits)} exact verdicts for its task")
+    v = hits[0]
+    for name, key in (("recovered.c", "source_sha256"), ("target.o", "object_sha256")):
+        digest = hashlib.sha256((match_dir / name).read_bytes()).hexdigest()
+        check(digest == v[key], f"{match_dir.name}/{name} is not what the validator judged")
+    path = match_dir.resolve().relative_to(OUT.parents[2]).as_posix()
+    return {
+        "netuid": snapshot["netuid"], "round": v["round"], "block": v["answer_block"], "uid": v["uid"], "hotkey": v["hotkey"],
+        "validator_uid": next(n["uid"] for n in snapshot["neurons"] if n["hotkey"] == v["validator"]),
+        "symbol": task["symbol"], "tier": v["tier"], "instruction_count": v["instruction_count"], "path": path,
+        "command": f"uv run kober verify {path}/target.o {path}/recovered.c --symbol {task['symbol']} "
+                   f"--opt {v['tier']} --header {path}/context.h",
+        "verdict": {k: v[k] for k in ("task_id", "hotkey", "exact", "m", "reject_reason", "checker_version")},
+    }
+
+
 def assert_status_md(r: dict, status_text: str | None) -> None:
     """Round 122 as STATUS.md states it. Skipped for other rounds."""
     if r["round"] != 122:
@@ -373,6 +396,7 @@ def main() -> None:
     ap.add_argument("--state", action="append", default=[], metavar="DIR",
                     help="validator state dir under --run-dir; repeatable; default state-v2 state-v3")
     ap.add_argument("--log", default=DEFAULT_LOG, help="validator log under --run-dir that stamps scoring time")
+    ap.add_argument("--match-dir", type=Path, help="an exact answer of the round, in the repo")
     ap.add_argument("--utc-offset", default="-08:00", help="UTC offset of the stamps in --log")
     ap.add_argument("--evidence", default="reveal-evidence.txt", help="reveal evidence under --run-dir (.txt or .json)")
     ap.add_argument("--snapshot", default="snapshot-after.json", help="chain snapshot under --run-dir, taken after the reveal")
@@ -413,7 +437,7 @@ def main() -> None:
         "neurons": neurons,
         "rounds": [kept[r] for r in sorted(kept)],
         "featured_round": args.featured,
-        "match": prior.get("match"),
+        "match": build_match(args.match_dir, run_dir, states, snapshot) if args.match_dir else prior.get("match"),
     }
     check(args.featured in kept, f"featured round {args.featured} is not among the rounds")
     args.out.write_text(json.dumps(state, indent=2, ensure_ascii=False) + "\n")

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import json
 from pathlib import Path
 
@@ -36,6 +37,8 @@ async def commit_evidence(sub, uid: int, ext: str) -> dict:
             out.update(hotkey=hotkey, commit_hash=commit_hash, reveal_round=reveal_round)
         elif e["extrinsic_idx"] == index and e["event_id"] == "ExtrinsicSuccess":
             out["success"] = True
+    raw = (await sub.raw.rpc_request("chain_getBlock", [block_hash]))["result"]["block"]["extrinsics"][index]
+    out["extrinsic_hash"] = "0x" + hashlib.blake2b(bytes.fromhex(raw[2:]), digest_size=32).hexdigest()
     if "hotkey" not in out:
         raise SystemExit(f"{ext} holds no TimelockedWeightsCommitted event for NetUID {NETUID}")
     return out

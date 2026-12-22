@@ -118,9 +118,19 @@ export type NearMiss = {
 /** A verified match by a miner on the live testnet subnet. */
 export type TestnetMatch = {
   netuid: number;
+  round: number;
+  /** Block in which the validator had the answer. */
   block: number;
+  uid: number;
   hotkey: string;
-  pair_id: string;
+  validator_uid: number;
+  symbol: string;
+  tier: string;
+  instruction_count: number;
+  /** Repo directory with target.o, context.h and recovered.c; digests equal to the verdict record's. */
+  path: string;
+  /** The line that re-checks it (Linux). */
+  command: string;
   verdict: Verdict;
 };
 

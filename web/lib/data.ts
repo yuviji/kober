@@ -117,6 +117,13 @@ function checkedTestnet(state: TestnetState, pin: SeasonPin): TestnetState {
     if (r.checker_version !== pin.checker_version) fail(`${tag}: checker_version is not the Season pin`);
   }
 
+  if (state.match) {
+    const { verdict, round } = state.match;
+    const own = state.rounds.find((r) => r.round === round)?.model?.tasks.find((t) => t.task_id === verdict.task_id);
+    if (!verdict.exact || verdict.m !== 1 || !own?.exact) fail("match is not an exact answer of its round");
+    if (verdict.checker_version !== pin.checker_version) fail("match: checker_version is not the Season pin");
+  }
+
   return state;
 }
 

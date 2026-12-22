@@ -308,7 +308,10 @@ export function TestnetReadout({ state, round }: { state: TestnetState; round: T
       </div>
       <p className={styles.note}>
         No validator sent a reveal: the chain opened both commits itself after the epoch step at block{" "}
-        {n(round.epoch_step_block)}. Incentive after the step: [{round.incentive.join(", ")}].
+        {n(round.epoch_step_block)}.{" "}
+        {paid.length > 0
+          ? "That step still ran on the round before, so these weights first count at the next one."
+          : `Incentive after the step: [${round.incentive.join(", ")}].`}
       </p>
 
       <h3 className={styles.sub}>One verdict record, verbatim</h3>

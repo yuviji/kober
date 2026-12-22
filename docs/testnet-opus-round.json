@@ -1512,7 +1512,7 @@
   "network": "test",
   "netuid": 691,
   "round": 277,
-  "checked_at_block": 8713617,
+  "checked_at_block": 8713861,
   "commits": [
    {
     "uid": 2,
@@ -1537,9 +1537,46 @@
     "extrinsic_hash": "0xa37aba9415af8bebabccaa8c87e9fc3edca6b3f6fe0d5794aacf670a65a0fdb3"
    }
   ],
-  "epoch_step_block": null,
-  "reveals": {},
-  "revealed": false,
+  "epoch_step_block": 8713855,
+  "reveals": {
+   "2": {
+    "block": 8713860,
+    "block_hash": "0x24bca5da69ef4da7dc56ab332c946bd351dcc3792e5b2f0d801b502fa6adade0"
+   },
+   "3": {
+    "block": 8713861,
+    "block_hash": "0x8171c1d5124481765b4000ba990d9b66528217c62d89f2e32d5289ca5fc37ca9"
+   }
+  },
+  "revealed": true,
+  "epoch_step_block_hash": "0xda2f08d172ea9adc2c5d7beec6837a7cc9d4aca56ad44d0e9fa3311f77039ff2",
+  "miner_emissions_rao_alpha": [
+   147600824040,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "weights": {
+   "2": [
+    [
+     0,
+     65535
+    ],
+    [
+     4,
+     136
+    ]
+   ],
+   "3": [
+    [
+     0,
+     65535
+    ]
+   ]
+  },
   "incentive": [
    65535,
    0,
@@ -1561,8 +1598,8 @@
   "emission": [
    147600824040,
    0,
-   76703800620,
-   70897023350,
+   76703800758,
+   70897023212,
    0,
    0,
    0
@@ -1577,5 +1614,10 @@
    8657388
   ]
  },
- "notes": []
+ "notes": [
+  "UID 4: 13 of 15 tasks were stopped by the model provider's safety checks and answered by the public floor miner (fell_back_to_floor).",
+  "Miners ran on the validators' host over loopback; verdicts are marked colocated in the validators' records.",
+  "The exact match is published in docs/testnet-match-277.",
+  "No metered API was used: llm_api_usd is 0."
+ ]
 }

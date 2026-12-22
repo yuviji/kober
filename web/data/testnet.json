@@ -4,7 +4,7 @@
   "subnet_name": "Kober",
   "tempo": 360,
   "commit_reveal": true,
-  "snapshot_block": 8658066,
+  "snapshot_block": 8713863,
   "neurons": [
     {
       "uid": 0,
@@ -294,8 +294,476 @@
         "logs/testnet-run/tx.jsonl",
         "logs/testnet-run/validator-v2.log"
       ]
+    },
+    {
+      "round": 277,
+      "kind": "llm",
+      "epoch_start_block": 8713495,
+      "issued_block": 8713495,
+      "answer_block": 8713607,
+      "deadline_block": 8713720,
+      "scored_at": "2026-12-21T21:37:24-05:00",
+      "colocated": true,
+      "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d",
+      "config_hash": "11c16913c51b52bc5d877d4792fd30c2fa909a01824378e1e801603bf3348a01",
+      "config_commits": [
+        "8711282-0006",
+        "8711282-0007"
+      ],
+      "near_miss_threshold": 0.9,
+      "near_miss_cap": 0.2,
+      "verdict_count": 47,
+      "exact_count": 1,
+      "over_pay_line_count": 1,
+      "results": [
+        {
+          "uid": 4,
+          "validator_uid": 2,
+          "tasks": 7,
+          "exact": 1,
+          "over_pay_line": 1,
+          "best_m": 1.0,
+          "best_task": {
+            "task_id": "e2dffd6ef03faaac302f7e4a",
+            "tier": "Os",
+            "instruction_count": 270
+          },
+          "s_sum": 1.0,
+          "batch_score": 0.165078,
+          "rejects": {}
+        },
+        {
+          "uid": 5,
+          "validator_uid": 2,
+          "tasks": 8,
+          "exact": 0,
+          "over_pay_line": 0,
+          "best_m": 0.106796,
+          "best_task": {
+            "task_id": "c40c17f7288560978ff3be85",
+            "tier": "O1",
+            "instruction_count": 206
+          },
+          "s_sum": 0.0,
+          "batch_score": 0.0,
+          "rejects": {}
+        },
+        {
+          "uid": 6,
+          "validator_uid": 2,
+          "tasks": 8,
+          "exact": 0,
+          "over_pay_line": 0,
+          "best_m": 0.0,
+          "best_task": {
+            "task_id": "100ea061074e6b9c029379d8",
+            "tier": "O2",
+            "instruction_count": 567
+          },
+          "s_sum": 0.0,
+          "batch_score": 0.0,
+          "rejects": {
+            "compile_error": 8
+          }
+        },
+        {
+          "uid": 4,
+          "validator_uid": 3,
+          "tasks": 8,
+          "exact": 0,
+          "over_pay_line": 0,
+          "best_m": 0.846154,
+          "best_task": {
+            "task_id": "77694e29a20495af3fdfaaec",
+            "tier": "O2",
+            "instruction_count": 338
+          },
+          "s_sum": 0.0,
+          "batch_score": 0.0,
+          "rejects": {}
+        },
+        {
+          "uid": 5,
+          "validator_uid": 3,
+          "tasks": 8,
+          "exact": 0,
+          "over_pay_line": 0,
+          "best_m": 0.2,
+          "best_task": {
+            "task_id": "4d2f7acf2bd8d8070c8e50ce",
+            "tier": "O2",
+            "instruction_count": 260
+          },
+          "s_sum": 0.0,
+          "batch_score": 0.0,
+          "rejects": {}
+        },
+        {
+          "uid": 6,
+          "validator_uid": 3,
+          "tasks": 8,
+          "exact": 0,
+          "over_pay_line": 0,
+          "best_m": 0.0,
+          "best_task": {
+            "task_id": "87db940edec0e1e05ada55aa",
+            "tier": "Os",
+            "instruction_count": 578
+          },
+          "s_sum": 0.0,
+          "batch_score": 0.0,
+          "rejects": {
+            "compile_error": 8
+          }
+        }
+      ],
+      "utilisation": 0.002063,
+      "burn_uid": 0,
+      "commits": [
+        {
+          "validator_uid": 2,
+          "commit": "8713569-0006",
+          "reveal_block": 8713860,
+          "weights": [
+            [
+              0,
+              65535
+            ],
+            [
+              4,
+              136
+            ]
+          ],
+          "utilisation": 0.002063,
+          "shares": {
+            "0": 0.997937,
+            "4": 0.002063
+          }
+        },
+        {
+          "validator_uid": 3,
+          "commit": "8713608-0007",
+          "reveal_block": 8713861,
+          "weights": [
+            [
+              0,
+              65535
+            ]
+          ],
+          "utilisation": 0.0,
+          "shares": {
+            "0": 1.0
+          }
+        }
+      ],
+      "epoch_step_block": 8713855,
+      "incentive": [
+        65535,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "dividends": [
+        0,
+        0,
+        34056,
+        31478,
+        0,
+        0,
+        0
+      ],
+      "sample_verdict": {
+        "answer_block": 8713519,
+        "chain": "0x8f9cf856-691-8614106",
+        "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d",
+        "colocated": true,
+        "deadline_block": 8713720,
+        "exact": true,
+        "flags": [
+          "-c",
+          "-Os",
+          "-std=c11",
+          "-nostdinc",
+          "-isystem",
+          "/kober/include",
+          "-march=x86-64",
+          "-mtune=generic",
+          "-fno-pie",
+          "-ffunction-sections",
+          "-fdata-sections",
+          "-fno-reorder-blocks-and-partition",
+          "-fmerge-constants",
+          "-fno-stack-protector",
+          "-fno-stack-clash-protection",
+          "-fcf-protection=none",
+          "-fno-asynchronous-unwind-tables",
+          "-fno-unwind-tables",
+          "-g0",
+          "-fno-ident",
+          "-Werror=date-time"
+        ],
+        "hotkey": "5GnDgboHCpLc9MYYQhS6L7Myj38q3G1cW6b94h2Tjby85UBy",
+        "instruction_count": 270,
+        "m": 1.0,
+        "object_sha256": "dcb7e303385dde62c7cb1a7907e1857b23d46afdd7478561a0528252a619965f",
+        "reject_reason": null,
+        "response_sha256": "705f8399ce484c3c83e1b8c80079cb90ffa71e150ca60abee98bdae1bcbb37ef",
+        "round": 277,
+        "s": 1.0,
+        "settled": null,
+        "source_sha256": "e74883160c1a1d7adf83957ce1ac8de2609e03892322f17f3e65dfbfe0265171",
+        "status": "judged",
+        "task_id": "e2dffd6ef03faaac302f7e4a",
+        "tier": "Os",
+        "uid": 4,
+        "validator": "5EL3YJ71v3c86uDbW1ekyFg3KyiQbVZNig3mTGHiRwSfZRDF",
+        "w": 24.647515
+      },
+      "model": {
+        "uid": 4,
+        "name": "claude-opus-5-6",
+        "label": "Claude Opus 5.6",
+        "api_usd": 0.0,
+        "tasks": [
+          {
+            "task_id": "e2dffd6ef03faaac302f7e4a",
+            "validator_uid": 2,
+            "tier": "Os",
+            "instruction_count": 270,
+            "exact": true,
+            "m": 1.0,
+            "s": 1.0,
+            "answered_by": "model",
+            "declined": false,
+            "rounds": 3,
+            "seconds": 238.42
+          },
+          {
+            "task_id": "77694e29a20495af3fdfaaec",
+            "validator_uid": 3,
+            "tier": "O2",
+            "instruction_count": 338,
+            "exact": false,
+            "m": 0.846154,
+            "s": 0.0,
+            "answered_by": "floor",
+            "declined": true,
+            "rounds": 0,
+            "seconds": 240.67
+          },
+          {
+            "task_id": "5a2966460ea3bba01123a746",
+            "validator_uid": 3,
+            "tier": "Os",
+            "instruction_count": 361,
+            "exact": false,
+            "m": 0.626039,
+            "s": 0.0,
+            "answered_by": "floor",
+            "declined": true,
+            "rounds": 0,
+            "seconds": 41.0
+          },
+          {
+            "task_id": "00a23c7817d9236b68c70985",
+            "validator_uid": 3,
+            "tier": "O1",
+            "instruction_count": 639,
+            "exact": false,
+            "m": 0.58216,
+            "s": 0.0,
+            "answered_by": "floor",
+            "declined": true,
+            "rounds": 0,
+            "seconds": 240.59
+          },
+          {
+            "task_id": "40bbf97221f4dba383ca5e19",
+            "validator_uid": 2,
+            "tier": "O2",
+            "instruction_count": 417,
+            "exact": false,
+            "m": 0.553957,
+            "s": 0.0,
+            "answered_by": "floor",
+            "declined": true,
+            "rounds": 0,
+            "seconds": 242.9
+          },
+          {
+            "task_id": "ba9406f55207c345e328d8e5",
+            "validator_uid": 3,
+            "tier": "Os",
+            "instruction_count": 248,
+            "exact": false,
+            "m": 0.548387,
+            "s": 0.0,
+            "answered_by": "floor",
+            "declined": true,
+            "rounds": 0,
+            "seconds": 240.5
+          },
+          {
+            "task_id": "a1490f6e4bee0da876435c36",
+            "validator_uid": 2,
+            "tier": "O0",
+            "instruction_count": 750,
+            "exact": false,
+            "m": 0.476,
+            "s": 0.0,
+            "answered_by": "floor",
+            "declined": true,
+            "rounds": 0,
+            "seconds": 241.44
+          },
+          {
+            "task_id": "216a18dff8e4774abce77efe",
+            "validator_uid": 3,
+            "tier": "O1",
+            "instruction_count": 134,
+            "exact": false,
+            "m": 0.432836,
+            "s": 0.0,
+            "answered_by": "model",
+            "declined": false,
+            "rounds": 5,
+            "seconds": 480.26
+          },
+          {
+            "task_id": "ecb97343d210423170eeecc1",
+            "validator_uid": 2,
+            "tier": "O0",
+            "instruction_count": 781,
+            "exact": false,
+            "m": 0.426376,
+            "s": 0.0,
+            "answered_by": "floor",
+            "declined": true,
+            "rounds": 0,
+            "seconds": 242.79
+          },
+          {
+            "task_id": "6bb74de46e338728d1b102ad",
+            "validator_uid": 2,
+            "tier": "O1",
+            "instruction_count": 384,
+            "exact": false,
+            "m": 0.328125,
+            "s": 0.0,
+            "answered_by": "floor",
+            "declined": true,
+            "rounds": 0,
+            "seconds": 245.76
+          },
+          {
+            "task_id": "31ec10b8d35864fd81cd9fb1",
+            "validator_uid": 3,
+            "tier": "O2",
+            "instruction_count": 883,
+            "exact": false,
+            "m": 0.297848,
+            "s": 0.0,
+            "answered_by": "floor",
+            "declined": true,
+            "rounds": 0,
+            "seconds": 254.03
+          },
+          {
+            "task_id": "12e56984a03b7d3f24923565",
+            "validator_uid": 2,
+            "tier": "O1",
+            "instruction_count": 359,
+            "exact": false,
+            "m": 0.270195,
+            "s": 0.0,
+            "answered_by": "floor",
+            "declined": true,
+            "rounds": 0,
+            "seconds": 242.98
+          },
+          {
+            "task_id": "f08c8be87ddcc3d74ddced94",
+            "validator_uid": 3,
+            "tier": "O1",
+            "instruction_count": 965,
+            "exact": false,
+            "m": 0.266321,
+            "s": 0.0,
+            "answered_by": "floor",
+            "declined": true,
+            "rounds": 0,
+            "seconds": 242.4
+          },
+          {
+            "task_id": "eda4027e4d64e1f8bd0541f8",
+            "validator_uid": 2,
+            "tier": "O2",
+            "instruction_count": 344,
+            "exact": false,
+            "m": 0.261628,
+            "s": 0.0,
+            "answered_by": "floor",
+            "declined": true,
+            "rounds": 0,
+            "seconds": 241.29
+          },
+          {
+            "task_id": "9f5e277276237884e0b1e420",
+            "validator_uid": 3,
+            "tier": "Os",
+            "instruction_count": 403,
+            "exact": false,
+            "m": 0.218362,
+            "s": 0.0,
+            "answered_by": "floor",
+            "declined": true,
+            "rounds": 0,
+            "seconds": 241.05
+          }
+        ]
+      },
+      "caveats": [
+        "The miners ran on the validators' own host over loopback (127.0.0.2), because no public miner host was available. Every verdict record is marked colocated.",
+        "The model gave no answer for 13 of UID 4's 15 tasks (13 stopped by its provider's safety checks). The public floor miner answered those.",
+        "One round moves a running score by a tenth of its batch score, so the miners' share of the weight is 0.21% at most. The rest is burned.",
+        "One coldkey owns every UID in this run, including both validators and all three miners."
+      ],
+      "sources": [
+        "logs/testnet-run/state-v2d/verdicts.jsonl",
+        "logs/testnet-run/state-v3d/verdicts.jsonl",
+        "logs/testnet-run/state-v2d/weights.jsonl",
+        "logs/testnet-run/state-v3d/weights.jsonl",
+        "logs/testnet-run/snapshot-after-277.json",
+        "logs/testnet-run/reveal-277.json",
+        "logs/testnet-run/tx.jsonl",
+        "logs/testnet-run/validator-v2.log",
+        "logs/testnet-run/agent-results-277.jsonl"
+      ]
     }
   ],
-  "featured_round": 122,
-  "match": null
+  "featured_round": 277,
+  "match": {
+    "netuid": 691,
+    "round": 277,
+    "block": 8713519,
+    "uid": 4,
+    "hotkey": "5GnDgboHCpLc9MYYQhS6L7Myj38q3G1cW6b94h2Tjby85UBy",
+    "validator_uid": 2,
+    "symbol": "fn_82cd43acb6",
+    "tier": "Os",
+    "instruction_count": 270,
+    "path": "docs/testnet-match-277",
+    "command": "uv run kober verify docs/testnet-match-277/target.o docs/testnet-match-277/recovered.c --symbol fn_82cd43acb6 --opt Os --header docs/testnet-match-277/context.h",
+    "verdict": {
+      "task_id": "e2dffd6ef03faaac302f7e4a",
+      "hotkey": "5GnDgboHCpLc9MYYQhS6L7Myj38q3G1cW6b94h2Tjby85UBy",
+      "exact": true,
+      "m": 1.0,
+      "reject_reason": null,
+      "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d"
+    }
+  }
 }

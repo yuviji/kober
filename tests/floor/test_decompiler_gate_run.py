@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 from kober.floor import gate
 from kober.floor.budget import OFFLINE_BUDGET
-from kober.floor.decompiler import ExternalDecompiler, ModelDecompiler, adopt
+from kober.floor.decompiler import ExternalDecompiler, ModelDecompiler, R2GhidraDecompiler, adopt
 from kober.floor.miner import FloorResult
 from kober.floor.run import groups_of
 from kober.floor.task import FloorTask
@@ -56,6 +56,30 @@ def test_external_decompiler_runs_a_named_binary(tmp_path):
     finally:
         del os.environ["RETDEC_TEXT"]
     assert out and "fn_aaaaaaaaaa" in out
+
+
+def fake_r2(tmp_path, body):
+    fake = tmp_path / "r2"
+    fake.write_text("#!/bin/sh\n" + body)
+    fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
+    return R2GhidraDecompiler(str(fake))
+
+
+def test_r2ghidra_needs_r2_and_its_plugin(tmp_path):
+    assert R2GhidraDecompiler(str(tmp_path / "missing")).available is False
+    assert fake_r2(tmp_path, "echo 'core_other'\n").available is False
+    assert fake_r2(tmp_path, "echo 'core_ghidra  r2ghidra'\n").available is True
+
+
+def test_r2ghidra_text_is_cleaned_and_unsafe_symbols_never_reach_its_command_line(tmp_path):
+    d = fake_r2(tmp_path, 'echo "$@" >> "%s/log"\necho "WARN: noise"\n'
+                          'echo "int sym.%s(void) { return reloc.memcpy(); }"\n' % (tmp_path, SYMBOL))
+    assert d.raw(TASK, ("x; !touch y",)) == f"int {SYMBOL}(void) {{ return memcpy(); }}"
+    assert len((tmp_path / "log").read_text().splitlines()) == 1
+
+
+def test_r2ghidra_failure_returns_none(tmp_path):
+    assert fake_r2(tmp_path, "exit 1\n").raw(TASK) is None
 
 
 def test_model_decompiler_is_a_declared_gap():

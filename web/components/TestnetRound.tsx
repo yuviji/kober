@@ -52,6 +52,8 @@ function BestM({ m, line }: { m: number; line: number }) {
 /** The model-backed miner's round, one row per task. */
 function ModelTasks({ model, line }: { model: ModelMiner; line: number }) {
   const own = model.tasks.filter((t) => t.answered_by !== "floor").length;
+  const declined = model.tasks.filter((t) => t.declined).length;
+  const floor = model.tasks.length - own;
   return (
     <>
       <h3 className={styles.sub}>
@@ -59,9 +61,10 @@ function ModelTasks({ model, line }: { model: ModelMiner; line: number }) {
       </h3>
       <p className={styles.modelNote}>
         Ghidra drafts the function, the model rewrites it as C, and the pinned compiler&rsquo;s diff goes back until the
-        bytes match or time runs out. The model answered {own} of {model.tasks.length} tasks
-        {own < model.tasks.length && "; the public floor miner answered the rest"}. Metered API spend: $
-        {model.api_usd.toFixed(2)}.
+        bytes match or time runs out. The model answered {own} of {model.tasks.length} tasks.{" "}
+        {declined > 0 && `Its provider\u2019s safety checks stopped it on ${declined}. `}
+        {floor > 0 && `The public floor miner answered the other ${floor}. `}
+        Metered API spend: ${model.api_usd.toFixed(2)}.
       </p>
       <div className={styles.tableWrap} role="region" aria-label={`Tasks of UID ${model.uid}`} tabIndex={0}>
         <table className={styles.table}>
@@ -118,6 +121,7 @@ export function TestnetReadout({ state, round }: { state: TestnetState; round: T
   };
   const named = (uids: number[]) => list(uids.map((u) => `UID ${u} (${label(u)})`));
   const paid = miners.filter((uid) => round.commits.some((c) => (c.shares?.[uid] ?? 0) > 0));
+  const payers = round.commits.filter((c) => paid.some((u) => (c.shares?.[u] ?? 0) > 0)).map((c) => `UID ${c.validator_uid}`);
   const unpaid = miners.filter((uid) => !paid.includes(uid));
   const nearMisses = round.over_pay_line_count - round.exact_count;
   const reveals = round.commits.map((c) => c.reveal_block).sort((a, b) => a - b);
@@ -145,7 +149,7 @@ export function TestnetReadout({ state, round }: { state: TestnetState; round: T
         {paidNobody
           ? `, so all weight went to UID ${round.burn_uid}, the burn UID. Nobody was paid, which is what the rules say should happen.`
           : paid.length > 0
-            ? `. ${named(paid)} earned weight.${unpaid.length > 0 ? ` ${named(unpaid)} earned none.` : ""}`
+            ? `. ${named(paid)} earned weight from ${payers.length === round.commits.length && payers.length > 1 ? "every validator" : `validator ${list(payers)}`}.${unpaid.length > 0 ? ` ${named(unpaid)} earned none.` : ""}`
             : "."}
       </p>
 
@@ -261,8 +265,8 @@ export function TestnetReadout({ state, round }: { state: TestnetState; round: T
           <h3 className={styles.sub}>Re-check the exact match</h3>
           <p className={styles.modelNote}>
             Task {state.match.verdict.task_id.slice(0, 8)}, {n(state.match.instruction_count)} instructions at -
-            {state.match.tier}. The target, the miner&rsquo;s C and the verdict&rsquo;s digests are in{" "}
-            <code>{state.match.path}</code>. This prints MATCH:
+            {state.match.tier}. The target object and the miner&rsquo;s C are in <code>{state.match.path}</code>. This prints{" "}
+            <code>MATCH</code>:
           </p>
           <pre className={styles.record}>
             <ShellCommand command={state.match.command} />

@@ -1,0 +1,1581 @@
+{
+ "network": "test",
+ "netuid": 691,
+ "round": 277,
+ "epoch_start_block": 8713495,
+ "pay_line": {
+  "exact": 1.0,
+  "near_miss_from_m": 0.9,
+  "near_miss_cap": 0.2
+ },
+ "validators": [
+  {
+   "validator": "5EL3YJ71v3c86uDbW1ekyFg3KyiQbVZNig3mTGHiRwSfZRDF",
+   "epoch_start_block": 8713495,
+   "deadline_block": 8713720,
+   "config_hash": "11c16913c51b52bc5d877d4792fd30c2fa909a01824378e1e801603bf3348a01",
+   "weights": {
+    "0": 0.997937,
+    "4": 0.002063
+   },
+   "utilisation": 0.002063,
+   "scored": true,
+   "set_weights": {
+    "block": 8713495,
+    "extrinsic": "8713569-0006",
+    "success": true,
+    "message": "Success"
+   },
+   "pool_remaining": 0,
+   "miners": {
+    "4": {
+     "role": "miner-floor hotkey running --strategy claude (Ghidra draft, Claude Opus 5.6 through the Claude Code CLI, local search)",
+     "hotkey": "5GnDgboHCpLc9MYYQhS6L7Myj38q3G1cW6b94h2Tjby85UBy",
+     "tasks": 7,
+     "exact": 1,
+     "m_at_least_0_9": 1,
+     "paid_tasks": 1,
+     "best_m": 1.0,
+     "mean_m": 0.473754,
+     "B": 0.165078,
+     "S_running": 0.016508,
+     "q": 0.016508,
+     "weight": 0.002063,
+     "verdicts": [
+      {
+       "task_id": "eda4027e4d64e1f8bd0541f8",
+       "tier": "O2",
+       "instruction_count": 344,
+       "exact": false,
+       "m": 0.261628,
+       "s": 0.0,
+       "w": 27.820855,
+       "reject_reason": null,
+       "status": "judged",
+       "settled": null,
+       "answer_block": 8713559,
+       "deadline_block": 8713720,
+       "source_sha256": "a425a0b81093a0421c3a8d3246d5e1418ec858a89131ee111f52f6cd5e46d7b1",
+       "object_sha256": "c9fdc3d0a76684a0cb037423e9ccaaf7cf42554ed01e291d97a19dc24b101e07",
+       "response_sha256": "6184a6b06e02e34547530b9b3260b8ca6e249999e82d6d0bd3e7bc15e827cbf6",
+       "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d"
+      },
+      {
+       "task_id": "a1490f6e4bee0da876435c36",
+       "tier": "O0",
+       "instruction_count": 750,
+       "exact": false,
+       "m": 0.476,
+       "s": 0.0,
+       "w": 13.693064,
+       "reject_reason": null,
+       "status": "judged",
+       "settled": null,
+       "answer_block": 8713559,
+       "deadline_block": 8713720,
+       "source_sha256": "5f8616e14a5823c44937e30d578dc870d909d8e5e8570d77652ddddacf8d9509",
+       "object_sha256": "cc1fd9128e2141ad0b3ed162925c3c548753a7a7cd3d8e24caf728e988fce717",
+       "response_sha256": "6184a6b06e02e34547530b9b3260b8ca6e249999e82d6d0bd3e7bc15e827cbf6",
+       "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d"
+      },
+      {
+       "task_id": "ecb97343d210423170eeecc1",
+       "tier": "O0",
+       "instruction_count": 781,
+       "exact": false,
+       "m": 0.426376,
+       "s": 0.0,
+       "w": 13.973189,
+       "reject_reason": null,
+       "status": "judged",
+       "settled": null,
+       "answer_block": 8713559,
+       "deadline_block": 8713720,
+       "source_sha256": "1e0c80ecb2622e3c9a8f8b43f98b35b1a5f4a92faa3de3d5194e61da3d77c6d8",
+       "object_sha256": "6fe4950ba4f1b9174d24776b526f1837a49c9f9726a033277783d0ba54fcf181",
+       "response_sha256": "6184a6b06e02e34547530b9b3260b8ca6e249999e82d6d0bd3e7bc15e827cbf6",
+       "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d"
+      },
+      {
+       "task_id": "e2dffd6ef03faaac302f7e4a",
+       "tier": "Os",
+       "instruction_count": 270,
+       "exact": true,
+       "m": 1.0,
+       "s": 1.0,
+       "w": 24.647515,
+       "reject_reason": null,
+       "status": "judged",
+       "settled": null,
+       "answer_block": 8713519,
+       "deadline_block": 8713720,
+       "source_sha256": "e74883160c1a1d7adf83957ce1ac8de2609e03892322f17f3e65dfbfe0265171",
+       "object_sha256": "dcb7e303385dde62c7cb1a7907e1857b23d46afdd7478561a0528252a619965f",
+       "response_sha256": "705f8399ce484c3c83e1b8c80079cb90ffa71e150ca60abee98bdae1bcbb37ef",
+       "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d"
+      },
+      {
+       "task_id": "6bb74de46e338728d1b102ad",
+       "tier": "O1",
+       "instruction_count": 384,
+       "exact": false,
+       "m": 0.328125,
+       "s": 0.0,
+       "w": 19.595918,
+       "reject_reason": null,
+       "status": "judged",
+       "settled": null,
+       "answer_block": 8713567,
+       "deadline_block": 8713720,
+       "source_sha256": "9e3df5111f30f773c23bd81f8a94fd8ac0ec26ce71a119ed8b58129644fa8047",
+       "object_sha256": "24db49b501ea98a2e2c15c9b412012b3f60690eef0b968b2ad20f66748f71081",
+       "response_sha256": "c6e755f09c8331752c4b9c24092ddfc068f173fa42e2c8271b1450130abf9298",
+       "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d"
+      },
+      {
+       "task_id": "40bbf97221f4dba383ca5e19",
+       "tier": "O2",
+       "instruction_count": 417,
+       "exact": false,
+       "m": 0.553957,
+       "s": 0.0,
+       "w": 30.630867,
+       "reject_reason": null,
+       "status": "judged",
+       "settled": null,
+       "answer_block": 8713567,
+       "deadline_block": 8713720,
+       "source_sha256": "144f3206d16675fdfdcb78c239ec26168e4c2eff0897ea2517afcc53d93b9834",
+       "object_sha256": "11d200f0faf208588c44830ab6694ce628fbc0c8592c05fc8ab2597ccd7c1abe",
+       "response_sha256": "c6e755f09c8331752c4b9c24092ddfc068f173fa42e2c8271b1450130abf9298",
+       "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d"
+      },
+      {
+       "task_id": "12e56984a03b7d3f24923565",
+       "tier": "O1",
+       "instruction_count": 359,
+       "exact": false,
+       "m": 0.270195,
+       "s": 0.0,
+       "w": 18.947295,
+       "reject_reason": null,
+       "status": "judged",
+       "settled": null,
+       "answer_block": 8713567,
+       "deadline_block": 8713720,
+       "source_sha256": "a6b13fb8ac64e8b5726c3a719633a40d6684b280ad70db0e6040c861a7b159e3",
+       "object_sha256": "51b1860f390150a25addc4d8c8fcc8c4069f37990b756a1172d7f12e86b15e0a",
+       "response_sha256": "c6e755f09c8331752c4b9c24092ddfc068f173fa42e2c8271b1450130abf9298",
+       "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d"
+      }
+     ]
+    },
+    "5": {
+     "role": "miner-base (baseline)",
+     "hotkey": "5DvrSoEUFHdnC74TCeW9vgdm441sqpumx1SX8V6apvghvGej",
+     "tasks": 8,
+     "exact": 0,
+     "m_at_least_0_9": 0,
+     "paid_tasks": 0,
+     "best_m": 0.106796,
+     "mean_m": 0.068246,
+     "B": 0.0,
+     "S_running": 0.0,
+     "q": 0.0,
+     "weight": 0.0,
+     "verdicts": [
+      {
+       "task_id": "54304fa1ab9c92af2c8c7692",
+       "tier": "O2",
+       "instruction_count": 390,
+       "exact": false,
+       "m": 0.061538,
+       "s": 0.0,
+       "w": 29.622626,
+       "reject_reason": null,
+       "status": "judged",
+       "settled": null,
+       "answer_block": 8713535,
+       "deadline_block": 8713720,
+       "source_sha256": "d9ea541dcebd8464e881ed840dc99f9d617a0740ec41e7aff00bdbb9b6811598",
+       "object_sha256": "7599a5273aee927db3fb6fc10f2bb65463ce0d9ef77357dd7210e39172bec7c1",
+       "response_sha256": "ef7a291ee1148facd59f02b0c49e1502e43e768af34f402a20d2b43115676cea",
+       "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d"
+      },
+      {
+       "task_id": "6f854c49dc34986cf89d3677",
+       "tier": "O2",
+       "instruction_count": 461,
+       "exact": false,
+       "m": 0.045553,
+       "s": 0.0,
+       "w": 32.206366,
+       "reject_reason": null,
+       "status": "judged",
+       "settled": null,
+       "answer_block": 8713535,
+       "deadline_block": 8713720,
+       "source_sha256": "53a9ebd134fce7a147a09042be277e84b192cd6f08e6da9c92623d4c611a45b3",
+       "object_sha256": "d71c973b6392c7375d6c9fe8e0907fb53ac91b848ea8359d4c42d22366ee63be",
+       "response_sha256": "ef7a291ee1148facd59f02b0c49e1502e43e768af34f402a20d2b43115676cea",
+       "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d"
+      },
+      {
+       "task_id": "c40c17f7288560978ff3be85",
+       "tier": "O1",
+       "instruction_count": 206,
+       "exact": false,
+       "m": 0.106796,
+       "s": 0.0,
+       "w": 14.3527,
+       "reject_reason": null,
+       "status": "judged",
+       "settled": null,
+       "answer_block": 8713535,
+       "deadline_block": 8713720,
+       "source_sha256": "54cd8a607794f370c93db9f30f4d0e43da080d3fae412d947d785baf50245c53",
+       "object_sha256": "4e177794d58e309f15385a0fbac0802254bcf9ccbe3380f5f9cd83f3f2e967d0",
+       "response_sha256": "ef7a291ee1148facd59f02b0c49e1502e43e768af34f402a20d2b43115676cea",
+       "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d"
+      },
+      {
+       "task_id": "f852784527cd1deb562e5796",
+       "tier": "O2",
+       "instruction_count": 480,
+       "exact": false,
+       "m": 0.025,
+       "s": 0.0,
+       "w": 32.863353,
+       "reject_reason": null,
+       "status": "judged",
+       "settled": null,
+       "answer_block": 8713535,
+       "deadline_block": 8713720,
+       "source_sha256": "c9ee1a455b14f856d726b830d386b92a39d38c6777468660ca4dc18bdcee665e",
+       "object_sha256": "f706b98a0191c766bd8c30c8be952f1ae48fae21873d9fa5ad4e9731d7cd9ca1",
+       "response_sha256": "ef7a291ee1148facd59f02b0c49e1502e43e768af34f402a20d2b43115676cea",
+       "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d"
+      },
+      {
+       "task_id": "8ec6fc9c65ab0ae156cf899c",
+       "tier": "Os",
+       "instruction_count": 365,
+       "exact": false,
+       "m": 0.052055,
+       "s": 0.0,
+       "w": 28.65746,
+       "reject_reason": null,
+       "status": "judged",
+       "settled": null,
+       "answer_block": 8713535,
+       "deadline_block": 8713720,
+       "source_sha256": "b55c0d7f229d3d7bd142eb3454eb0664a7a0104180328e87ad693db2456807b3",
+       "object_sha256": "1e6011daf2bc8cb3ecff87764104613fd7ccadfed0c015476eb8f7706394f1f4",
+       "response_sha256": "ef7a291ee1148facd59f02b0c49e1502e43e768af34f402a20d2b43115676cea",
+       "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d"
+      },
+      {
+       "task_id": "905949a838de5b63b0d4ad90",
+       "tier": "O2",
+       "instruction_count": 238,
+       "exact": false,
+       "m": 0.079832,
+       "s": 0.0,
+       "w": 23.140873,
+       "reject_reason": null,
+       "status": "judged",
+       "settled": null,
+       "answer_block": 8713535,
+       "deadline_block": 8713720,
+       "source_sha256": "cc71fc70f1bfb84c421b1eba5e1cf775a76f4c53a65d3428b8db018c673704e9",
+       "object_sha256": "b4fa708e383b9b09db5ebab0e389884bebc7fd2ea35615badf46a8746a697eb5",
+       "response_sha256": "ef7a291ee1148facd59f02b0c49e1502e43e768af34f402a20d2b43115676cea",
+       "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d"
+      },
+      {
+       "task_id": "1aace84462ed5cb5f203a078",
+       "tier": "Os",
+       "instruction_count": 479,
+       "exact": false,
+       "m": 0.091858,
+       "s": 0.0,
+       "w": 32.829103,
+       "reject_reason": null,
+       "status": "judged",
+       "settled": null,
+       "answer_block": 8713535,
+       "deadline_block": 8713720,
+       "source_sha256": "5cdf99b2fd3395b7003374396859f3a36e35451a79d4af6a17cd1ee19f644ff3",
+       "object_sha256": "fa546948a514e947bffbfa3fdaa5c83fa56d61ba1a1fc36287595f3153b8ca58",
+       "response_sha256": "ef7a291ee1148facd59f02b0c49e1502e43e768af34f402a20d2b43115676cea",
+       "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d"
+      },
+      {
+       "task_id": "b7ca26addc1ed54d9b5d4999",
+       "tier": "O2",
+       "instruction_count": 588,
+       "exact": false,
+       "m": 0.083333,
+       "s": 0.0,
+       "w": 36.373067,
+       "reject_reason": null,
+       "status": "judged",
+       "settled": null,
+       "answer_block": 8713535,
+       "deadline_block": 8713720,
+       "source_sha256": "ea6ca4653ce5d67c3717e6b51af43fc76abea38313f5b6b03e9081d26058216c",
+       "object_sha256": "fd2f7dbdf5ff4742609999fddb81d9ebcb7476de8eda62b7f936d25ed17fa7ec",
+       "response_sha256": "ef7a291ee1148facd59f02b0c49e1502e43e768af34f402a20d2b43115676cea",
+       "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d"
+      }
+     ]
+    },
+    "6": {
+     "role": "miner-null (contrast)",
+     "hotkey": "5CvkexWT9M3krs7zBMB9xFexi9QSY22GascqnHBeBR6Qaph7",
+     "tasks": 8,
+     "exact": 0,
+     "m_at_least_0_9": 0,
+     "paid_tasks": 0,
+     "best_m": 0.0,
+     "mean_m": 0.0,
+     "B": 0.0,
+     "S_running": 0.0,
+     "q": 0.0,
+     "weight": 0.0,
+     "verdicts": [
+      {
+       "task_id": "100ea061074e6b9c029379d8",
+       "tier": "O2",
+       "instruction_count": 567,
+       "exact": false,
+       "m": 0.0,
+       "s": 0.0,
+       "w": 35.717643,
+       "reject_reason": "compile_error",
+       "status": "judged",
+       "settled": null,
+       "answer_block": 8713503,
+       "deadline_block": 8713720,
+       "source_sha256": "0585a31976784632a733d1713e644d6ee641c5f16de9c621af0c3cf1aad7a6b3",
+       "object_sha256": "3b3af4a878eca563c493494c61f91627f1da3df409ab70c5c0d809a947ea031b",
+       "response_sha256": "a915fa0894cb11695e0764469efd170b5a4d97d9efef4965158ff41805916064",
+       "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d"
+      },
+      {
+       "task_id": "cac3220a7c82f84a723f6248",
+       "tier": "O2",
+       "instruction_count": 197,
+       "exact": false,
+       "m": 0.0,
+       "s": 0.0,
+       "w": 21.053503,
+       "reject_reason": "compile_error",
+       "status": "judged",
+       "settled": null,
+       "answer_block": 8713503,
+       "deadline_block": 8713720,
+       "source_sha256": "a79026e33ea6cd245cb596176ee58ba911c82c2a6e950a1fc7adfaeeca656a31",
+       "object_sha256": "99e947d49b5fc80fb8340e3979c84a27cbf1873e26cc744a28b7aacc0bb2a9ee",
+       "response_sha256": "a915fa0894cb11695e0764469efd170b5a4d97d9efef4965158ff41805916064",
+       "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d"
+      },
+      {
+       "task_id": "cb309f0aedc777bd91edd0a3",
+       "tier": "Os",
+       "instruction_count": 401,
+       "exact": false,
+       "m": 0.0,
+       "s": 0.0,
+       "w": 30.037477,
+       "reject_reason": "compile_error",
+       "status": "judged",
+       "settled": null,
+       "answer_block": 8713503,
+       "deadline_block": 8713720,
+       "source_sha256": "c4df4c5ab1471a04be1f8d7247d3e205ec7f31e0ffb8feeadbe816b36b0876c5",
+       "object_sha256": "bb16745aca5e0dd6dbad7fedb08fb203d7d185e3a44140d64455a8e127584628",
+       "response_sha256": "a915fa0894cb11695e0764469efd170b5a4d97d9efef4965158ff41805916064",
+       "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d"
+      },
+      {
+       "task_id": "09aec4883a78f77305a9a9c0",
+       "tier": "O2",
+       "instruction_count": 190,
+       "exact": false,
+       "m": 0.0,
+       "s": 0.0,
+       "w": 20.676073,
+       "reject_reason": "compile_error",
+       "status": "judged",
+       "settled": null,
+       "answer_block": 8713503,
+       "deadline_block": 8713720,
+       "source_sha256": "d38036853d9ba457803d4a8b8347c700026c0916bce2a9d6c9009a57ea1db995",
+       "object_sha256": "441692cabd0bdf0e8aa887848c1a51b9c519413b91a0ccfd9a9b85bf80ee235d",
+       "response_sha256": "a915fa0894cb11695e0764469efd170b5a4d97d9efef4965158ff41805916064",
+       "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d"
+      },
+      {
+       "task_id": "499eb39e4192adf07096fe41",
+       "tier": "O1",
+       "instruction_count": 253,
+       "exact": false,
+       "m": 0.0,
+       "s": 0.0,
+       "w": 15.905974,
+       "reject_reason": "compile_error",
+       "status": "judged",
+       "settled": null,
+       "answer_block": 8713503,
+       "deadline_block": 8713720,
+       "source_sha256": "16c3e3899dead8bd577de2dd21c62696bba09728af2c0898049ee4248ef15f1f",
+       "object_sha256": "96b4dee5001a7bc49199a3e8330c4c3ec4d6dc223a9cba656b9ba5735cbd7b9f",
+       "response_sha256": "a915fa0894cb11695e0764469efd170b5a4d97d9efef4965158ff41805916064",
+       "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d"
+      },
+      {
+       "task_id": "489376fe1686e7766cc5f5bc",
+       "tier": "O2",
+       "instruction_count": 527,
+       "exact": false,
+       "m": 0.0,
+       "s": 0.0,
+       "w": 34.434721,
+       "reject_reason": "compile_error",
+       "status": "judged",
+       "settled": null,
+       "answer_block": 8713503,
+       "deadline_block": 8713720,
+       "source_sha256": "ef267a57bfb215031d02612813a5f7c28cf672fadcf646e4e79049b7e550b211",
+       "object_sha256": "a3e85bbaec9cd22d1749ec1b71b139501e24b2e3175b54af3a86bf7dff2cb058",
+       "response_sha256": "a915fa0894cb11695e0764469efd170b5a4d97d9efef4965158ff41805916064",
+       "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d"
+      },
+      {
+       "task_id": "d8ce0a5e2efbf4c965dddb16",
+       "tier": "Os",
+       "instruction_count": 366,
+       "exact": false,
+       "m": 0.0,
+       "s": 0.0,
+       "w": 28.69669,
+       "reject_reason": "compile_error",
+       "status": "judged",
+       "settled": null,
+       "answer_block": 8713503,
+       "deadline_block": 8713720,
+       "source_sha256": "0be8d9685fcd069b695878be7c35a1f15a54be2092b8591fc00cf4882cacc69a",
+       "object_sha256": "66fcbb344b1b2fe8b4191f73d306b8873859f8b2043a4e69e13928876687abe1",
+       "response_sha256": "a915fa0894cb11695e0764469efd170b5a4d97d9efef4965158ff41805916064",
+       "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d"
+      },
+      {
+       "task_id": "d34d0013eb1adaf50d76f827",
+       "tier": "Os",
+       "instruction_count": 351,
+       "exact": false,
+       "m": 0.0,
+       "s": 0.0,
+       "w": 28.102491,
+       "reject_reason": "compile_error",
+       "status": "judged",
+       "settled": null,
+       "answer_block": 8713503,
+       "deadline_block": 8713720,
+       "source_sha256": "9e7be679a97c18b17324692cc94df9248ac934d412bea5cdefa00045c2267ccf",
+       "object_sha256": "30025eb7e0e1aabba09a33a7ceb8309d9566e8c43401c47a75616da3408e9f1a",
+       "response_sha256": "a915fa0894cb11695e0764469efd170b5a4d97d9efef4965158ff41805916064",
+       "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "validator": "5H6yjtZEmyPoo3FcVpc294rJR2YV7X7gHRf1hxDeZSsXgbZ4",
+   "epoch_start_block": 8713495,
+   "deadline_block": 8713720,
+   "config_hash": "11c16913c51b52bc5d877d4792fd30c2fa909a01824378e1e801603bf3348a01",
+   "weights": {
+    "0": 1.0
+   },
+   "utilisation": 0.0,
+   "scored": true,
+   "set_weights": {
+    "block": 8713495,
+    "extrinsic": "8713608-0007",
+    "success": true,
+    "message": "Success"
+   },
+   "pool_remaining": 0,
+   "miners": {
+    "4": {
+     "role": "miner-floor hotkey running --strategy claude (Ghidra draft, Claude Opus 5.6 through the Claude Code CLI, local search)",
+     "hotkey": "5GnDgboHCpLc9MYYQhS6L7Myj38q3G1cW6b94h2Tjby85UBy",
+     "tasks": 8,
+     "exact": 0,
+     "m_at_least_0_9": 0,
+     "paid_tasks": 0,
+     "best_m": 0.846154,
+     "mean_m": 0.477263,
+     "B": 0.0,
+     "S_running": 0.0,
+     "q": 0.0,
+     "weight": 0.0,
+     "verdicts": [
+      {
+       "task_id": "31ec10b8d35864fd81cd9fb1",
+       "tier": "O2",
+       "instruction_count": 883,
+       "exact": false,
+       "m": 0.297848,
+       "s": 0.0,
+       "w": 44.572974,
+       "reject_reason": null,
+       "status": "judged",
+       "settled": null,
+       "answer_block": 8713591,
+       "deadline_block": 8713720,
+       "source_sha256": "b8513c265c7a7061ae494b4c9f94920b2f2efdf9d25d56aefbec30066084cd9b",
+       "object_sha256": "8449c7295ef8aea4f14e91ba9a992639fccb428b61fed0c96c51d67a5135169c",
+       "response_sha256": "3696c2cc5912318655e8f647f30cf9c5b08123df571c970b7223735bcab9abdc",
+       "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d"
+      },
+      {
+       "task_id": "f08c8be87ddcc3d74ddced94",
+       "tier": "O1",
+       "instruction_count": 965,
+       "exact": false,
+       "m": 0.266321,
+       "s": 0.0,
+       "w": 31.064449,
+       "reject_reason": null,
+       "status": "judged",
+       "settled": null,
+       "answer_block": 8713583,
+       "deadline_block": 8713720,
+       "source_sha256": "cd9d60f91046d7e1d7c7e5efa84be42fec1f6d1f07141b8c063bbcfe6d30ad3f",
+       "object_sha256": "817769881dc5aa2c86446478068299428cdf2581947631849aedc4ae5527d1d4",
+       "response_sha256": "beeffeff1b7fdfe36655145738c9680ad7b17cabcff9ecb6a3a66eb1612203e7",
+       "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d"
+      },
+      {
+       "task_id": "9f5e277276237884e0b1e420",
+       "tier": "Os",
+       "instruction_count": 403,
+       "exact": false,
+       "m": 0.218362,
+       "s": 0.0,
+       "w": 30.11229,
+       "reject_reason": null,
+       "status": "judged",
+       "settled": null,
+       "answer_block": 8713583,
+       "deadline_block": 8713720,
+       "source_sha256": "e67f82265640259796f40e96bc8b87e2f840b85ffadfc41355b7df1cff898bab",
+       "object_sha256": "c01f9eb865cd32a913c6e530e1f997af553148409500eb22528674ee912ec83f",
+       "response_sha256": "beeffeff1b7fdfe36655145738c9680ad7b17cabcff9ecb6a3a66eb1612203e7",
+       "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d"
+      },
+      {
+       "task_id": "216a18dff8e4774abce77efe",
+       "tier": "O1",
+       "instruction_count": 134,
+       "exact": false,
+       "m": 0.432836,
+       "s": 0.0,
+       "w": 11.575837,
+       "reject_reason": null,
+       "status": "judged",
+       "settled": null,
+       "answer_block": 8713607,
+       "deadline_block": 8713720,
+       "source_sha256": "435a4af85a740f4b452ab2b8f3d86a7f8fda9cdffb1ca6e6e80d825584ca34b2",
+       "object_sha256": "3a8f83e6ac6a595b32a92c1cd644b195db139ea97519b6c3e23eb2f9aa564928",
+       "response_sha256": "85f09dc944e768e75848b16c1f91b18696f4017c477b0230d3a6233d072fde53",
+       "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d"
+      },
+      {
+       "task_id": "00a23c7817d9236b68c70985",
+       "tier": "O1",
+       "instruction_count": 639,
+       "exact": false,
+       "m": 0.58216,
+       "s": 0.0,
+       "w": 25.278449,
+       "reject_reason": null,
+       "status": "judged",
+       "settled": null,
+       "answer_block": 8713599,
+       "deadline_block": 8713720,
+       "source_sha256": "a2b32ee7f83e47b7667ddf8bee3e43209b2fd874ad446e584c9992602b6c6ae5",
+       "object_sha256": "c058023329b89a11ea47705cd3ecd1750a86de4489e0ca20526da00a04e4957d",
+       "response_sha256": "799973c3cb992fbc47e7d729403f67f554bac72a87fbe7aa000d60b8aaccf928",
+       "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d"
+      },
+      {
+       "task_id": "ba9406f55207c345e328d8e5",
+       "tier": "Os",
+       "instruction_count": 248,
+       "exact": false,
+       "m": 0.548387,
+       "s": 0.0,
+       "w": 23.622024,
+       "reject_reason": null,
+       "status": "judged",
+       "settled": null,
+       "answer_block": 8713599,
+       "deadline_block": 8713720,
+       "source_sha256": "fc68068ab31e37454aba003c5a6ead88f06d79b47f7ed66d4de5b100d876aa65",
+       "object_sha256": "633b24dae7464be947e7bf7bec27dcc3bf9216f6c810f78d09cb2b5ea69610f9",
+       "response_sha256": "799973c3cb992fbc47e7d729403f67f554bac72a87fbe7aa000d60b8aaccf928",
+       "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d"
+      },
+      {
+       "task_id": "5a2966460ea3bba01123a746",
+       "tier": "Os",
+       "instruction_count": 361,
+       "exact": false,
+       "m": 0.626039,
+       "s": 0.0,
+       "w": 28.5,
+       "reject_reason": null,
+       "status": "judged",
+       "settled": null,
+       "answer_block": 8713591,
+       "deadline_block": 8713720,
+       "source_sha256": "ac4eab3b54f40866713ca24472a06abe1b3793b24239a14c6ed16ae374633724",
+       "object_sha256": "4e2fcb78ec75cd01794f05a9a07414f05af296fa6086cc129e07b225f5690a0c",
+       "response_sha256": "3696c2cc5912318655e8f647f30cf9c5b08123df571c970b7223735bcab9abdc",
+       "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d"
+      },
+      {
+       "task_id": "77694e29a20495af3fdfaaec",
+       "tier": "O2",
+       "instruction_count": 338,
+       "exact": false,
+       "m": 0.846154,
+       "s": 0.0,
+       "w": 27.577164,
+       "reject_reason": null,
+       "status": "judged",
+       "settled": null,
+       "answer_block": 8713607,
+       "deadline_block": 8713720,
+       "source_sha256": "3e023ec8e0d4f3704c2d1a9e59628da08f4be9f3e0c9127dd31b52590438a070",
+       "object_sha256": "04c95d169717e469c1aa0e03b858bc92ef6f366c603de0a2f1dda2351436c47d",
+       "response_sha256": "85f09dc944e768e75848b16c1f91b18696f4017c477b0230d3a6233d072fde53",
+       "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d"
+      }
+     ]
+    },
+    "5": {
+     "role": "miner-base (baseline)",
+     "hotkey": "5DvrSoEUFHdnC74TCeW9vgdm441sqpumx1SX8V6apvghvGej",
+     "tasks": 8,
+     "exact": 0,
+     "m_at_least_0_9": 0,
+     "paid_tasks": 0,
+     "best_m": 0.2,
+     "mean_m": 0.07646,
+     "B": 0.0,
+     "S_running": 0.0,
+     "q": 0.0,
+     "weight": 0.0,
+     "verdicts": [
+      {
+       "task_id": "28eb4237f77ce2d38fc4e42d",
+       "tier": "O1",
+       "instruction_count": 871,
+       "exact": false,
+       "m": 0.013777,
+       "s": 0.0,
+       "w": 29.512709,
+       "reject_reason": null,
+       "status": "judged",
+       "settled": null,
+       "answer_block": 8713535,
+       "deadline_block": 8713720,
+       "source_sha256": "5fe62592fb04c858d794b6e27241f716aedbcc1abc41e83cbf6cb91a68719643",
+       "object_sha256": "d2cf1c30c74e89ba416041253015ae73cf94e11fcf7785738fe2ce659e9459f0",
+       "response_sha256": "99398cad265248ffb099c96a0068cd6b63d5b967db1cc9d29354fccc67d8dfce",
+       "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d"
+      },
+      {
+       "task_id": "6f0e48157de30c4c464ebbc0",
+       "tier": "O2",
+       "instruction_count": 428,
+       "exact": false,
+       "m": 0.049065,
+       "s": 0.0,
+       "w": 31.032241,
+       "reject_reason": null,
+       "status": "judged",
+       "settled": null,
+       "answer_block": 8713535,
+       "deadline_block": 8713720,
+       "source_sha256": "c553e6c02e401fa335bf64cd09b47bb4faeb17cbf3276354e72cec52bd2bfdfa",
+       "object_sha256": "40c5b065499cfe260d452bdaeaf19a9bec8d8c62902643e76a740edeb7240c99",
+       "response_sha256": "99398cad265248ffb099c96a0068cd6b63d5b967db1cc9d29354fccc67d8dfce",
+       "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d"
+      },
+      {
+       "task_id": "2d07c98da29f34b872d123d5",
+       "tier": "O2",
+       "instruction_count": 892,
+       "exact": false,
+       "m": 0.033632,
+       "s": 0.0,
+       "w": 44.799554,
+       "reject_reason": null,
+       "status": "judged",
+       "settled": null,
+       "answer_block": 8713535,
+       "deadline_block": 8713720,
+       "source_sha256": "62bf3c245bd848805793c31986c0d768aa5555a953cb8d7677cd20fae3a864ae",
+       "object_sha256": "3cf48dcc694db8d4fc281e8b95333f9dcc4945b1fe1c05695777798c6f7151d4",
+       "response_sha256": "99398cad265248ffb099c96a0068cd6b63d5b967db1cc9d29354fccc67d8dfce",
+       "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d"
+      },
+      {
+       "task_id": "ffaf03f6b37da134e55bd4d0",
+       "tier": "O0",
+       "instruction_count": 780,
+       "exact": false,
+       "m": 0.023077,
+       "s": 0.0,
+       "w": 13.96424,
+       "reject_reason": null,
+       "status": "judged",
+       "settled": null,
+       "answer_block": 8713535,
+       "deadline_block": 8713720,
+       "source_sha256": "b0e52cd2e30a1630a1d4d56d8f0feb8b40802c31fbdcb92b647c76285a887815",
+       "object_sha256": "33d140947164ee428622585ea6dc29ea2655f9c112b4f5c17f1519c2a975e149",
+       "response_sha256": "99398cad265248ffb099c96a0068cd6b63d5b967db1cc9d29354fccc67d8dfce",
+       "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d"
+      },
+      {
+       "task_id": "30e53a8f775901e153b27025",
+       "tier": "O2",
+       "instruction_count": 262,
+       "exact": false,
+       "m": 0.091603,
+       "s": 0.0,
+       "w": 24.279621,
+       "reject_reason": null,
+       "status": "judged",
+       "settled": null,
+       "answer_block": 8713535,
+       "deadline_block": 8713720,
+       "source_sha256": "013f5c214eb5ead0bea0cb94370d7cb0413d795036ca774d8c06d86efe2d39ce",
+       "object_sha256": "08cb7de67bf459052dfc0dd82945a41ef1fc476fa03feed3201c3d9c44223f7b",
+       "response_sha256": "99398cad265248ffb099c96a0068cd6b63d5b967db1cc9d29354fccc67d8dfce",
+       "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d"
+      },
+      {
+       "task_id": "4d2f7acf2bd8d8070c8e50ce",
+       "tier": "O2",
+       "instruction_count": 260,
+       "exact": false,
+       "m": 0.2,
+       "s": 0.0,
+       "w": 24.186773,
+       "reject_reason": null,
+       "status": "judged",
+       "settled": null,
+       "answer_block": 8713535,
+       "deadline_block": 8713720,
+       "source_sha256": "ade7e4c98a6625a9916d7fe232b3505e6e012f59c5603ff3e07f9f92e3d61e80",
+       "object_sha256": "b4e7494a303f368e4a05700ae67136323743d99e33d179b6a7e0b39bb1414aee",
+       "response_sha256": "99398cad265248ffb099c96a0068cd6b63d5b967db1cc9d29354fccc67d8dfce",
+       "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d"
+      },
+      {
+       "task_id": "c07465308bb4b133e6fa4c59",
+       "tier": "O2",
+       "instruction_count": 542,
+       "exact": false,
+       "m": 0.02214,
+       "s": 0.0,
+       "w": 34.92134,
+       "reject_reason": null,
+       "status": "judged",
+       "settled": null,
+       "answer_block": 8713535,
+       "deadline_block": 8713720,
+       "source_sha256": "39d0b737a25435055102f3e1fde3340697c95730f13d0bd02fdb21b6410f96e8",
+       "object_sha256": "84d1b6696206b89c85b5a5144c54673acf8bf3428ded22f55da89db1ef2ad385",
+       "response_sha256": "99398cad265248ffb099c96a0068cd6b63d5b967db1cc9d29354fccc67d8dfce",
+       "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d"
+      },
+      {
+       "task_id": "b35b8c12256ea086bb075cec",
+       "tier": "O2",
+       "instruction_count": 768,
+       "exact": false,
+       "m": 0.178385,
+       "s": 0.0,
+       "w": 41.569219,
+       "reject_reason": null,
+       "status": "judged",
+       "settled": null,
+       "answer_block": 8713535,
+       "deadline_block": 8713720,
+       "source_sha256": "1a12ae36555e22a0418aa6835be356f5b4bb777358339e5ae54278e0841f5408",
+       "object_sha256": "08fe43e46eb683fd92ae69bfea70fbb09412fee132306f4c5b3248ca4c37655b",
+       "response_sha256": "99398cad265248ffb099c96a0068cd6b63d5b967db1cc9d29354fccc67d8dfce",
+       "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d"
+      }
+     ]
+    },
+    "6": {
+     "role": "miner-null (contrast)",
+     "hotkey": "5CvkexWT9M3krs7zBMB9xFexi9QSY22GascqnHBeBR6Qaph7",
+     "tasks": 8,
+     "exact": 0,
+     "m_at_least_0_9": 0,
+     "paid_tasks": 0,
+     "best_m": 0.0,
+     "mean_m": 0.0,
+     "B": 0.0,
+     "S_running": 0.0,
+     "q": 0.0,
+     "weight": 0.0,
+     "verdicts": [
+      {
+       "task_id": "87db940edec0e1e05ada55aa",
+       "tier": "Os",
+       "instruction_count": 578,
+       "exact": false,
+       "m": 0.0,
+       "s": 0.0,
+       "w": 36.062446,
+       "reject_reason": "compile_error",
+       "status": "judged",
+       "settled": null,
+       "answer_block": 8713503,
+       "deadline_block": 8713720,
+       "source_sha256": "66a7eb01a5134b8f9653d0e230c32b952093f9dfbfd5b77184135a7529fa7827",
+       "object_sha256": "34ffc374ba76a3cbeb4fda9aecca5f563ab7d0ebc6bd7b51b4cdb57d9e9dbdc5",
+       "response_sha256": "22c085cdd6b7d863f7e772d9f1b0d8cda80a6103e00f845f603875ab5a0625fd",
+       "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d"
+      },
+      {
+       "task_id": "03e65c76b59fadde03ae8dfc",
+       "tier": "O0",
+       "instruction_count": 916,
+       "exact": false,
+       "m": 0.0,
+       "s": 0.0,
+       "w": 15.132746,
+       "reject_reason": "compile_error",
+       "status": "judged",
+       "settled": null,
+       "answer_block": 8713503,
+       "deadline_block": 8713720,
+       "source_sha256": "670eed6dd047aa5a4ce2f11570d31c45bce781116f28537a1f1d3d0d9183686b",
+       "object_sha256": "b55b55b62665c292188bbc73f78328763228076b8ef8ff02a67dc8aa1f70e072",
+       "response_sha256": "22c085cdd6b7d863f7e772d9f1b0d8cda80a6103e00f845f603875ab5a0625fd",
+       "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d"
+      },
+      {
+       "task_id": "a76c1928ca406fdde93b34a5",
+       "tier": "O2",
+       "instruction_count": 664,
+       "exact": false,
+       "m": 0.0,
+       "s": 0.0,
+       "w": 38.652296,
+       "reject_reason": "compile_error",
+       "status": "judged",
+       "settled": null,
+       "answer_block": 8713503,
+       "deadline_block": 8713720,
+       "source_sha256": "9a4f3a2841080c56ce56860240ac3e4f174c690cda768930ec66916e450200d9",
+       "object_sha256": "27441e0d200fad9a51b71d1df78fe533ca39cd2f9893b067169eb5188589b9d3",
+       "response_sha256": "22c085cdd6b7d863f7e772d9f1b0d8cda80a6103e00f845f603875ab5a0625fd",
+       "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d"
+      },
+      {
+       "task_id": "b870410cb449a8e24130ba3c",
+       "tier": "O1",
+       "instruction_count": 707,
+       "exact": false,
+       "m": 0.0,
+       "s": 0.0,
+       "w": 26.589472,
+       "reject_reason": "compile_error",
+       "status": "judged",
+       "settled": null,
+       "answer_block": 8713503,
+       "deadline_block": 8713720,
+       "source_sha256": "818a8306ed2af84668ce51654569ccc59c5cbbe93b1ce053f72b4156f9c25449",
+       "object_sha256": "e2554f8f101601b8993e4693eafe8152ab30e82c05bc0e6ddef41111edc17f10",
+       "response_sha256": "22c085cdd6b7d863f7e772d9f1b0d8cda80a6103e00f845f603875ab5a0625fd",
+       "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d"
+      },
+      {
+       "task_id": "aaa26be63b5715871d25d89f",
+       "tier": "O2",
+       "instruction_count": 432,
+       "exact": false,
+       "m": 0.0,
+       "s": 0.0,
+       "w": 31.176915,
+       "reject_reason": "compile_error",
+       "status": "judged",
+       "settled": null,
+       "answer_block": 8713503,
+       "deadline_block": 8713720,
+       "source_sha256": "71df2efb4951cd07c28de9cebf7c76bb9e0449021190a63eb817b0c318bf2e4d",
+       "object_sha256": "3fc57e6cc63bc44d122392f2762fd029fcd7e5653effb04b6bab3943b9ec2efe",
+       "response_sha256": "22c085cdd6b7d863f7e772d9f1b0d8cda80a6103e00f845f603875ab5a0625fd",
+       "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d"
+      },
+      {
+       "task_id": "776b2741724f21f851c60bf7",
+       "tier": "O1",
+       "instruction_count": 311,
+       "exact": false,
+       "m": 0.0,
+       "s": 0.0,
+       "w": 17.635192,
+       "reject_reason": "compile_error",
+       "status": "judged",
+       "settled": null,
+       "answer_block": 8713503,
+       "deadline_block": 8713720,
+       "source_sha256": "bdab29920f701a82745ea651d2d5d647fcf8b590aacdd07afefaf5c565371e63",
+       "object_sha256": "4c9447183b6c8fded39095241a53a3c4c386eda8ce30e1ba88bc762354e58eea",
+       "response_sha256": "22c085cdd6b7d863f7e772d9f1b0d8cda80a6103e00f845f603875ab5a0625fd",
+       "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d"
+      },
+      {
+       "task_id": "4d570a45044723a5d448e8fe",
+       "tier": "O1",
+       "instruction_count": 191,
+       "exact": false,
+       "m": 0.0,
+       "s": 0.0,
+       "w": 13.820275,
+       "reject_reason": "compile_error",
+       "status": "judged",
+       "settled": null,
+       "answer_block": 8713503,
+       "deadline_block": 8713720,
+       "source_sha256": "10c6583b7c01c701d5fb371d8a7a3673dc6b0c52d8a178b4b01e6250c51078e3",
+       "object_sha256": "d21a57e34fa9a0b01c1ad5aebfb5947f0094e9d98c44f5f67df097e5ea202892",
+       "response_sha256": "22c085cdd6b7d863f7e772d9f1b0d8cda80a6103e00f845f603875ab5a0625fd",
+       "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d"
+      },
+      {
+       "task_id": "71355f4025c46d972f1fb64f",
+       "tier": "O1",
+       "instruction_count": 707,
+       "exact": false,
+       "m": 0.0,
+       "s": 0.0,
+       "w": 26.589472,
+       "reject_reason": "compile_error",
+       "status": "judged",
+       "settled": null,
+       "answer_block": 8713503,
+       "deadline_block": 8713720,
+       "source_sha256": "00b49093a4ac7f12f70f7a6962b14b1a9c0eccb90a2a437020ca4ad166745947",
+       "object_sha256": "c6b66388dbfd9268f69eab47ad95613a32252a60717f59c5bc5f4cd38abe666c",
+       "response_sha256": "22c085cdd6b7d863f7e772d9f1b0d8cda80a6103e00f845f603875ab5a0625fd",
+       "checker_version": "kober-checker/0.1.0+py3.13+gcc-13.3.0-16-x86_64-linux-gnu+2d48eb2fa7e9+38f770e09f5d"
+      }
+     ]
+    }
+   }
+  }
+ ],
+ "llm_spend": null,
+ "llm_api_usd": 0.0,
+ "llm_tasks": [
+  {
+   "task_id": "e2dffd6ef03faaac302f7e4a",
+   "tier": "Os",
+   "exact": true,
+   "m": 1.0,
+   "stage": "model:2",
+   "rounds": 3,
+   "evals": 338,
+   "usd": 0.0,
+   "prompt_tokens": 80030,
+   "completion_tokens": 6269,
+   "reasoning_tokens": 16233,
+   "seconds": 238.42,
+   "fell_back_to_floor": false,
+   "model": "claude-opus-5-6",
+   "error": null,
+   "trace": [
+    {
+     "round": "draft",
+     "chars": 4306
+    },
+    {
+     "round": 0,
+     "m": 0.8518518518518519,
+     "reject_reason": null,
+     "seconds": 115.5
+    },
+    {
+     "round": "polish",
+     "m": 0.9777777777777777,
+     "evals": 168
+    },
+    {
+     "round": "polish",
+     "m": 0.937037037037037,
+     "evals": 165
+    },
+    {
+     "round": 1,
+     "m": 0.9296296296296296,
+     "reject_reason": null,
+     "seconds": 213.4
+    },
+    {
+     "round": 2,
+     "m": 1.0,
+     "reject_reason": null,
+     "seconds": 238.2
+    }
+   ]
+  },
+  {
+   "task_id": "a1490f6e4bee0da876435c36",
+   "tier": "O0",
+   "exact": false,
+   "m": 0.0,
+   "stage": "none",
+   "rounds": 0,
+   "evals": 0,
+   "usd": 0.0,
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "reasoning_tokens": 0,
+   "seconds": 241.44,
+   "fell_back_to_floor": true,
+   "model": "claude-opus-5-6",
+   "error": "ModelDeclined: a safety check stopped the reply, and none followed in 240s",
+   "trace": [
+    {
+     "round": "draft",
+     "chars": 7385
+    },
+    {
+     "round": 0,
+     "error": "ModelDeclined: a safety check stopped the reply, and none followed in 240s"
+    },
+    {
+     "round": "safety_stops",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "task_id": "ecb97343d210423170eeecc1",
+   "tier": "O0",
+   "exact": false,
+   "m": 0.0,
+   "stage": "none",
+   "rounds": 0,
+   "evals": 0,
+   "usd": 0.0,
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "reasoning_tokens": 0,
+   "seconds": 242.79,
+   "fell_back_to_floor": true,
+   "model": "claude-opus-5-6",
+   "error": "ModelDeclined: a safety check stopped the reply, and none followed in 240s",
+   "trace": [
+    {
+     "round": "draft",
+     "chars": 8663
+    },
+    {
+     "round": 0,
+     "error": "ModelDeclined: a safety check stopped the reply, and none followed in 240s"
+    },
+    {
+     "round": "safety_stops",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "task_id": "eda4027e4d64e1f8bd0541f8",
+   "tier": "O2",
+   "exact": false,
+   "m": 0.0,
+   "stage": "none",
+   "rounds": 0,
+   "evals": 0,
+   "usd": 0.0,
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "reasoning_tokens": 0,
+   "seconds": 241.29,
+   "fell_back_to_floor": true,
+   "model": "claude-opus-5-6",
+   "error": "ModelDeclined: a safety check stopped the reply, and none followed in 240s",
+   "trace": [
+    {
+     "round": "draft",
+     "chars": 6254
+    },
+    {
+     "round": 0,
+     "error": "ModelDeclined: a safety check stopped the reply, and none followed in 240s"
+    },
+    {
+     "round": "safety_stops",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "task_id": "40bbf97221f4dba383ca5e19",
+   "tier": "O2",
+   "exact": false,
+   "m": 0.0,
+   "stage": "none",
+   "rounds": 0,
+   "evals": 0,
+   "usd": 0.0,
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "reasoning_tokens": 0,
+   "seconds": 242.9,
+   "fell_back_to_floor": true,
+   "model": "claude-opus-5-6",
+   "error": "ModelDeclined: a safety check stopped the reply, and none followed in 240s",
+   "trace": [
+    {
+     "round": "draft",
+     "chars": 7240
+    },
+    {
+     "round": 0,
+     "error": "ModelDeclined: a safety check stopped the reply, and none followed in 240s"
+    },
+    {
+     "round": "safety_stops",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "task_id": "12e56984a03b7d3f24923565",
+   "tier": "O1",
+   "exact": false,
+   "m": 0.0,
+   "stage": "none",
+   "rounds": 0,
+   "evals": 0,
+   "usd": 0.0,
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "reasoning_tokens": 0,
+   "seconds": 242.98,
+   "fell_back_to_floor": true,
+   "model": "claude-opus-5-6",
+   "error": "ModelDeclined: a safety check stopped the reply, and none followed in 240s",
+   "trace": [
+    {
+     "round": "draft",
+     "chars": 6585
+    },
+    {
+     "round": 0,
+     "error": "ModelDeclined: a safety check stopped the reply, and none followed in 240s"
+    },
+    {
+     "round": "safety_stops",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "task_id": "6bb74de46e338728d1b102ad",
+   "tier": "O1",
+   "exact": false,
+   "m": 0.0,
+   "stage": "none",
+   "rounds": 0,
+   "evals": 0,
+   "usd": 0.0,
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "reasoning_tokens": 0,
+   "seconds": 245.76,
+   "fell_back_to_floor": true,
+   "model": "claude-opus-5-6",
+   "error": "ModelDeclined: a safety check stopped the reply, and none followed in 240s",
+   "trace": [
+    {
+     "round": "draft",
+     "chars": 6767
+    },
+    {
+     "round": 0,
+     "error": "ModelDeclined: a safety check stopped the reply, and none followed in 240s"
+    },
+    {
+     "round": "safety_stops",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "task_id": "f08c8be87ddcc3d74ddced94",
+   "tier": "O1",
+   "exact": false,
+   "m": 0.0,
+   "stage": "none",
+   "rounds": 0,
+   "evals": 0,
+   "usd": 0.0,
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "reasoning_tokens": 0,
+   "seconds": 242.4,
+   "fell_back_to_floor": true,
+   "model": "claude-opus-5-6",
+   "error": "ModelDeclined: a safety check stopped the reply, and none followed in 240s",
+   "trace": [
+    {
+     "round": "draft",
+     "chars": 13652
+    },
+    {
+     "round": 0,
+     "error": "ModelDeclined: a safety check stopped the reply, and none followed in 240s"
+    },
+    {
+     "round": "safety_stops",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "task_id": "9f5e277276237884e0b1e420",
+   "tier": "Os",
+   "exact": false,
+   "m": 0.0,
+   "stage": "none",
+   "rounds": 0,
+   "evals": 0,
+   "usd": 0.0,
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "reasoning_tokens": 0,
+   "seconds": 241.05,
+   "fell_back_to_floor": true,
+   "model": "claude-opus-5-6",
+   "error": "ModelDeclined: a safety check stopped the reply, and none followed in 240s",
+   "trace": [
+    {
+     "round": "draft",
+     "chars": 7995
+    },
+    {
+     "round": 0,
+     "error": "ModelDeclined: a safety check stopped the reply, and none followed in 240s"
+    },
+    {
+     "round": "safety_stops",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "task_id": "31ec10b8d35864fd81cd9fb1",
+   "tier": "O2",
+   "exact": false,
+   "m": 0.0,
+   "stage": "none",
+   "rounds": 0,
+   "evals": 0,
+   "usd": 0.0,
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "reasoning_tokens": 0,
+   "seconds": 254.03,
+   "fell_back_to_floor": true,
+   "model": "claude-opus-5-6",
+   "error": "ModelDeclined: a safety check stopped the reply, and none followed in 240s",
+   "trace": [
+    {
+     "round": "draft",
+     "chars": 17084
+    },
+    {
+     "round": 0,
+     "error": "ModelDeclined: a safety check stopped the reply, and none followed in 240s"
+    },
+    {
+     "round": "safety_stops",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "task_id": "5a2966460ea3bba01123a746",
+   "tier": "Os",
+   "exact": false,
+   "m": 0.0,
+   "stage": "none",
+   "rounds": 0,
+   "evals": 0,
+   "usd": 0.0,
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "reasoning_tokens": 0,
+   "seconds": 41.0,
+   "fell_back_to_floor": true,
+   "model": "claude-opus-5-6",
+   "error": "ModelDeclined: the model declined this task",
+   "trace": [
+    {
+     "round": "draft",
+     "chars": 9303
+    },
+    {
+     "round": 0,
+     "error": "ModelDeclined: the model declined this task"
+    },
+    {
+     "round": "safety_stops",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "task_id": "ba9406f55207c345e328d8e5",
+   "tier": "Os",
+   "exact": false,
+   "m": 0.0,
+   "stage": "none",
+   "rounds": 0,
+   "evals": 0,
+   "usd": 0.0,
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "reasoning_tokens": 0,
+   "seconds": 240.5,
+   "fell_back_to_floor": true,
+   "model": "claude-opus-5-6",
+   "error": "ModelDeclined: a safety check stopped the reply, and none followed in 240s",
+   "trace": [
+    {
+     "round": "draft",
+     "chars": 3720
+    },
+    {
+     "round": 0,
+     "error": "ModelDeclined: a safety check stopped the reply, and none followed in 240s"
+    },
+    {
+     "round": "safety_stops",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "task_id": "00a23c7817d9236b68c70985",
+   "tier": "O1",
+   "exact": false,
+   "m": 0.0,
+   "stage": "none",
+   "rounds": 0,
+   "evals": 0,
+   "usd": 0.0,
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "reasoning_tokens": 0,
+   "seconds": 240.59,
+   "fell_back_to_floor": true,
+   "model": "claude-opus-5-6",
+   "error": "ModelDeclined: a safety check stopped the reply, and none followed in 240s",
+   "trace": [
+    {
+     "round": "draft",
+     "chars": 10508
+    },
+    {
+     "round": 0,
+     "error": "ModelDeclined: a safety check stopped the reply, and none followed in 240s"
+    },
+    {
+     "round": "safety_stops",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "task_id": "216a18dff8e4774abce77efe",
+   "tier": "O1",
+   "exact": false,
+   "m": 0.432836,
+   "stage": "model:2",
+   "rounds": 5,
+   "evals": 5,
+   "usd": 0.0,
+   "prompt_tokens": 175996,
+   "completion_tokens": 5474,
+   "reasoning_tokens": 31069,
+   "seconds": 480.26,
+   "fell_back_to_floor": false,
+   "model": "claude-opus-5-6",
+   "error": "CallTimeout: no time left for a model call: claude call stopped after 46s at effort medium",
+   "trace": [
+    {
+     "round": "draft",
+     "chars": 1009
+    },
+    {
+     "round": 0,
+     "m": 0.11194029850746268,
+     "reject_reason": null,
+     "seconds": 126.6
+    },
+    {
+     "round": 1,
+     "m": 0.302158273381295,
+     "reject_reason": null,
+     "seconds": 309.8
+    },
+    {
+     "round": 2,
+     "m": 0.4328358208955224,
+     "reject_reason": null,
+     "seconds": 371.2
+    },
+    {
+     "round": 3,
+     "m": 0.34042553191489366,
+     "reject_reason": null,
+     "seconds": 399.3
+    },
+    {
+     "round": 4,
+     "m": 0.4328358208955224,
+     "reject_reason": null,
+     "seconds": 434.0
+    },
+    {
+     "round": 5,
+     "error": "CallTimeout: no time left for a model call: claude call stopped after 46s at effort medium"
+    }
+   ]
+  },
+  {
+   "task_id": "77694e29a20495af3fdfaaec",
+   "tier": "O2",
+   "exact": false,
+   "m": 0.0,
+   "stage": "none",
+   "rounds": 0,
+   "evals": 0,
+   "usd": 0.0,
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "reasoning_tokens": 0,
+   "seconds": 240.67,
+   "fell_back_to_floor": true,
+   "model": "claude-opus-5-6",
+   "error": "ModelDeclined: a safety check stopped the reply, and none followed in 240s",
+   "trace": [
+    {
+     "round": "draft",
+     "chars": 5596
+    },
+    {
+     "round": 0,
+     "error": "ModelDeclined: a safety check stopped the reply, and none followed in 240s"
+    },
+    {
+     "round": "safety_stops",
+     "count": 1
+    }
+   ]
+  }
+ ],
+ "reveal": {
+  "network": "test",
+  "netuid": 691,
+  "round": 277,
+  "checked_at_block": 8713617,
+  "commits": [
+   {
+    "uid": 2,
+    "extrinsic": "8713569-0006",
+    "block": 8713569,
+    "block_hash": "0x3e40f9f5095014318e4039006a9e09f2c8085c6c78289bc46e740a83c1ee4ee0",
+    "hotkey": "5EL3YJ71v3c86uDbW1ekyFg3KyiQbVZNig3mTGHiRwSfZRDF",
+    "commit_hash": "0x8ab39bbeb6ca1dbaef7e57482315c706ea8eade57b8ce0d8f68a5e329691843f",
+    "reveal_round": 35035719,
+    "success": true,
+    "extrinsic_hash": "0x436f3f24489fb130e26e0a27a71e7501c0d19ea6cc5f017199c4e1c050aaa620"
+   },
+   {
+    "uid": 3,
+    "extrinsic": "8713608-0007",
+    "block": 8713608,
+    "block_hash": "0x87fbb80dccff2dee40a89038b582b553f80113209894a13584f2c92f9e694191",
+    "hotkey": "5H6yjtZEmyPoo3FcVpc294rJR2YV7X7gHRf1hxDeZSsXgbZ4",
+    "commit_hash": "0x38b6c517bdf7c00e71742ca45a23c210169ce5eb32355a1925091e317c90793d",
+    "reveal_round": 35035721,
+    "success": true,
+    "extrinsic_hash": "0xa37aba9415af8bebabccaa8c87e9fc3edca6b3f6fe0d5794aacf670a65a0fdb3"
+   }
+  ],
+  "epoch_step_block": null,
+  "reveals": {},
+  "revealed": false,
+  "incentive": [
+   65535,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "dividends": [
+   0,
+   0,
+   34056,
+   31478,
+   0,
+   0,
+   0
+  ],
+  "emission": [
+   147600824040,
+   0,
+   76703800620,
+   70897023350,
+   0,
+   0,
+   0
+  ],
+  "lastupdate": [
+   8614210,
+   8614496,
+   8713569,
+   8713608,
+   8657380,
+   8657384,
+   8657388
+  ]
+ },
+ "notes": []
+}

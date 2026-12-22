@@ -21,8 +21,11 @@ Node 20 or newer. No environment variables.
 The page reads typed JSON from `data/`. The schema is in `lib/types.ts`.
 
 - `data/hash31.json`: a `Pair`. Generated, never hand-edited.
-- `data/testnet.json`: `{ "match": null }` until the subnet is registered on
-  testnet and a miner lands a match. The page shows an empty state until then.
+- `data/testnet.json`: the scored rounds on NetUID 691, the round the page
+  features, and the live exact match with the command that re-checks it.
+  Written by `scripts/make_testnet.py` from the validators' records and
+  read-only chain queries (`../scripts/testnet/reveal_events.py`,
+  `snapshot.py`). Never hand-edited.
 
 `lib/data.ts` fails the build if a pair's `target_sha256` is not the sha256
 of `target_hex`, if its instruction bytes do not concatenate to `target_hex`,

@@ -123,12 +123,12 @@ by padding instruction counts. What it says about this miner: the first live rou
 the line and were not; the honest objective scores 0.08–0.70 on the same kind of task.
 
 
-## Claude Code CLI miner (offline runner only)
+## Claude Code CLI miner
 
-`python -m kober.agent.run --backend claude`. The same loop as the agent above, with `claude -p` (model
-`claude-opus-5-6`) on the operator's own subscription login in place of a metered API, so a call costs $0.00. It is
-not a subnet strategy yet: `--strategy agent` still means the metered miner. Code: `kober/agent/claude_cli.py`,
-`kober/agent/polish.py`, `claude_miner` in `kober/agent/miner.py`.
+`--strategy claude` on the subnet, `python -m kober.agent.run --backend claude` offline. The same loop as the agent above, with `claude -p` (model
+`claude-opus-5-6`) on the operator's own subscription login in place of a metered API, so a call costs $0.00.
+`--strategy agent` still means the metered miner. Code: `kober/agent/claude_cli.py`, `kober/agent/polish.py`,
+`claude_miner` in `kober/agent/miner.py`, `subnet/kober_subnet/miners/claude.py` (strategy).
 
 * **Start.** The model gets the target listing, `context.h`, every local function the target reaches, and Ghidra's
   decompilation of the object as a draft (`R2GhidraDecompiler`: radare2 with the r2ghidra plugin, if installed).
@@ -147,13 +147,52 @@ not a subnet strategy yet: `--strategy agent` still means the metered miner. Cod
 uv run python -m kober.agent.run --backend claude --parallel 4 --report /tmp/r.json   # all of corpus/sample-tasks
 ```
 
-### Measured (Dec 21, 2026; commit `4e14fcf`, all 32 sample tasks, four at a time, 48 minutes)
+On the subnet, the first task of an epoch starts a clock of `KOBER_AGENT_BATCH_SECONDS` (default 2400 of the 2700 s to
+the deadline). A task that waited for a slot gets what is left, so a slow batch means shorter searches, not late answers.
+Round 277 ran with:
+
+```sh
+KOBER_FLOOR_STRATEGY=claude KOBER_MINER_ARGS="--active-tempos 400" \
+  KOBER_FLOOR_ENV="KOBER_SOLVE_CONCURRENCY=6 KOBER_AGENT_PARALLEL=4 KOBER_AGENT_MAX_SECONDS=480" \
+  scripts/testnet/start-miners.sh
+```
+
+`start-miners.sh` removes paid API keys from this miner's environment. Other knobs: `KOBER_AGENT_ROUNDS`,
+`KOBER_AGENT_POLISH_SECONDS`, `KOBER_AGENT_CALL_SECONDS`, `KOBER_AGENT_MAX_INSNS`, `KOBER_AGENT_RESULTS`.
+
+### Measured live (NetUID 691, round 277, Dec 21, 2026; full record `docs/testnet-opus-round.json`)
+
+**1 of 15 exact, and paid: UID 4's first weight on 691. $0.00.** The model worked on 2 tasks. The safety checks stopped
+the other 13, and the floor miner that answered them was paid for none. One validator's pool was a task short, hence 15.
+
+| Task | Judged by | Tier | Instructions | Answered by | m | Exact |
+| --- | --- | --- | ---: | --- | ---: | :---: |
+| `e2dffd6e` | UID 2 | Os | 270 | model, 3 calls, 238 s | 1.0000 | yes |
+| `77694e29` | UID 3 | O2 | 338 | floor miner | 0.8462 | no |
+| `5a296646` | UID 3 | Os | 361 | floor miner | 0.6260 | no |
+| `00a23c78` | UID 3 | O1 | 639 | floor miner | 0.5822 | no |
+| `40bbf972` | UID 2 | O2 | 417 | floor miner | 0.5540 | no |
+| `ba9406f5` | UID 3 | Os | 248 | floor miner | 0.5484 | no |
+| `a1490f6e` | UID 2 | O0 | 750 | floor miner | 0.4760 | no |
+| `216a18df` | UID 3 | O1 | 134 | model, 5 calls, 480 s | 0.4328 | no |
+| `ecb97343` | UID 2 | O0 | 781 | floor miner | 0.4264 | no |
+| `6bb74de4` | UID 2 | O1 | 384 | floor miner | 0.3281 | no |
+| `31ec10b8` | UID 3 | O2 | 883 | floor miner | 0.2978 | no |
+| `12e56984` | UID 2 | O1 | 359 | floor miner | 0.2702 | no |
+| `f08c8be8` | UID 3 | O1 | 965 | floor miner | 0.2663 | no |
+| `eda4027e` | UID 2 | O2 | 344 | floor miner | 0.2616 | no |
+| `9f5e2772` | UID 3 | Os | 403 | floor miner | 0.2184 | no |
+
+The exact answer is in `docs/testnet-match-277/`, with the command that re-checks it. This is one round: a stop rate of 13
+in 15 against 18 in 32 offline says how much the result depends on what the provider lets through.
+
+### Measured offline (Dec 21, 2026; commit `4e14fcf`, all 32 sample tasks, four at a time, 48 minutes)
 
 **8 of 32 exact, 10 of 32 paid (m ≥ 0.90), $0.00.** The safety checks stopped 18 tasks, and the floor miner that answered
 them was paid for none. Of the 14 tasks the model could work on, 8 were exact and 10 paid. The exact matches took 64 to
 534 s (median 219 s), two of them finished by the local search; no task took more than 600 s. The weighted batch
 score over all 32 is B = 0.199. Every verdict was reproduced by a second run of the checker. These are
-the public demo tasks run offline: nothing here was scored on testnet, and which tasks are stopped changes from run to run.
+the public demo tasks run offline, and which tasks are stopped changes from run to run.
 
 | Task | Tier | Instructions | Rounds | Finished by | m | Exact | Seconds |
 | --- | --- | ---: | ---: | --- | ---: | :---: | ---: |

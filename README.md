@@ -19,8 +19,8 @@ Built for the 2026 Bittensor Global Hackathon, Track 1 (Build a Subnet), by the 
   task is issued only if it compiles, its bytes differ from the source, and it sits far from every corpus
   function.
 - **Reference and adversarial miners.** A public floor miner sets the Season floor F. A retrieval-inversion
-  attacker tests whether tasks can be traced back to the corpus. There is also a local search miner and an
-  LLM agent miner.
+  attacker tests whether tasks can be traced back to the corpus. There is also a local search miner and two LLM
+  miners: one on a metered API, and one on Claude Opus 5.6 through the Claude Code CLI, started from a Ghidra draft.
 - **Subnet neurons** (`subnet/kober_subnet/`). The validator and miners implement the Season 1 scoring: batch
   score, running score, floor, utilisation, and a burn of the unpaid share to UID 0. The validator commits the
   Season config hash on chain and sets weights with commit-reveal.
@@ -31,29 +31,38 @@ Built for the 2026 Bittensor Global Hackathon, Track 1 (Build a Subnet), by the 
 
 - **Live on Bittensor testnet as NetUID 691.** Two validators (UIDs 2 and 3) and three miners (UIDs 4, 5 and 6)
   are registered. They run in scoring sessions, not around the clock.
-- **Three rounds have been scored end to end with commit-reveal.** In each one, the validators issued private
-  pool tasks, the pinned checker judged every answer, and timelocked weights were committed. Rounds 122 and 271
-  were checked as revealed on chain. Round 272 was committed with a drand reveal round, and its reveal had not
-  been checked when the run stopped.
+- **A miner has matched a private task byte for byte on testnet, and earned weight for it.** In round 277, UID 4
+  (Claude Opus 5.6 from a Ghidra draft) recovered a 270-instruction `-Os` function exactly. Validator UID 2 gave it
+  0.21% of its weight. You can re-check the match yourself: [docs/testnet-match-277](docs/testnet-match-277/README.md).
+- **Four rounds are recorded here, each scored end to end with commit-reveal.** In each one, the validators issued
+  private pool tasks, the pinned checker judged every answer, and the validators committed timelocked weights. The
+  chain has revealed the weights of all four.
 - **The measured Season floor is F = 0.0.** On the full 200-task run, the public floor miner made 0 exact
   matches and 0 paid answers; its best m was 0.895 ([docs/floor/season1-floor.json](docs/floor/season1-floor.json)).
 
 | Round | Best miner | Best m | Exact matches | Weights |
 | --- | --- | --- | --- | --- |
+| 277 | UID 4, Claude Opus 5.6 miner | 1.0 | 1 of 15 | UID 2: `{0: 0.997937, 4: 0.002063}`; UID 3: `{0: 1.0}` |
 | 122 | UID 4, public floor miner | 0.80 | 0 | `{0: 1.0}` (burn UID) |
 | 271 | UID 4, xAI Grok agent miner | 0.8995 | 0 | `{0: 1.0}` (burn UID) |
 | 272 | UID 4, xAI Grok agent miner | 0.697 | 0 | `{0: 1.0}` (burn UID) |
 
-**No miner has crossed the 0.9 pay line yet** (an exact match earns 1.0; near-miss credit starts at m = 0.9 and
-is capped at 0.2). So every validator sent all of its weight to the burn UID, with utilisation 0. The 0.8995 in
-round 271 is the checker's length bound, not a near miss: the candidate's instruction count falls just outside the
+**Reading round 277.** The model worked on 2 of UID 4's 15 tasks and matched one. Its provider's safety checks stopped
+the other 13, and the public floor miner answered those; none of them paid. Validator UID 3's eight tasks for UID 4
+held no paid answer, so it burned all of its weight. The baseline (UID 5, best m 0.20) and the null miner (UID 6)
+earned nothing. The share is small by design: one round moves a running score by a tenth of its batch score, and
+full utilisation needs eight strong miners. The rest is burned. The round cost $0.00 in metered API calls.
+
+An exact match earns 1.0. Near-miss credit starts at m = 0.9 and is capped at 0.2. In rounds 122, 271 and 272 nobody
+reached 0.9, so both validators burned everything. The 0.8995 in round 271 is the checker's length bound, not a near miss: the candidate's instruction count falls just outside the
 10% window, and its true edit similarity is about 0.1 ([docs/miners.md](docs/miners.md)).
 
 **Caveat.** The miners run on the validators' own host and publish loopback axons, because no public miner
 host was available. Each verdict from them is marked `colocated: true`.
 
-Records: [STATUS.md](STATUS.md) (round 122, and rounds 271 and 272),
-[docs/testnet-llm-round.json](docs/testnet-llm-round.json), [docs/testnet-evidence.md](docs/testnet-evidence.md).
+Records: [STATUS.md](STATUS.md) (all four rounds), [docs/testnet-opus-round.json](docs/testnet-opus-round.json) (277),
+[docs/testnet-llm-round.json](docs/testnet-llm-round.json) (271 and 272),
+[docs/testnet-evidence.md](docs/testnet-evidence.md).
 
 ## Setup
 
@@ -137,7 +146,11 @@ uv run python -m kober_subnet.miner --strategy floor \
 ```
 
 `--strategy` is one of `floor` (the public reference miner), `local` (a non-paid search miner), `baseline`,
-`agent`, `llm`, `null`, `echo_oracle` or `llm_stub`. See [docs/miners.md](docs/miners.md).
+`agent`, `claude`, `llm`, `null`, `echo_oracle` or `llm_stub`. See [docs/miners.md](docs/miners.md).
+
+**Claude Code CLI miner.** `--strategy claude` drafts each function with Ghidra (radare2 and its r2ghidra plugin), has
+`claude -p` rewrite it, and feeds the compiler's diff back. It uses the operator's own Claude Code login. It needs no
+API key and makes no metered call. It is the miner of round 277.
 
 **LLM agent miner.** `--strategy agent` uses xAI Grok in a compile-and-diff loop. It needs `XAI_API_KEY` in the
 environment and **costs money**: every request first reserves its worst-case cost in a persistent spend ledger,
@@ -189,8 +202,9 @@ To run a whole loop locally without testnet (a localnet node, a validator and fo
 
 ## Known limits
 
-- No miner has earned weight on testnet yet. The measured floor is 0, and the best answers so far are below the
-  0.9 pay line.
+- One miner has earned weight on testnet, in one round, with one exact match. The measured floor is 0.
+- The Claude miner's provider stops many tasks with its safety checks: 13 of 15 in round 277, and 18 of the 32
+  public sample tasks. The miner never asks again; the floor miner answers those tasks.
 - The miners are co-located with the validators on loopback. A public miner host is still open.
 - Below about 0.9, the checker's m is mostly a length bound rather than a true similarity (see
   [docs/miners.md](docs/miners.md)).

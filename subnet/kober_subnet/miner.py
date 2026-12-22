@@ -312,14 +312,17 @@ async def run(args: argparse.Namespace) -> None:
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--strategy", required=True,
-                   help="module in kober_subnet.miners: baseline, floor, llm, agent, null, echo_oracle, llm_stub")
-    p.add_argument("--model", default="grok-4.7", help="agent strategy: xAI model id")
+                   help="module in kober_subnet.miners: baseline, floor, llm, agent, claude, null, echo_oracle, llm_stub")
+    p.add_argument("--model", default=None,
+                   help="agent strategy: xAI model id (default grok-4.7); claude strategy: Claude model id "
+                        "(default claude-opus-5-6)")
     p.add_argument("--max-usd", type=float, default=None,
                    help="agent strategy: hard USD cap on the persistent spend ledger (required for --strategy agent "
                         "unless KOBER_LLM_MAX_USD or the ledger file already has one)")
     p.add_argument("--spend-file", default=None, help="agent strategy: ledger path (default /tmp/kober-llm-spend.json)")
     p.add_argument("--reasoning-effort", default=None, choices=("low", "medium", "high", "xhigh"),
-                   help="agent strategy: xAI reasoning_effort (unset: the API default)")
+                   help="agent strategy: xAI reasoning_effort (unset: the API default); claude strategy: --effort "
+                        "(default medium)")
     p.add_argument("--wallet", required=True)
     p.add_argument("--hotkey", default="default")
     p.add_argument("--netuid", type=int, required=True)

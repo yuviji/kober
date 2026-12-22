@@ -169,7 +169,7 @@ def test_miner_cli_parses_agent_flags():
                                           "--reasoning-effort", "low"])
     assert (a.model, a.max_usd, a.spend_file, a.reasoning_effort) == ("grok-4.6", 2.5, "/tmp/x.json", "low")
     d = build_parser().parse_args(base)
-    assert (d.model, d.max_usd, d.spend_file, d.reasoning_effort) == ("grok-4.7", None, None, None)
+    assert (d.model, d.max_usd, d.spend_file, d.reasoning_effort) == (None, None, None, None)  # each strategy has its own default model
 
 
 def test_miner_cli_args_reach_open_strategy(monkeypatch, tmp_path):

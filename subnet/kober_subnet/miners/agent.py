@@ -30,10 +30,11 @@ from .floor import FloorStrategy, fallback
 log = logging.getLogger("kober.miner.agent")
 RESULTS_ENV = "KOBER_AGENT_RESULTS"
 DEFAULT_RESULTS = "/tmp/kober-agent-results.jsonl"
+TRACE_KEYS = ("round", "m", "reject_reason", "seconds", "chars", "evals", "count", "error")  # numbers and reasons, no code
 
 
 class AgentStrategy:
-    def __init__(self, miner: AgentMiner, ledger: SpendLedger, results_path: str | os.PathLike | None = None,
+    def __init__(self, miner: AgentMiner, ledger: SpendLedger | None, results_path: str | os.PathLike | None = None,
                  parallel: int | None = None, floor: FloorStrategy | None = None) -> None:
         self.miner, self.ledger = miner, ledger
         self.results_path = Path(results_path or os.environ.get(RESULTS_ENV) or DEFAULT_RESULTS)
@@ -73,6 +74,10 @@ class AgentStrategy:
             return None
         return n if n > limit else None
 
+    def attempt(self, task: TaskRequest, ft: FloorTask):
+        """The agent's result for one task, or None to leave it to the floor miner. Called holding a slot."""
+        return self.miner.solve(ft)
+
     def solve(self, task: TaskRequest, hotkey: str) -> str:
         ft = FloorTask(task.task_id, task.symbol, task.tier, task.object_bytes, task.context_header, 0)
         res = None
@@ -84,7 +89,7 @@ class AgentStrategy:
             return source or fallback(task)
         with self.slots:
             try:
-                res = self.miner.solve(ft)
+                res = self.attempt(task, ft)
             except Exception as exc:  # noqa: BLE001  (one bad task must not take the miner down)
                 log.error("task %s: agent failed: %s", task.task_id, type(exc).__name__)
         if res is not None:
@@ -105,7 +110,8 @@ class AgentStrategy:
             row.update(exact=res.exact, m=res.m, stage=res.stage, rounds=res.rounds, evals=res.evals, usd=res.usd,
                        prompt_tokens=res.prompt_tokens, completion_tokens=res.completion_tokens,
                        reasoning_tokens=res.reasoning_tokens, seconds=res.seconds, error=res.error,
-                       reject_reason=res.reject_reason)
+                       reject_reason=res.reject_reason,
+                       trace=[{k: t[k] for k in TRACE_KEYS if k in t} for t in res.trace])
         try:
             with self._write_lock, self.results_path.open("a") as f:
                 f.write(json.dumps(row) + "\n")
